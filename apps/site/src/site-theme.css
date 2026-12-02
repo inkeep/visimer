@@ -1,0 +1,214 @@
+:root {
+  color-scheme: light;
+  --visimer-light-surface: #fcfaf5;
+}
+body:has(.visimer-site) {
+  background: #080a06;
+}
+body:has(.visimer-playground[data-skin='light']) {
+  background: var(--visimer-light-surface);
+}
+:root:has(.visimer-site:not(.visimer-playground[data-skin='light'])) {
+  color-scheme: dark;
+}
+.visimer-site {
+  --ink: #f4f8ea;
+  --ink-2: #b8c0af;
+  --ink-3: #a7b09d;
+  --paper: #080a06;
+  --card: #12170c;
+  --line: #303522;
+  --accent: #c7ff00;
+  --accent-tint: #212c0a;
+  --gold: #e9d16f;
+  --gold-tint: #302609;
+  --night: #12170c;
+  --night-2: #303522;
+  --night-fg: #f4f8ea;
+  --mono: 'JetBrains Mono', monospace;
+  --visimer-mark: var(--accent);
+  --site-link: var(--ink);
+  --site-link-interaction: var(--accent);
+  --focus-ring: var(--accent);
+  min-height: 100vh;
+  position: relative;
+  background: var(--paper);
+  color: var(--ink);
+  color-scheme: dark;
+}
+:where(.visimer-site) :focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 3px;
+}
+.visimer-editor[data-skin='light'],
+.visimer-site .site-demo-canvas {
+  --focus-ring: #344908;
+}
+.visimer-editor[data-skin='light'] {
+  color-scheme: light;
+}
+.visimer-site .site-demo-canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -4px;
+}
+.visimer-site ::selection {
+  background: var(--accent);
+  color: var(--paper);
+}
+:where(.visimer-site) a:active {
+  color: var(--site-link-interaction);
+}
+.visimer-editor {
+  --pg-border: var(--line);
+  --demo-shell: var(--paper);
+  --demo-pane: var(--card);
+  --demo-text: var(--ink);
+  --demo-hint: var(--ink-3);
+  --demo-canvas: var(--accent);
+  --demo-action: var(--accent);
+  --demo-action-ink: var(--paper);
+  --demo-control-bg: #1c2114;
+  --demo-control-ink: #cad4c0;
+  --demo-control-hover: #27320f;
+  --demo-control-press: #334112;
+  --demo-selected-hover: #dcff66;
+  --demo-selected-press: #b5e800;
+  --demo-selection: #334112;
+}
+.visimer-editor[data-skin='light'] {
+  --pg-border: #d9ddcb;
+  --demo-shell: var(--visimer-light-surface);
+  --demo-pane: var(--visimer-light-surface);
+  --demo-text: #1c1a17;
+  --demo-hint: #6b6559;
+  --demo-canvas: #fff;
+  --demo-action: #344908;
+  --demo-action-ink: #fff;
+  --demo-control-bg: #fff;
+  --demo-control-ink: #544f47;
+  --demo-control-hover: #edf1df;
+  --demo-control-press: #dfe8ca;
+  --demo-selected-hover: #415814;
+  --demo-selected-press: #263804;
+  --demo-selection: #dfe8ca;
+}
+.demo-control {
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+  background: var(--demo-control-bg);
+  color: var(--demo-control-ink);
+  font: 600 11.5px 'Inter', sans-serif;
+  padding: 5px 11px;
+  cursor: pointer;
+}
+.demo-control[data-preset] {
+  font-size: 12.5px;
+  padding: 6px 12px;
+}
+.demo-control-source {
+  padding: 4px 9px;
+}
+.demo-control:hover {
+  border-color: var(--demo-action);
+  background: var(--demo-control-hover);
+  color: var(--demo-action);
+}
+.demo-control:active {
+  background: var(--demo-control-press);
+}
+:is(.demo-control-primary, .demo-control[aria-pressed='true']) {
+  border-color: var(--demo-action);
+  background: var(--demo-action);
+  color: var(--demo-action-ink);
+}
+:is(.demo-control-primary, .demo-control[aria-pressed='true']):hover {
+  background: var(--demo-selected-hover);
+}
+:is(.demo-control-primary, .demo-control[aria-pressed='true']):active {
+  background: var(--demo-selected-press);
+}
+.visimer-site .demo-control:focus-visible {
+  outline-offset: -3px;
+}
+:is(.demo-control-primary, .demo-control[aria-pressed='true']):focus-visible {
+  --focus-ring: var(--demo-action-ink);
+}
+.visimer-site .site-demo-canvas {
+  --mw-chrome-bg: var(--demo-control-bg);
+  --mw-chrome-fg: var(--demo-action);
+  --mw-chrome-dim: var(--demo-control-ink);
+  --mw-chrome-border: var(--pg-border);
+  --mw-chrome-hover: var(--demo-control-hover);
+}
+.visimer-site .site-demo-canvas :is(.mw-popover, .mw-plus-menu) {
+  --focus-ring: var(--demo-action);
+}
+.visimer-site .site-demo-canvas :is(.mw-zoom-btn, .mw-popover-btn, .mw-popover-cell, .mw-plus-menu button):active:not(.danger) {
+  background: var(--demo-control-press);
+}
+.visimer-site .site-demo-canvas .mw-popover-btn.active {
+  background: var(--demo-action);
+  color: var(--demo-action-ink);
+  --focus-ring: var(--demo-action-ink);
+}
+.visimer-site .site-demo-canvas .mw-popover-btn.active:focus-visible {
+  outline-offset: -3px;
+}
+.visimer-site .site-demo-canvas .mw-popover-cell.selected {
+  border-color: var(--demo-action);
+}
+.visimer-editor .demo-cm .cm-content {
+  caret-color: var(--demo-action);
+}
+.visimer-editor .demo-cm .cm-activeLine {
+  background: var(--demo-control-hover);
+}
+.visimer-editor .demo-cm .cm-activeLineGutter {
+  color: var(--demo-action);
+}
+.visimer-editor .demo-cm .cm-selectionBackground,
+.visimer-editor .demo-cm .cm-editor ::selection {
+  background: var(--demo-selection);
+}
+.visimer-editor .demo-cm .cm-editor.cm-focused {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.visimer-playground {
+  --site-link: var(--demo-text);
+  --site-link-interaction: var(--demo-action);
+  --visimer-mark: var(--demo-action);
+  min-height: 0;
+  background: var(--demo-shell);
+  color: var(--demo-text);
+}
+.visimer-playground-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 6px);
+  inset-inline-end: 0;
+  z-index: 30;
+  min-width: 170px;
+  padding: 5px;
+  border: 1px solid var(--pg-border);
+  border-radius: 10px;
+  background: var(--demo-control-bg);
+  display: flex;
+  flex-direction: column;
+}
+.visimer-playground-menu[hidden] {
+  display: none;
+}
+.visimer-playground-menu .demo-control {
+  border-color: transparent;
+  text-align: left;
+  font-size: 13px;
+}
+.demo-control[aria-expanded='true'] {
+  border-color: var(--demo-action);
+}
+@media (max-width: 720px) {
+  .visimer-playground-menu {
+    inset-inline: 0 auto;
+  }
+}

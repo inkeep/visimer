@@ -105,36 +105,12 @@ export default function App() {
   const reset = () => showPreset(type)
 
   const dark = skin === 'dark'
-  const chromeBorder = dark ? '#303522' : '#E6E0D4'
-  const paneBg = dark ? '#12170C' : '#FCFAF5'
-  const previewBg = dark ? '#C7FF00' : '#FFFFFF'
-  const editorAccent = dark ? '#C7FF00' : '#0E7C6B'
-  const hintColor = dark ? '#B0B9A5' : '#6B6559'
-  const paneText = dark ? '#F4F8EA' : '#1C1A17'
+  const chromeBorder = 'var(--pg-border)'
+  const paneBg = 'var(--demo-pane)'
+  const previewBg = 'var(--demo-canvas)'
+  const hintColor = 'var(--demo-hint)'
+  const paneText = 'var(--demo-text)'
 
-  const pill = (active: boolean): CSSProperties => ({
-    border: `1px solid ${active ? editorAccent : chromeBorder}`,
-    background: active ? editorAccent : dark ? '#1C2114' : '#FFFFFF',
-    color: active ? (dark ? '#080A06' : '#FFFFFF') : dark ? '#CAD4C0' : '#544F47',
-    fontFamily: "'Inter', sans-serif",
-    fontSize: 12.5,
-    fontWeight: 600,
-    padding: '6px 12px',
-    borderRadius: 8,
-    cursor: 'pointer',
-    transition: 'all .12s',
-  })
-  const ghostBtn: CSSProperties = {
-    border: `1px solid ${chromeBorder}`,
-    background: 'transparent',
-    color: hintColor,
-    fontFamily: "'Inter', sans-serif",
-    fontSize: 11.5,
-    fontWeight: 600,
-    padding: '4px 9px',
-    borderRadius: 7,
-    cursor: 'pointer',
-  }
   const chromeLabel: CSSProperties = {
     fontSize: 11.5,
     color: hintColor,
@@ -142,7 +118,7 @@ export default function App() {
   }
 
   return (
-    <div className="visimer-home">
+    <div className="visimer-site">
       <header className="site-header home-header">
         <div className="site-header-row home-header-row">
           <a className="home-brand" href="#top"><Logo size={30} />Visimer</a>
@@ -175,17 +151,13 @@ export default function App() {
           </div>
         </section>
 
-        <section id="demo" className="home-section home-section-demo" data-skin={skin} aria-label="Inline Mermaid playground">
+        <section id="demo" className="home-section home-section-demo visimer-editor" data-skin={skin} aria-label="Inline Mermaid playground">
           <div
             style={{
               background: paneBg,
               border: `1px solid ${chromeBorder}`,
               overflow: 'hidden',
               borderRadius: 10,
-              // the mobile stylesheet needs the pane divider color (it turns the
-              // pane border-right into a border-bottom); custom props aren't in
-              // CSSProperties' type
-              ...({ '--pg-border': chromeBorder } as CSSProperties),
             }}
           >
             <div
@@ -207,7 +179,7 @@ export default function App() {
                     data-preset={k}
                     aria-pressed={type === k}
                     onClick={() => switchType(k)}
-                    style={pill(type === k)}
+                    className="demo-control"
                   >
                     {TYPE_LABELS[k]}
                   </button>
@@ -219,38 +191,17 @@ export default function App() {
               >
                 <button
                   type="button"
+                  className="demo-control"
                   onClick={() => setSkin(dark ? 'light' : 'dark')}
-                  style={{
-                    border: `1px solid ${chromeBorder}`,
-                    background: dark ? '#1C2114' : '#FFFFFF',
-                    color: dark ? '#CAD4C0' : '#544F47',
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    padding: '5px 11px',
-                    borderRadius: 8,
-                    cursor: 'pointer',
-                  }}
                 >
                   {dark ? '☾ Dark' : '☀ Light'}
                 </button>
                 <button
                   type="button"
-                  className="pg-expand-btn"
+                  className="pg-expand-btn demo-control"
                   onClick={goToPlayground}
                   aria-label="Open the full playground page with the current diagram"
                   title="Open the full playground"
-                  style={{
-                    border: `1px solid ${chromeBorder}`,
-                    background: dark ? '#1C2114' : '#FFFFFF',
-                    color: dark ? '#CAD4C0' : '#544F47',
-                    fontFamily: "'Inter', sans-serif",
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    padding: '5px 11px',
-                    borderRadius: 8,
-                    cursor: 'pointer',
-                  }}
                 >
                   ⛶ Expand
                 </button>
@@ -288,7 +239,7 @@ export default function App() {
                     mermaid={presetCanvas.mermaid}
                     onReady={presetCanvas.onReady}
                     mermaidConfig={themeConfig(dark ? 'electric' : 'light')}
-                    accentColor={dark ? '#344908' : editorAccent}
+                    accentColor="#344908"
                     panZoom
                     className="site-demo-canvas"
                     style={{
@@ -321,14 +272,14 @@ export default function App() {
                     borderBottom: `1px solid ${chromeBorder}`,
                   }}
                 >
-                  <span style={{ width: 9, height: 9, borderRadius: 99, background: editorAccent }} />
+                  <span style={{ width: 9, height: 9, borderRadius: 99, background: 'var(--demo-action)' }} />
                   <span style={{ fontFamily: mono, fontSize: 12.5, color: paneText }}>{type}.mmd</span>
                   <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
                     <CopyStatus copied={sourceCopied !== null} />
-                    <button type="button" onClick={() => void copyText(editor.code, 'source')} style={ghostBtn}>
+                    <button type="button" className="demo-control demo-control-source" onClick={() => void copyText(editor.code, 'source')}>
                       {sourceCopied ? 'Copied' : 'Copy'}
                     </button>
-                    <button type="button" onClick={reset} style={ghostBtn}>
+                    <button type="button" className="demo-control demo-control-source" onClick={reset}>
                       Reset
                     </button>
                   </div>

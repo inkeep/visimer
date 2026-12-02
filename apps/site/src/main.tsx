@@ -4,6 +4,7 @@ import App from './App'
 import HeroLoopPage from './HeroLoopPage'
 import PlaygroundPage from './PlaygroundPage'
 import './site.css'
+import './site-theme.css'
 import './analytics'
 
 // Two pages, one bundle: path decides which renders. /playground survives
