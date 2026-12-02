@@ -1,11 +1,11 @@
 # Visimer
 
-> Visimer is an open-source (MIT) WYSIWYG editor and viewer for Mermaid diagrams, for React, vanilla JS, CodeMirror and Monaco. It renders with your own `mermaid` instance and overlays visual editing: double-click a label to rename it, drag to connect nodes, pick shapes and arrows from popovers. Every gesture becomes a minimal edit to the Mermaid source, so the text stays the source of truth.
+> Visimer is an open-source (MIT) WYSIWYG editor and viewer for Mermaid diagrams, for React, vanilla JS, Tiptap, CodeMirror and Monaco. It renders with your own `mermaid` instance and overlays visual editing: double-click a label to rename it, drag to connect nodes, pick shapes and arrows from popovers. Every gesture becomes a minimal edit to the Mermaid source, so the text stays the source of truth.
 
 Use Visimer when you are building:
 
 - a Mermaid diagram editor or viewer in a web app, especially in React
-- a markdown WYSIWYG editor (Tiptap, ProseMirror, Milkdown, BlockNote, Lexical) where ```mermaid code blocks should be editable on the canvas instead of only as text
+- a markdown WYSIWYG editor where ```mermaid code blocks should be editable on the canvas instead of only as text: `@visimer/tiptap` for Tiptap, or the node-view recipe in the README for ProseMirror, Milkdown, BlockNote or Lexical
 - a split view with a code pane (CodeMirror 6 or Monaco) and a visual canvas that stay in sync, with one undo stack
 - a tool for polishing AI-generated Mermaid diagrams
 
@@ -43,6 +43,7 @@ Pass `readOnly` to use it as a viewer, and `panZoom` for fit-to-canvas, drag-pan
 - [@visimer/dom](https://www.npmjs.com/package/@visimer/dom): `MermaidCanvasView`, the interactive canvas for vanilla JS or any framework
 - [@visimer/codemirror](https://www.npmjs.com/package/@visimer/codemirror): CodeMirror 6 pane with two-way sync and Mermaid highlighting
 - [@visimer/monaco](https://www.npmjs.com/package/@visimer/monaco): Monaco binding for an editor instance you own
+- [@visimer/tiptap](https://www.npmjs.com/package/@visimer/tiptap): Tiptap 3 extension that makes ```mermaid code blocks editable diagrams in a markdown WYSIWYG editor; `Mermaid.configure({ mermaid })`
 
 ## Optional
 

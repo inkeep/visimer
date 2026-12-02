@@ -82,7 +82,7 @@ In vanilla JS, pass `readOnly: true` and `panZoom: true` to `MermaidCanvasView`,
 
 ### Add to a markdown WYSIWYG editor
 
-Markdown editors built on Tiptap, ProseMirror, Milkdown, BlockNote or Lexical usually show a ```` ```mermaid ```` fence as a code block. Render that block with Visimer instead:
+Markdown editors built on Tiptap, ProseMirror, Milkdown, BlockNote or Lexical usually show a ```` ```mermaid ```` fence as a code block. On Tiptap, [`@visimer/tiptap`](#in-a-tiptap-editor) does all of this for you. For other editors, render that block with Visimer:
 
 1. In the code block's node view (or decorator), create a `MermaidWysiwygEditor` from the block's text and mount a `MermaidCanvasView` into the node view's DOM.
 2. On the editor's `change` event, write the new `code` back into the block with a transaction that replaces the block's text. Skip events whose `origin` is `'external'`: those came from step 3, and writing them back would echo the host's own change.
@@ -117,6 +117,26 @@ Try everything locally:
 ```bash
 pnpm install && pnpm dev   # playground at http://localhost:5173
 ```
+
+### In a Tiptap editor
+
+```bash
+npm i @visimer/tiptap mermaid@11
+```
+
+```ts
+import mermaid from 'mermaid'
+import { Editor } from '@tiptap/core'
+import StarterKit from '@tiptap/starter-kit'
+import { Mermaid } from '@visimer/tiptap'
+
+new Editor({
+  element: document.querySelector('#editor')!,
+  extensions: [StarterKit, Mermaid.configure({ mermaid })],
+})
+```
+
+Every ` ```mermaid ` code block becomes an editable diagram, and markdown round-trips keep the fence. See [`packages/tiptap`](./packages/tiptap).
 
 ## Try with Open Knowledge
 
@@ -173,6 +193,7 @@ pnpm install && pnpm dev   # playground at http://localhost:5173
 | `@visimer/codemirror` | CodeMirror 6 pane: two-way sync, entity decorations, mermaid syntax highlighting, shared undo |
 | `@visimer/monaco` | Monaco binding for an editor instance you own; zero monaco dependency of its own |
 | `@visimer/react` | React bindings: `<MermaidWysiwyg code onCodeChange />` drop-in component plus `useMermaidEditor` hook |
+| [`@visimer/tiptap`](./packages/tiptap) | Tiptap extension: WYSIWYG Mermaid code blocks for markdown editors; canvas edits write back to the ` ```mermaid ` fence |
 
 The code-editor integration is a contract, not a dependency. `core` exposes
 `bindTextPane`, a five-method adapter that gives any editor the same two-way sync;

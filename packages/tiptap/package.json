@@ -1,0 +1,76 @@
+{
+  "name": "@visimer/tiptap",
+  "version": "1.1.5",
+  "description": "Visual Mermaid diagram editing for Tiptap: WYSIWYG Mermaid code blocks for your markdown editor. Click, drag and type on the rendered diagram and the mermaid code fence updates.",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "node ../../node_modules/@typescript/native/bin/tsc -p tsconfig.json",
+    "build": "tsup src/index.ts --format esm --dts --sourcemap --out-dir dist",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@visimer/core": "workspace:*",
+    "@visimer/dom": "workspace:*"
+  },
+  "peerDependencies": {
+    "@tiptap/core": "^3.0.0",
+    "@tiptap/pm": "^3.0.0",
+    "mermaid": "^11.0.0"
+  },
+  "devDependencies": {
+    "@tiptap/core": "^3.35.1",
+    "@tiptap/extension-code-block": "^3.35.1",
+    "@tiptap/extensions": "^3.35.1",
+    "@tiptap/markdown": "^3.35.1",
+    "@tiptap/pm": "^3.35.1",
+    "@tiptap/starter-kit": "^3.35.1",
+    "jsdom": "^25.0.1",
+    "tiptap-markdown": "^0.9.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.9"
+  },
+  "license": "MIT",
+  "files": [
+    "dist",
+    "src"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      }
+    }
+  },
+  "author": "Inkeep",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/inkeep/visimer.git",
+    "directory": "packages/tiptap"
+  },
+  "homepage": "https://github.com/inkeep/visimer#readme",
+  "bugs": "https://github.com/inkeep/visimer/issues",
+  "keywords": [
+    "tiptap",
+    "tiptap-extension",
+    "prosemirror",
+    "mermaid",
+    "mermaid-editor",
+    "wysiwyg",
+    "markdown",
+    "markdown-editor",
+    "diagram",
+    "visual-editing",
+    "code-block",
+    "editor"
+  ],
+  "sideEffects": false
+}

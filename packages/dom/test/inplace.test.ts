@@ -224,6 +224,54 @@ describe('in-place label editing survives the live-commit re-render', () => {
     expect(labelOf(container, 'node:A').textContent).toBe('Write a doc')
   })
 
+  it('going read-only stops a session before its first live commit without writing', async () => {
+    const original = editor.code
+    view.editEntityLabel('node:A')
+    typeInto(labelOf(container, 'node:A'), 'Never committed')
+    const changes: string[] = []
+    editor.on('change', ({ origin }) => changes.push(origin))
+
+    view.setReadOnly(true)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(changes).toEqual([])
+    expect(editor.code).toBe(original)
+    const label = labelOf(container, 'node:A')
+    expect(label.getAttribute('contenteditable')).toBeNull()
+    expect(label.textContent).toBe('Write a doc')
+  })
+
+  it('going read-only stops a session after a live commit and keeps what was committed', async () => {
+    view.editEntityLabel('node:A')
+    typeInto(labelOf(container, 'node:A'), 'Half typed')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(editor.code).toContain('A[Half typed]')
+    const changes: string[] = []
+    editor.on('change', ({ origin }) => changes.push(origin))
+
+    view.setReadOnly(true)
+    typeInto(labelOf(container, 'node:A'), 'Half typed more')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(changes).toEqual([])
+    expect(editor.code).toContain('A[Half typed]')
+    const label = labelOf(container, 'node:A')
+    expect(label.getAttribute('contenteditable')).toBeNull()
+    expect(label.textContent).toBe('Half typed')
+  })
+
+  it('repaints the label when the host reverts a committed edit to the rendered text', async () => {
+    const original = editor.code
+    editor.on('change', ({ origin }) => {
+      if (origin === 'canvas') editor.setCode(original, 'external')
+    })
+    view.editEntityLabel('node:A')
+    const label = labelOf(container, 'node:A')
+    typeInto(label, 'Rejected')
+    label.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+    await vi.advanceTimersByTimeAsync(500)
+    expect(editor.code).toBe(original)
+    expect(labelOf(container, 'node:A').textContent).toBe('Write a doc')
+  })
+
   it('Escape after an in-flight render swapped the label repaints it from source', async () => {
     mermaid.gate()
     editor.dispatch({ type: 'renameNode', id: 'A', label: 'Renamed' })

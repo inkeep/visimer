@@ -380,6 +380,28 @@ const RECIPES: Recipe[] = [
     ),
   },
   {
+    id: 'tiptap',
+    label: 'Tiptap',
+    pkg: '@visimer/tiptap',
+    code: (
+      <>
+        <span style={cmt}># npm i @visimer/tiptap mermaid@11</span>
+        {'\n'}
+        <span style={kw}>import</span> mermaid <span style={kw}>from</span> <span style={str}>'mermaid'</span>
+        {'\n'}
+        <span style={kw}>import</span> {'{ Mermaid }'} <span style={kw}>from</span> <span style={str}>'@visimer/tiptap'</span>
+        {'\n\n'}
+        <span style={kw}>new</span> <span style={ident}>Editor</span>({'{ '}
+        <span style={str}>extensions</span>: [StarterKit, Mermaid.<span style={ident}>configure</span>({'{ '}
+        <span style={str}>mermaid</span>
+        {' }'})]
+        {' }'})
+        {'\n'}
+        <span style={cmt}># every ```mermaid code block is now an editable diagram</span>
+      </>
+    ),
+  },
+  {
     id: 'headless',
     label: 'Headless',
     pkg: '@visimer/core',
@@ -427,6 +449,7 @@ const PACKAGES: Array<{ name: string; body: string }> = [
   { name: '@visimer/react', body: 'Drop-in <MermaidWysiwyg /> component and useMermaidEditor hook.' },
   { name: '@visimer/codemirror', body: 'CodeMirror 6 pane with two-way sync and shared undo.' },
   { name: '@visimer/monaco', body: 'Binding for a Monaco editor you already own.' },
+  { name: '@visimer/tiptap', body: 'Tiptap extension: WYSIWYG Mermaid code blocks for markdown editors.' },
 ]
 
 export function StatStrip() {

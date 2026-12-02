@@ -173,6 +173,8 @@ export interface ViewOptions {
   hooks?: ViewHooks
 }
 
+type InPlaceOutcome = 'commit' | 'revert' | 'stop'
+
 type ViewEventMap = {
   render: { ok: boolean; error?: string }
   toolChange: Tool
@@ -412,7 +414,7 @@ export class MermaidCanvasView {
     /** the label element the session is currently attached to */
     label: HTMLElement | null
     /** finish the session from outside the attach closure (commit or revert) */
-    finish: ((commit: boolean) => void) | null
+    finish: ((outcome: InPlaceOutcome) => void) | null
     layout: LiveLayout | null
     calibration: { x: number; y: number } | null
     layoutTouched: boolean
@@ -488,7 +490,7 @@ export class MermaidCanvasView {
     const docPointerDown = (e: PointerEvent) => {
       const target = e.target as Node | null
       if (!target || this.container.contains(target)) return
-      this.inPlaceSession?.finish?.(true)
+      this.inPlaceSession?.finish?.('commit')
       // the overlay editor commits itself via its own blur handler
       this.clearLifelineUi()
       this.popover.hide()
@@ -532,6 +534,7 @@ export class MermaidCanvasView {
   setReadOnly(readOnly: boolean) {
     this.readOnly = readOnly
     this.container.classList.toggle('mw-readonly', readOnly)
+    if (readOnly) this.inPlaceSession?.finish?.('stop')
     this.closeInlineEditor(false)
     this.cancelConnect()
     this.clearLifelineUi()
@@ -1301,7 +1304,7 @@ export class MermaidCanvasView {
     // deferred blur handler would see a replaced session and bail, stranding
     // the old label contenteditable with uncommitted text
     if (this.inPlaceSession && this.inPlaceSession.entityId !== entityId) {
-      this.inPlaceSession.finish?.(true)
+      this.inPlaceSession.finish?.('commit')
     }
     this.popover.hide()
 
@@ -1497,14 +1500,14 @@ export class MermaidCanvasView {
       session.commitValue(value)
     }
 
-    const finish = (commit: boolean) => {
+    const finish = (outcome: InPlaceOutcome) => {
       if (this.inPlaceSession !== session) return
       this.inPlaceSession = null
       this.liveLayoutSeq++
       if (session.liveTimer) clearTimeout(session.liveTimer)
       if (session.layout) {
         const anchor = session.layout.labelBox.el
-        if (!commit) {
+        if (outcome !== 'commit') {
           const view = this.captureView(anchor)
           applyLiveLayout(session.layout, 0, 0)
           this.followLiveViewBox(view)
@@ -1520,9 +1523,16 @@ export class MermaidCanvasView {
       label.removeEventListener('blur', onBlur)
       label.removeEventListener('input', onInput)
       const value = readLabelHtml(label)
-      if (commit) {
+      if (outcome === 'commit') {
         if (value && value !== session.lastCommitted) session.commitValue(value)
         else if (!value) label.textContent = session.lastCommitted
+        if (value !== session.original) {
+          this.lastRenderedCode = ''
+          this.renderHeldByEdit = true
+        }
+      } else if (outcome === 'stop') {
+        this.lastRenderedCode = ''
+        this.renderHeldByEdit = true
       } else {
         // Escape: revert everything, including live-committed intermediate
         // states. Restore the label DOM directly too — when the reverted code
@@ -1558,16 +1568,16 @@ export class MermaidCanvasView {
       e.stopPropagation()
       if (e.key === 'Enter') {
         e.preventDefault()
-        finish(true)
+        finish('commit')
       } else if (e.key === 'Escape') {
-        finish(false)
+        finish('revert')
       }
     }
     const onBlur = () => {
       // a re-render removes the label mid-session — that is not a real blur
       setTimeout(() => {
         if (this.inPlaceSession === session && label.isConnected && document.activeElement !== label) {
-          finish(true)
+          finish('commit')
         }
       }, 60)
     }
