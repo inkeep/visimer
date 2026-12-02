@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import { track } from './analytics'
 import { usePresetCanvas } from './preset-renderer'
@@ -28,11 +28,13 @@ export default function PlaygroundPage() {
   const presetCanvas = usePresetCanvas(PRESETS)
   useCanvasControlTracking()
 
-  const [skin, setSkin] = useState<'light' | 'dark'>('light')
+  const [skin, setSkin] = useState<'light' | 'dark'>('dark')
   const [menuOpen, setMenuOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const [shareCopied, setShareCopied] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
+  const samplesButton = useRef<HTMLButtonElement>(null)
+  const samplesId = useId()
 
   // keep the URL current with the source (debounced; replaceState adds no
   // history entries, so back/forward still just leaves the page)
@@ -85,7 +87,9 @@ export default function PlaygroundPage() {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) setMenuOpen(false)
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenuOpen(false)
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      if (menuRef.current?.contains(document.activeElement)) samplesButton.current?.focus()
     }
     document.addEventListener('pointerdown', onDown)
     document.addEventListener('keydown', onKey)
@@ -99,6 +103,7 @@ export default function PlaygroundPage() {
     editor.setCode(PRESETS[k], 'api')
     presetCanvas.renderPreset()
     setMenuOpen(false)
+    samplesButton.current?.focus()
     track('preset_switched', { preset: k, surface: 'playground-page' })
   }
 
@@ -119,41 +124,21 @@ export default function PlaygroundPage() {
   }
 
   const dark = skin === 'dark'
-  const chromeBorder = dark ? '#2E2A22' : '#E6E0D4'
-  const paneBg = dark ? '#1E1B16' : '#FCFAF5'
-  const previewBg = dark ? '#17140F' : '#FFFFFF'
-  const paneText = dark ? '#EDE7DA' : '#1C1A17'
+  const chromeBorder = 'var(--pg-border)'
+  const paneBg = 'var(--demo-pane)'
+  const previewBg = 'var(--demo-canvas)'
+  const paneText = 'var(--demo-text)'
 
-  const chromeBtn: CSSProperties = {
-    border: `1px solid ${chromeBorder}`,
-    background: dark ? '#231F19' : '#FFFFFF',
-    color: dark ? '#C9C2B4' : '#544F47',
-    fontFamily: "'Inter', sans-serif",
-    fontSize: 11.5,
-    fontWeight: 600,
-    padding: '5px 11px',
-    borderRadius: 8,
-    cursor: 'pointer',
-  }
-  const ghostBtn: CSSProperties = {
-    border: `1px solid ${chromeBorder}`,
-    background: 'transparent',
-    color: dark ? '#9C968A' : '#6B6559',
-    fontFamily: "'Inter', sans-serif",
-    fontSize: 11.5,
-    fontWeight: 600,
-    padding: '4px 9px',
-    borderRadius: 7,
-    cursor: 'pointer',
-  }
   const chromeLabel: CSSProperties = {
     fontSize: 11.5,
-    color: dark ? '#8C8578' : '#8A857A',
+    color: 'var(--demo-hint)',
     fontWeight: 500,
   }
 
   return (
     <div
+      className="visimer-site visimer-editor visimer-playground"
+      data-skin={skin}
       style={{
         // svh (not dvh) so the canvas doesn't jump when mobile browsers hide
         // or reveal the URL bar mid-scroll. svh always reports the SHORT
@@ -161,8 +146,6 @@ export default function PlaygroundPage() {
         height: '100svh',
         display: 'flex',
         flexDirection: 'column',
-        background: dark ? '#1A1712' : '#FCFAF5',
-        ...({ '--pg-border': chromeBorder } as CSSProperties),
       }}
     >
       <div
@@ -182,7 +165,6 @@ export default function PlaygroundPage() {
             display: 'flex',
             alignItems: 'center',
             gap: 9,
-            color: paneText,
             fontWeight: 600,
             letterSpacing: '-0.02em',
             fontSize: 15.5,
@@ -200,67 +182,37 @@ export default function PlaygroundPage() {
           <div ref={menuRef} style={{ position: 'relative' }}>
             <button
               type="button"
+              ref={samplesButton}
               onClick={() => setMenuOpen((o) => !o)}
-              aria-haspopup="menu"
               aria-expanded={menuOpen}
-              style={chromeBtn}
+              aria-controls={samplesId}
+              className="demo-control"
             >
               ⌗ Samples ▾
             </button>
-            {menuOpen && (
-              <div
-                role="menu"
-                style={{
-                  position: 'absolute',
-                  top: 'calc(100% + 6px)',
-                  right: 0,
-                  zIndex: 30,
-                  minWidth: 170,
-                  background: dark ? '#231F19' : '#FFFFFF',
-                  border: `1px solid ${chromeBorder}`,
-                  borderRadius: 10,
-                  boxShadow: '0 12px 34px -12px rgba(28,26,23,0.35)',
-                  padding: 5,
-                  display: 'flex',
-                  flexDirection: 'column',
-                }}
-              >
-                <span style={{ ...chromeLabel, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.07em', padding: '5px 9px 4px' }}>
-                  Load sample
-                </span>
-                {PRESET_KEYS.map((k) => (
-                  <button
-                    key={k}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => loadSample(k)}
-                    style={{
-                      border: 'none',
-                      background: 'transparent',
-                      textAlign: 'left',
-                      fontFamily: "'Inter', sans-serif",
-                      fontSize: 13,
-                      fontWeight: 500,
-                      color: dark ? '#C9C2B4' : '#544F47',
-                      padding: '7px 9px',
-                      borderRadius: 7,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    {TYPE_LABELS[k]}
-                  </button>
-                ))}
-              </div>
-            )}
+            <div id={samplesId} role="group" aria-label="Diagram samples" className="visimer-playground-menu" hidden={!menuOpen}>
+              <span style={{ ...chromeLabel, fontSize: 10.5, textTransform: 'uppercase', letterSpacing: '0.07em', padding: '5px 9px 4px' }}>
+                Load sample
+              </span>
+              {PRESET_KEYS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => loadSample(k)}
+                  className="demo-control"
+                >
+                  {TYPE_LABELS[k]}
+                </button>
+              ))}
+            </div>
           </div>
-          <button type="button" onClick={() => setSkin(dark ? 'light' : 'dark')} style={chromeBtn}>
+          <button type="button" onClick={() => setSkin(dark ? 'light' : 'dark')} className="demo-control">
             {dark ? '☾ Dark' : '☀ Light'}
           </button>
           <button
             type="button"
-            className="pg-share-btn"
+            className="pg-share-btn demo-control demo-control-primary"
             onClick={share}
-            style={{ ...chromeBtn, background: '#0E7C6B', border: '1px solid #0E7C6B', color: '#FFFFFF' }}
           >
             {shareCopied ? 'Link copied' : '↗ Share'}
           </button>
@@ -295,10 +247,10 @@ export default function PlaygroundPage() {
               borderBottom: `1px solid ${chromeBorder}`,
             }}
           >
-            <span style={{ width: 9, height: 9, borderRadius: 99, background: '#0E7C6B' }} />
+            <span style={{ width: 9, height: 9, borderRadius: 99, background: 'var(--demo-action)' }} />
             <span style={{ fontFamily: mono, fontSize: 12.5, color: paneText }}>diagram.mmd</span>
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-              <button type="button" onClick={copySource} style={ghostBtn}>
+              <button type="button" onClick={copySource} className="demo-control demo-control-source">
                 {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
@@ -306,7 +258,7 @@ export default function PlaygroundPage() {
           <CodeMirrorPane editor={editor} />
         </div>
 
-        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, background: previewBg }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, background: paneBg }}>
           <div
             style={{
               display: 'flex',
@@ -329,16 +281,13 @@ export default function PlaygroundPage() {
               editor={editor}
               mermaid={presetCanvas.mermaid}
               onReady={presetCanvas.onReady}
-              mermaidConfig={themeConfig(skin)}
-              accentColor="#0E7C6B"
+              mermaidConfig={themeConfig(dark ? 'electric' : 'light')}
+              accentColor="#344908"
               panZoom
               className="site-demo-canvas"
               style={{
                 backgroundColor: previewBg,
-                backgroundImage: dark
-                  ? 'radial-gradient(#231f19 1px, transparent 1px)'
-                  : 'radial-gradient(#EFEADF 1px, transparent 1px)',
-                backgroundSize: '20px 20px',
+                minHeight: 0,
               }}
             />
           </div>

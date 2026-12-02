@@ -1,57 +1,4 @@
-:root {
-  color-scheme: light;
-}
-body:has(.visimer-home) {
-  background: #080a06;
-}
-:root:has(.visimer-home) {
-  color-scheme: dark;
-}
-.visimer-home {
-  --ink: #f4f8ea;
-  --ink-2: #b8c0af;
-  --ink-3: #a7b09d;
-  --paper: #080a06;
-  --card: #12170c;
-  --line: #303522;
-  --accent: #c7ff00;
-  --accent-tint: #212c0a;
-  --gold: #e9d16f;
-  --gold-tint: #302609;
-  --night: #12170c;
-  --night-2: #303522;
-  --night-fg: #f4f8ea;
-  --mono: 'JetBrains Mono', monospace;
-  --visimer-mark: var(--accent);
-  --focus-ring: var(--accent);
-  min-height: 100vh;
-  position: relative;
-  background: var(--paper);
-  color: var(--ink);
-  color-scheme: dark;
-}
-.visimer-home :focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 3px;
-}
-.home-section-demo[data-skin='light'],
-.visimer-home .site-demo-canvas {
-  --focus-ring: #344908;
-}
-.home-section-demo[data-skin='light'] {
-  color-scheme: light;
-}
-.visimer-home .site-demo-canvas:focus-visible {
-  outline-offset: -4px;
-}
-.visimer-home ::selection {
-  background: var(--accent);
-  color: var(--paper);
-}
-.visimer-home a {
-  color: var(--ink);
-}
-.visimer-home .site-header {
+.visimer-site .site-header {
   min-height: 64px;
 }
 .home-header {
@@ -116,9 +63,8 @@ body:has(.visimer-home) {
 .home-nav a {
   color: var(--ink-2);
 }
-.home-nav a:hover,
-.home-repo:hover {
-  color: var(--accent);
+.home-nav a:is(:hover, :active) {
+  color: var(--site-link-interaction);
 }
 .hero-section {
   max-width: 1180px;
@@ -143,16 +89,6 @@ body:has(.visimer-home) {
 }
 .hero-section .cta-row {
   justify-content: flex-start;
-}
-.visimer-home .btn-dark {
-  color: var(--paper);
-}
-.visimer-home .btn-dark:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.visimer-home .btn-light:hover {
-  border-color: var(--accent);
 }
 @media (max-width: 720px) {
   .hero-section {
@@ -202,8 +138,9 @@ body:has(.visimer-home) {
   border-color: var(--ink);
   color: var(--paper);
 }
-.btn-dark:hover {
+.btn-dark:is(:hover, :active) {
   background: var(--accent);
+  border-color: var(--accent);
   color: var(--paper);
 }
 .btn-light {
@@ -211,7 +148,7 @@ body:has(.visimer-home) {
   border-color: var(--line);
   color: var(--ink);
 }
-.btn-light:hover {
+.btn-light:is(:hover, :active) {
   border-color: var(--accent);
   color: var(--ink);
 }
@@ -247,8 +184,9 @@ body:has(.visimer-home) {
   border: 1px solid var(--night);
   cursor: copy;
 }
-.install-pill:hover .install-pill-copy {
+.install-pill:is(:hover, :active) .install-pill-copy {
   background: var(--accent);
+  color: var(--paper);
 }
 .install-pill:focus-visible {
   outline: 2px solid var(--accent);
@@ -417,9 +355,12 @@ body:has(.visimer-home) {
   cursor: pointer;
   transition: background-color 0.15s;
 }
-.type-tile:hover {
+.type-tile:is(:hover, :active) {
   background: var(--card);
-  color: var(--ink);
+  color: var(--accent);
+}
+.type-tile:active {
+  background: var(--accent-tint);
 }
 .type-tile:focus-visible {
   outline: 2px solid var(--accent);
@@ -668,12 +609,12 @@ body:has(.visimer-home) {
   position: relative;
   transition: color 0.15s;
 }
-.code-tab:hover {
-  color: var(--night-fg);
+.code-tab:is(:hover, :active) {
+  color: var(--accent);
 }
 .code-tab.is-active {
   color: var(--night-fg);
-  background: #26221b;
+  background: var(--night-2);
 }
 .code-tab.is-active::after {
   content: '';
@@ -709,7 +650,7 @@ body:has(.visimer-home) {
   border-radius: 6px;
   cursor: pointer;
 }
-.code-copy:hover {
+.code-copy:is(:hover, :active) {
   background: var(--accent);
   color: var(--paper);
 }
@@ -736,8 +677,8 @@ body:has(.visimer-home) {
   gap: 6px;
   color: #9c968a;
 }
-.code-window-foot a:hover {
-  color: var(--night-fg);
+.code-window-foot a:is(:hover, :active) {
+  color: var(--accent);
 }
 
 .ok-band {
@@ -779,8 +720,8 @@ body:has(.visimer-home) {
   font-size: 14px;
   font-weight: 500;
 }
-.ok-band-link:hover {
-  color: var(--night-fg);
+.ok-band-link:is(:hover, :active) {
+  color: var(--accent);
 }
 
 .closing {
@@ -834,8 +775,8 @@ body:has(.visimer-home) {
   font-size: 12.5px;
   color: var(--ink-3);
 }
-.site-footer-gh:hover {
-  color: var(--ink);
+.site-footer-gh:is(:hover, :active) {
+  color: var(--accent);
 }
 .site-footer-col-title {
   font-family: var(--mono);
@@ -856,7 +797,7 @@ body:has(.visimer-home) {
   font-size: 14px;
   color: var(--ink-2);
 }
-.site-footer-col a:hover {
+.site-footer-col a:is(:hover, :active) {
   color: var(--accent);
 }
 .site-footer-base {

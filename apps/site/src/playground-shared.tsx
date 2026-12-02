@@ -101,7 +101,7 @@ export const mono = "'JetBrains Mono', monospace"
  * Plain hex on purpose: mermaid runs color math over these strings, so CSS
  * variables don't survive.
  */
-export function themeConfig(mode: 'light' | 'dark' | 'electric'): Record<string, unknown> {
+export function themeConfig(mode: 'light' | 'electric'): Record<string, unknown> {
   const base = { fontFamily: '"Inter", sans-serif' }
   if (mode === 'electric') {
     return {
@@ -117,52 +117,6 @@ export function themeConfig(mode: 'light' | 'dark' | 'electric'): Record<string,
         lineColor: '#243100',
         textColor: '#101504',
         edgeLabelBackground: '#C7FF00',
-      },
-    }
-  }
-  if (mode === 'dark') {
-    return {
-      theme: 'base',
-      themeVariables: {
-        ...base,
-        darkMode: true,
-        background: '#17140F',
-        primaryColor: '#26221B',
-        primaryTextColor: '#EDE7DA',
-        primaryBorderColor: '#26221B',
-        secondaryColor: '#2C2720',
-        secondaryTextColor: '#EDE7DA',
-        secondaryBorderColor: '#3A342A',
-        tertiaryColor: '#322C24',
-        tertiaryTextColor: '#EDE7DA',
-        tertiaryBorderColor: '#3A342A',
-        mainBkg: '#26221B',
-        textColor: '#EDE7DA',
-        lineColor: '#6B655A',
-        defaultLinkColor: '#6B655A',
-        // NOT the fill color (the OK borderless-node trick): class diagrams
-        // draw their compartment dividers with this same stroke, so it has to
-        // stay faintly visible
-        nodeBorder: '#3A342A',
-        clusterBkg: '#1E1A14',
-        clusterBorder: '#3A342A',
-        edgeLabelBackground: '#17140F',
-        titleColor: '#A39D90',
-        actorBkg: '#26221B',
-        actorBorder: '#3A342A',
-        actorTextColor: '#EDE7DA',
-        actorLineColor: '#544E42',
-        signalColor: '#8F887A',
-        signalTextColor: '#A39D90',
-        labelBoxBkgColor: '#26221B',
-        labelBoxBorderColor: '#544E42',
-        labelTextColor: '#A39D90',
-        loopTextColor: '#A39D90',
-        noteBkgColor: '#C9A227',
-        noteTextColor: '#1C1A17',
-        noteBorderColor: '#C9A227',
-        activationBkgColor: '#322C24',
-        activationBorderColor: '#464034',
       },
     }
   }

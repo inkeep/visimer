@@ -12,11 +12,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 a {
-  color: #0e7c6b;
+  color: var(--site-link, #0e7c6b);
   text-decoration: none;
 }
 a:hover {
-  color: #0a5c50;
+  color: var(--site-link-interaction, #0a5c50);
 }
 ::selection {
   background: #cbe7df;
@@ -86,7 +86,6 @@ textarea {
   padding: 8px 0;
 }
 .demo-cm .cm-content {
-  caret-color: #0e7c6b;
   color: #1c1a17;
 }
 .demo-cm .cm-gutters {
@@ -96,16 +95,8 @@ textarea {
   font-size: 11px;
   padding-left: 6px;
 }
-.demo-cm .cm-activeLine {
-  background: rgba(14, 124, 107, 0.05);
-}
 .demo-cm .cm-activeLineGutter {
   background: transparent;
-  color: #0e7c6b;
-}
-.demo-cm .cm-selectionBackground,
-.demo-cm .cm-editor ::selection {
-  background: #cbe7df;
 }
 /* mermaid token colors (classHighlighter tok-* classes) — light pane */
 .demo-cm .tok-heading {
@@ -137,18 +128,10 @@ textarea {
 }
 /* dark pane variant */
 .demo-pane-dark .demo-cm .cm-content {
-  caret-color: #7fb3a8;
   color: #ede7da;
 }
 .demo-pane-dark .demo-cm .cm-gutters {
   color: #7a7365;
-}
-.demo-pane-dark .demo-cm .cm-activeLine {
-  background: rgba(127, 179, 168, 0.07);
-}
-.demo-pane-dark .demo-cm .cm-selectionBackground,
-.demo-pane-dark .demo-cm .cm-editor ::selection {
-  background: #2e4a44;
 }
 .demo-pane-dark .demo-cm .tok-heading {
   color: #7fb3a8;
@@ -182,10 +165,6 @@ textarea {
   }
 }
 
-/* Playground on narrow screens: the side-by-side panes squeeze into unusable
-   slivers, so stack them — code on top, canvas below — and turn the wrapping
-   toolbar chip rows into horizontally scrollable strips. The playground's
-   layout styles are inline (per-skin colors), hence the !importants. */
 .pg-hint-short {
   display: none;
 }
@@ -197,10 +176,9 @@ textarea {
     gap: 8px !important;
   }
   .pg-presets,
-  .pg-controls {
+  .home-section-demo .pg-controls {
     flex-wrap: nowrap !important;
     overflow-x: auto;
-    margin-left: 0 !important;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
   }
@@ -216,6 +194,7 @@ textarea {
   }
   .pg-controls {
     gap: 8px !important;
+    margin-left: 0 !important;
   }
   .pg-grid {
     grid-template-columns: minmax(0, 1fr) !important;
@@ -231,8 +210,6 @@ textarea {
   .pg-hint-short {
     display: inline;
   }
-  /* Primary actions must never hide at the far end of the scrollable
-     controls strip: Expand (inline demo) and Share (/playground) come first. */
   .pg-expand-btn,
   .pg-share-btn {
     order: -1;
