@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="./assets/visimer.svg" alt="" width="72" height="72" />
+![](./assets/visimer.svg)
 
 # Visimer
 

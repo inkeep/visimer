@@ -172,11 +172,8 @@ textarea {
   color: #9c968a;
 }
 
-/* Mobile: hide the middle nav links + the "Leave a star!" hint so the
-   navbar has room for the wordmark + GitHub star + npm install button. */
 @media (max-width: 640px) {
-  .site-nav,
-  .site-star-hint {
+  .site-nav {
     display: none !important;
   }
   .site-header-row {
@@ -193,10 +190,6 @@ textarea {
   display: none;
 }
 @media (max-width: 720px) {
-  #demo {
-    padding-left: 12px !important;
-    padding-right: 12px !important;
-  }
   .pg-toolbar {
     flex-direction: column;
     align-items: stretch !important;
@@ -227,11 +220,6 @@ textarea {
   .pg-grid {
     grid-template-columns: minmax(0, 1fr) !important;
     grid-template-rows: 190px minmax(0, 1fr);
-  }
-  .pg-grid:not(.pg-grid-full) {
-    /* svh, not dvh — see PlaygroundPage height note. */
-    height: min(620px, 80svh) !important;
-    grid-template-rows: 236px minmax(0, 1fr);
   }
   .pg-code-pane {
     border-right: none !important;

@@ -1,20 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
-  <rect width="1200" height="630" fill="#F7F4ED"/>
-  <g transform="translate(80, 80)">
-    <g transform="scale(3.2)">
-      <rect x="1" y="8.5" width="9" height="9" rx="2.4" fill="#0E7C6B"/>
-      <rect x="16" y="1" width="9" height="9" rx="2.4" fill="#1C1A17"/>
-      <rect x="16" y="16" width="9" height="9" rx="2.4" fill="#C9A227"/>
-      <path d="M10 12.2 H14 Q15 12.2 15 11.2 V6.8 Q15 5.8 16 5.8" stroke="#1C1A17" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-      <path d="M10 13.8 H14 Q15 13.8 15 14.8 V19.2 Q15 20.2 16 20.2" stroke="#C9A227" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-    </g>
-    <text x="120" y="63" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="48" letter-spacing="-1.5" fill="#1C1A17">Visimer</text>
+  <rect width="1200" height="630" fill="#080A06"/>
+  <path d="M80 162h1040" stroke="#303522" stroke-width="2"/>
+  <g transform="translate(76 68) scale(1.1)">
+    <path d="M10 32h10" fill="none" stroke="#C7FF00" stroke-width="5"/>
+    <circle cx="7.5" cy="32" r="5" fill="#C7FF00"/>
+    <rect x="20" y="13" width="39.5" height="38" rx="8" fill="none" stroke="#C7FF00" stroke-width="5"/>
+    <path d="m28 28 5.7 8.5 5.7-8.5m9.6-3v14" fill="none" stroke="#F4F8EA" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
-  <text x="80" y="330" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="88" letter-spacing="-3" fill="#1C1A17">Edit Mermaid diagrams</text>
-  <text x="80" y="428" font-family="Inter, system-ui, sans-serif" font-weight="700" font-size="88" letter-spacing="-3" fill="#0E7C6B">visually.</text>
-  <text x="80" y="510" font-family="Inter, system-ui, sans-serif" font-weight="400" font-size="30" fill="#544F47">Click a node to rename or reshape it. Perfect for polishing AI-generated diagrams.</text>
-  <g transform="translate(80, 550)">
-    <rect x="0" y="0" width="13" height="13" rx="99" fill="#0E7C6B"/>
-    <text x="25" y="12" font-family="Inter, system-ui, sans-serif" font-weight="500" font-size="22" fill="#6B6559">Open source · MIT · React &amp; vanilla</text>
+  <g font-family="Arial, sans-serif">
+    <text x="165" y="119" fill="#F4F8EA" font-size="45" font-weight="700">Visimer</text>
+    <text x="78" y="292" fill="#F4F8EA" font-weight="700" font-size="98" letter-spacing="-4">Edit Mermaid.</text>
+    <rect x="78" y="321" width="1042" height="116" rx="12" fill="#C7FF00"/>
+    <text x="111" y="405" fill="#080A06" font-weight="700" font-size="91" letter-spacing="-3.7">Right on the diagram.</text>
+    <text x="80" y="511" fill="#F4F8EA" font-size="32">An open-source Mermaid editor.</text>
+    <text x="80" y="553" fill="#B8C0AF" font-size="31">Let your agent draft the diagram, then tweak it in place.</text>
   </g>
 </svg>
