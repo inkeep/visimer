@@ -15,4 +15,7 @@ const editor = new MermaidWysiwygEditor({ code: 'flowchart TD\n  A --> B' })
 new MermaidCanvasView({ editor, container: el, mermaid })
 ```
 
+As a viewer, pass `readOnly: true` (toggle later with `view.setReadOnly(false)`) and
+`panZoom: true` for fit-to-canvas, drag-pan and zoom with corner controls.
+
 Docs: [github.com/inkeep/visimer](https://github.com/inkeep/visimer)

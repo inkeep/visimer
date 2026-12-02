@@ -4,7 +4,7 @@
 
 **Visual editor for Mermaid diagrams.**
 
-Visimer brings "what you see is what you get" editability to Mermaid diagrams. Rename labels, change shapes, add new nodes, etc. by live editing the rendered diagram.
+Visimer is an open-source WYSIWYG editor and viewer for Mermaid diagrams. Rename labels, change shapes, add new nodes, etc. by live editing the rendered diagram, and the Mermaid source rewrites itself. Drop it into a React or vanilla JS app, next to a CodeMirror or Monaco code pane, or into a markdown WYSIWYG editor.
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Mermaid 11](https://img.shields.io/badge/mermaid-v11-ff3670.svg)](https://mermaid.js.org)
@@ -21,7 +21,9 @@ AI is great for generating Mermaid diagrams that help explain concepts visually.
 
 ## Usage
 
-- Use as a component library that can be embedded in any application. 
+- Use as a component library that can be embedded in any application: a [React component](#react) or a [vanilla JS canvas](#quick-start).
+- Use as a [read-only Mermaid viewer](#use-as-a-read-only-viewer) with pan and zoom.
+- Use inside a [markdown WYSIWYG editor](#add-to-a-markdown-wysiwyg-editor) so ```` ```mermaid ```` blocks are editable on the canvas.
 - Use with a Markdown editing app like [OpenKnowledge](https://openknowledge.ai/) to edit Mermaid diagrams in your markdown.
 
 Read the [launch post](https://openknowledge.ai/blog/edit-mermaid-diagrams-visually) for the story and a live editable diagram.
@@ -50,6 +52,65 @@ new MermaidCanvasView({
 
 editor.on('change', ({ code }) => console.log(code)) // always-current source
 ```
+
+### React
+
+```bash
+npm i @visimer/react mermaid
+```
+
+```tsx
+import { useState } from 'react'
+import mermaid from 'mermaid'
+import { MermaidWysiwyg } from '@visimer/react'
+
+export function DiagramEditor() {
+  const [code, setCode] = useState('flowchart TD\n  A[Start] --> B{OK?}')
+  return <MermaidWysiwyg code={code} onCodeChange={setCode} mermaid={mermaid} />
+}
+```
+
+### Use as a read-only viewer
+
+The same canvas renders a diagram without editing affordances. `panZoom` adds fit-to-canvas, drag-pan, pinch and ctrl-wheel zoom with corner controls.
+
+```tsx
+<MermaidWysiwyg code={code} mermaid={mermaid} readOnly panZoom />
+```
+
+In vanilla JS, pass `readOnly: true` and `panZoom: true` to `MermaidCanvasView`, and toggle later with `view.setReadOnly(false)`.
+
+### Add to a markdown WYSIWYG editor
+
+Markdown editors built on Tiptap, ProseMirror, Milkdown, BlockNote or Lexical usually show a ```` ```mermaid ```` fence as a code block. Render that block with Visimer instead:
+
+1. In the code block's node view (or decorator), create a `MermaidWysiwygEditor` from the block's text and mount a `MermaidCanvasView` into the node view's DOM.
+2. On the editor's `change` event, write the new `code` back into the block with a transaction that replaces the block's text. Skip events whose `origin` is `'external'`: those came from step 3, and writing them back would echo the host's own change.
+3. When the block's text changes from outside (typing in the code view, undo, collaboration), call `editor.setCode(text, 'external')` so the canvas follows.
+
+```ts
+editor.on('change', ({ code, origin }) => {
+  if (origin === 'external') return
+  replaceBlockText(code)
+})
+
+onBlockTextChanged((text) => {
+  if (text !== editor.code) editor.setCode(text, 'external')
+})
+```
+
+4. When the node view is destroyed, call the unsubscribe function `editor.on` returned and `view.destroy()`, so a removed or re-rendered block does not leave a listener and a mounted canvas behind:
+
+```ts
+const offChange = editor.on('change', onChange)
+
+destroy() {
+  offChange()
+  view.destroy()
+}
+```
+
+The markdown stays plain Mermaid text, so files round-trip to GitHub, docs sites and other editors unchanged. [OpenKnowledge](https://openknowledge.ai) uses this pattern for every Mermaid block in its markdown editor.
 
 Try everything locally:
 

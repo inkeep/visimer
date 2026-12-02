@@ -1,3 +1,6 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join, posix, relative, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { heroBootHtml } from './src/hero-diagram'
@@ -27,8 +30,49 @@ function heroBoot(): Plugin {
   }
 }
 
+const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url))
+
+const GITHUB_BLOB = 'https://github.com/inkeep/visimer/blob/main/'
+const GITHUB_RAW = 'https://raw.githubusercontent.com/inkeep/visimer/main/'
+
+function absolutizeLinks(markdown: string, readmePath: string): string {
+  const dir = posix.dirname(readmePath)
+  return markdown.replace(/\]\((\.{1,2}\/[^)\s]+|#[^)\s]+)\)/g, (_, target: string, offset: number) => {
+    if (target.startsWith('#')) return `](${GITHUB_BLOB}${readmePath}${target})`
+    const labelStart = markdown.lastIndexOf('[', offset)
+    const isImage = markdown[offset - 1] !== ')' && markdown[labelStart - 1] === '!'
+    const path = posix.normalize(posix.join(dir, target))
+    return `](${isImage ? GITHUB_RAW : GITHUB_BLOB}${path})`
+  })
+}
+
+function llmsFullText(): string {
+  const packagesDir = join(REPO_ROOT, 'packages')
+  const packageReadmes = readdirSync(packagesDir)
+    .sort()
+    .map((name) => join(packagesDir, name, 'README.md'))
+    .filter((path) => existsSync(path))
+  return [join(REPO_ROOT, 'README.md'), ...packageReadmes]
+    .map((path) => {
+      const readmePath = relative(REPO_ROOT, path).split(sep).join(posix.sep)
+      const body = absolutizeLinks(readFileSync(path, 'utf8').trim(), readmePath)
+      return `<!-- ${readmePath} -->\n\n${body}\n`
+    })
+    .join('\n---\n\n')
+}
+
+function llmsFull(): Plugin {
+  return {
+    name: 'visimer-llms-full',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'llms-full.txt', source: llmsFullText() })
+    },
+  }
+}
+
 export default defineConfig({
-  plugins: [react(), heroBoot()],
+  plugins: [react(), heroBoot(), llmsFull()],
   optimizeDeps: {
     exclude: ['@visimer/core', '@visimer/dom', '@visimer/react', '@visimer/codemirror'],
     include: ['mermaid', 'react', 'react-dom', '@codemirror/state', '@codemirror/view', '@codemirror/commands', '@codemirror/language', '@lezer/highlight'],
