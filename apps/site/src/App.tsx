@@ -57,10 +57,13 @@ export default function App() {
   const { copiedKey: sourceCopied, copy: copyText } = useCopy()
   const [ghStars, setGhStars] = useState<number | null>(null)
 
-  const switchType = (next: PresetKey) => {
-    setType(next)
+  const showPreset = (next: PresetKey) => {
     editor.setCode(homePresets[next], 'api')
     presetCanvas.renderPreset()
+  }
+  const switchType = (next: PresetKey) => {
+    setType(next)
+    showPreset(next)
     track('preset_switched', { preset: next })
   }
   const tryPreset = (next: PresetKey) => {
@@ -99,7 +102,7 @@ export default function App() {
   const starCount =
     ghStars == null ? null : ghStars >= 1000 ? `${(ghStars / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(ghStars)
   const starsLabel = starCount ?? 'Star'
-  const reset = () => editor.setCode(homePresets[type], 'api')
+  const reset = () => showPreset(type)
 
   const dark = skin === 'dark'
   const chromeBorder = dark ? '#303522' : '#E6E0D4'
@@ -149,11 +152,17 @@ export default function App() {
             <a href="#how">How it works</a>
             <a href="#install">Install</a>
           </nav>
-          <a className="home-repo" href={REPO_URL} aria-label={starCount ? `GitHub, ${starCount} stars` : 'Star on GitHub'}>
+          <a className="home-repo" href={REPO_URL} aria-label={starCount ? `Star on GitHub, ${starCount} stars` : 'Star on GitHub'}>
             <GitHubMark /> {starsLabel}
           </a>
         </div>
       </header>
+      <div className="home-star-callout" aria-hidden="true">
+        <span>Leave a star!</span>
+        <svg viewBox="0 0 34 34" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M4 30 C16 28, 26 20, 28 6 M28 6 L21.5 9.5 M28 6 L29.5 13" />
+        </svg>
+      </div>
       <main id="top">
         <section className="hero-section">
           <h1 className="hero-title">{HERO_FIRST_LINE}<br />{HERO_SECOND_LINE}</h1>
@@ -166,7 +175,7 @@ export default function App() {
           </div>
         </section>
 
-        <section id="demo" className="home-section home-section-demo" aria-label="Inline Mermaid playground">
+        <section id="demo" className="home-section home-section-demo" data-skin={skin} aria-label="Inline Mermaid playground">
           <div
             style={{
               background: paneBg,
@@ -253,7 +262,6 @@ export default function App() {
               style={{
                 display: 'grid',
                 gridTemplateColumns: 'minmax(0, 1.25fr) minmax(0, 1fr)',
-                height: 360,
               }}
             >
               <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, background: paneBg }}>
@@ -285,6 +293,7 @@ export default function App() {
                     className="site-demo-canvas"
                     style={{
                       backgroundColor: previewBg,
+                      minHeight: 0,
                     }}
                   />
                 </div>
@@ -296,7 +305,6 @@ export default function App() {
                   flexDirection: 'column',
                   minHeight: 0,
                   background: paneBg,
-                  borderLeft: `1px solid ${chromeBorder}`,
                 }}
                 className={
                   dark

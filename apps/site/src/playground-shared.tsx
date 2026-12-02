@@ -98,13 +98,8 @@ export function scrollBehavior(): ScrollBehavior {
 export const mono = "'JetBrains Mono', monospace"
 
 /**
- * One mermaid palette per color mode — no user-facing theme picker. Light is
- * the site's paper palette (cream surfaces, teal primaries, gold accents).
- * Dark follows Open Knowledge's mermaid treatment — node fills with no
- * visible outline, muted connector strokes instead of mermaid's harsh
- * near-white lines, clusters as darker tiers, notes as a bold gold callout —
- * transposed into the site's warm dark tones. Plain hex on purpose: mermaid
- * runs color math over these strings, so CSS variables don't survive.
+ * Plain hex on purpose: mermaid runs color math over these strings, so CSS
+ * variables don't survive.
  */
 export function themeConfig(mode: 'light' | 'dark' | 'electric'): Record<string, unknown> {
   const base = { fontFamily: '"Inter", sans-serif' }
