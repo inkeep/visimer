@@ -2,8 +2,9 @@ name: Publish
 
 # Responsibility split (see agents-private for the other half):
 #
-#   agents-private  -> owns the "Version Packages (visimer)" PR for the 5
-#                      @visimer/* packages. When that PR merges, copybara
+#   agents-private  -> owns the "Version Packages (visimer)" PR for the
+#                      @visimer/* packages in the fixed group of
+#                      .changeset/config.json. When that PR merges, copybara
 #                      syncs the version bumps here and deletes the
 #                      .changeset/*.md files.
 #   inkeep/visimer  -> THIS file. On push to main with no pending

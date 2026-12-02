@@ -8,7 +8,8 @@
       "@visimer/dom",
       "@visimer/react",
       "@visimer/codemirror",
-      "@visimer/monaco"
+      "@visimer/monaco",
+      "@visimer/tiptap"
     ]
   ],
   "linked": [],

@@ -29,8 +29,10 @@ and pinch or ctrl-wheel zoom:
 
 ## In a markdown editor
 
-To make ```` ```mermaid ```` blocks editable in a Tiptap, ProseMirror, Milkdown,
-BlockNote or Lexical editor, see
+On Tiptap, use [`@visimer/tiptap`](https://github.com/inkeep/visimer/tree/main/packages/tiptap):
+one extension makes every ```` ```mermaid ```` block an editable diagram.
+To make those blocks editable in a ProseMirror, Milkdown, BlockNote or Lexical
+editor, see
 [Add to a markdown WYSIWYG editor](https://github.com/inkeep/visimer#add-to-a-markdown-wysiwyg-editor).
 
 Docs: [github.com/inkeep/visimer](https://github.com/inkeep/visimer)
