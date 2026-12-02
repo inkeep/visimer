@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="./assets/visimer.svg" alt="" width="72" height="72" />
+
 # Visimer
 
 **Visual editor for Mermaid diagrams.**

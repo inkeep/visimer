@@ -796,6 +796,11 @@ export class MermaidCanvasView {
   }
 
   async render(): Promise<void> {
+    if (this.destroyed) return
+    if (this.renderTimer) {
+      clearTimeout(this.renderTimer)
+      this.renderTimer = null
+    }
     // typing in place must feel like a plain textbox: never swap the SVG out
     // from under an active session. Live commits keep the code surfaces in
     // sync; the canvas catches up the moment the session ends.
@@ -805,6 +810,7 @@ export class MermaidCanvasView {
       return
     }
     const code = this.editor.code
+    const seq = ++this.renderSeq
     if (code === this.lastRenderedCode) {
       // an intervening failed parse can leave a stale error badge even though
       // the document is back to the last successfully rendered text (e.g. undo
@@ -817,7 +823,6 @@ export class MermaidCanvasView {
       }
       return
     }
-    const seq = ++this.renderSeq
     const id = `mw-render-${++renderIdCounter}`
     try {
       const svg = await this.renderMarkup(id, code)

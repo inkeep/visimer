@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import mermaid from 'mermaid'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import { track } from './analytics'
+import { usePresetCanvas } from './preset-renderer'
 import {
   CodeMirrorPane,
   Logo,
@@ -25,6 +25,7 @@ import {
 export default function PlaygroundPage() {
   const initialCode = useMemo(() => codeFromHash(window.location.hash) ?? PRESETS.flowchart, [])
   const { editor } = useMermaidEditor(initialCode)
+  const presetCanvas = usePresetCanvas(PRESETS)
   useCanvasControlTracking()
 
   const [skin, setSkin] = useState<'light' | 'dark'>('light')
@@ -96,6 +97,7 @@ export default function PlaygroundPage() {
 
   const loadSample = (k: PresetKey) => {
     editor.setCode(PRESETS[k], 'api')
+    presetCanvas.renderPreset()
     setMenuOpen(false)
     track('preset_switched', { preset: k, surface: 'playground-page' })
   }
@@ -325,7 +327,8 @@ export default function PlaygroundPage() {
           <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
             <MermaidCanvas
               editor={editor}
-              mermaid={mermaid}
+              mermaid={presetCanvas.mermaid}
+              onReady={presetCanvas.onReady}
               mermaidConfig={themeConfig(skin)}
               accentColor="#0E7C6B"
               panZoom
