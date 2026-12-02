@@ -106,8 +106,25 @@ export const mono = "'JetBrains Mono', monospace"
  * transposed into the site's warm dark tones. Plain hex on purpose: mermaid
  * runs color math over these strings, so CSS variables don't survive.
  */
-export function themeConfig(mode: 'light' | 'dark'): Record<string, unknown> {
+export function themeConfig(mode: 'light' | 'dark' | 'electric'): Record<string, unknown> {
   const base = { fontFamily: '"Inter", sans-serif' }
+  if (mode === 'electric') {
+    return {
+      theme: 'base',
+      themeVariables: {
+        ...base,
+        background: '#C7FF00',
+        primaryColor: '#E9FF9E',
+        primaryBorderColor: '#243100',
+        primaryTextColor: '#101504',
+        secondaryColor: '#DAFF5C',
+        tertiaryColor: '#F2FFC2',
+        lineColor: '#243100',
+        textColor: '#101504',
+        edgeLabelBackground: '#C7FF00',
+      },
+    }
+  }
   if (mode === 'dark') {
     return {
       theme: 'base',
@@ -175,24 +192,11 @@ export function themeConfig(mode: 'light' | 'dark'): Record<string, unknown> {
 
 export function Logo({ size }: { size: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 26 26" fill="none" style={{ flex: 'none' }} aria-hidden>
-      <rect x="1" y="8.5" width="9" height="9" rx="2.4" fill="#0E7C6B" />
-      <rect x="16" y="1" width="9" height="9" rx="2.4" fill="#1C1A17" />
-      <rect x="16" y="16" width="9" height="9" rx="2.4" fill="#C9A227" />
-      <path
-        d="M10 12.2 H14 Q15 12.2 15 11.2 V6.8 Q15 5.8 16 5.8"
-        stroke="#1C1A17"
-        strokeWidth="1.6"
-        fill="none"
-        strokeLinecap="round"
-      />
-      <path
-        d="M10 13.8 H14 Q15 13.8 15 14.8 V19.2 Q15 20.2 16 20.2"
-        stroke="#C9A227"
-        strokeWidth="1.6"
-        fill="none"
-        strokeLinecap="round"
-      />
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flex: 'none' }} aria-hidden>
+      <path d="M10 32h10" stroke="var(--visimer-mark, #0E7C6B)" strokeWidth="5" />
+      <circle cx="7.5" cy="32" r="5" fill="var(--visimer-mark, #0E7C6B)" />
+      <rect x="20" y="13" width="39.5" height="38" rx="8" stroke="var(--visimer-mark, #0E7C6B)" strokeWidth="5" />
+      <path d="m28 28 5.7 8.5 5.7-8.5m9.6-3v14" stroke="currentColor" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

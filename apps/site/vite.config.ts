@@ -3,7 +3,7 @@ import { join, posix, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { heroBootHtml } from './src/hero-diagram'
+import { heroBootHtml } from './src/hero-copy'
 
 const BOOT_MARKER = '<!--hero-boot-->'
 

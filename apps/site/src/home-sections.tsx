@@ -1,6 +1,6 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { track } from './analytics'
-import { HERO_LICENSE } from './hero-diagram'
+import { HERO_LICENSE } from './hero-copy'
 import { CopyStatus, Logo, TYPE_LABELS, useCopy, type PresetKey } from './playground-shared'
 
 export const REPO = 'inkeep/visimer'

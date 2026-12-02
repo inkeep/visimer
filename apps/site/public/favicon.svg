@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#F7F4ED"/>
-  <g transform="translate(3 3)">
-    <rect x="1" y="8.5" width="9" height="9" rx="2.4" fill="#0E7C6B"/>
-    <rect x="16" y="1" width="9" height="9" rx="2.4" fill="#1C1A17"/>
-    <rect x="16" y="16" width="9" height="9" rx="2.4" fill="#C9A227"/>
-    <path d="M10 12.2 H14 Q15 12.2 15 11.2 V6.8 Q15 5.8 16 5.8" stroke="#1C1A17" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-    <path d="M10 13.8 H14 Q15 13.8 15 14.8 V19.2 Q15 20.2 16 20.2" stroke="#C9A227" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"  role="img" aria-labelledby="title">
+<title id="title">Visimer</title>
+  <rect width="16" height="16" rx="3" fill="#080A06"/>
+
+<path d="M3 8h3v1H3z" fill="#C7FF00"/>
+    <circle cx="2.3" cy="8.5" r="1.3" fill="#C7FF00"/>
+    <path d="M7 3h6a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm.35 1.25A1.1 1.1 0 0 0 6.25 5.35v5.3a1.1 1.1 0 0 0 1.1 1.1h5.3a1.1 1.1 0 0 0 1.1-1.1v-5.3a1.1 1.1 0 0 0-1.1-1.1Z" fill="#C7FF00" fill-rule="evenodd"/>
+    <path d="m7.65 7.25 1.43 2.3 1.43-2.3" fill="none" stroke="#F4F8EA" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M12 6h1v4.5h-1z" fill="#F4F8EA"/>
 </svg>

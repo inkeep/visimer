@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0E7C6B" />
+    <meta name="theme-color" content="#080A06" />
     <meta name="color-scheme" content="light" />
 
     <title>Visimer · Edit Mermaid diagrams visually</title>
@@ -25,7 +25,7 @@
     <link rel="describedby" type="text/plain" title="Visimer docs for LLMs" href="/llms.txt" />
 
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <link rel="mask-icon" href="/favicon.svg" color="#0E7C6B" />
+    <link rel="mask-icon" href="/favicon.svg" color="#C7FF00" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
 
     <meta property="og:site_name" content="Visimer" />
@@ -83,20 +83,6 @@
   </head>
   <body>
     <div id="root">
-      <!--
-        Replaced by the app the moment it mounts. It is here because this is a
-        client-rendered SPA: without it the served document body is literally an
-        empty div, so anything that does not execute JavaScript sees no headline
-        at all, and the first paint is blank until the bundle has run.
-
-        It is not a failure fallback: a render that throws still emits `render`,
-        which resolves the gate in App.tsx, fades this out and reveals the
-        canvas's own error badge. This covers the wait, not the failure.
-
-        The markup is generated from src/hero-diagram.ts by the visimer-hero-boot
-        plugin in vite.config.ts, so it cannot drift from the hero it stands in
-        for. Edit that module, not the output.
-      -->
       <!--hero-boot-->
     </div>
     <script type="module" src="/src/main.tsx"></script>
