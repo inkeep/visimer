@@ -18,4 +18,19 @@ function App() {
 Also exports `MermaidCanvas` (bring your own editor instance) and
 `useMermaidEditor` (own the engine, re-render on change/selection).
 
+## Read-only viewer
+
+Render a Mermaid diagram without editing affordances, with fit-to-canvas, drag-pan
+and pinch or ctrl-wheel zoom:
+
+```tsx
+<MermaidWysiwyg code={code} mermaid={mermaid} readOnly panZoom />
+```
+
+## In a markdown editor
+
+To make ```` ```mermaid ```` blocks editable in a Tiptap, ProseMirror, Milkdown,
+BlockNote or Lexical editor, see
+[Add to a markdown WYSIWYG editor](https://github.com/inkeep/visimer#add-to-a-markdown-wysiwyg-editor).
+
 Docs: [github.com/inkeep/visimer](https://github.com/inkeep/visimer)

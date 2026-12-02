@@ -1,7 +1,7 @@
 {
   "name": "@visimer/core",
   "version": "1.1.5",
-  "description": "Headless bidirectional editing engine for Mermaid diagrams: lossless CST, semantic graph, ops compiled to minimal text edits.",
+  "description": "Headless WYSIWYG editing engine for Mermaid diagrams: lossless CST, semantic graph, visual ops compiled to minimal text edits. Powers visual Mermaid editors in any framework or markdown editor.",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
@@ -43,11 +43,20 @@
   "bugs": "https://github.com/inkeep/visimer/issues",
   "keywords": [
     "mermaid",
+    "mermaid-editor",
     "wysiwyg",
-    "diagram",
     "editor",
+    "wysiwyg-editor",
+    "diagram",
+    "diagram-editor",
+    "visual-editor",
+    "visual-editing",
     "flowchart",
-    "visual-editing"
+    "sequence-diagram",
+    "diagrams-as-code",
+    "headless",
+    "markdown",
+    "markdown-editor"
   ],
   "sideEffects": false
 }
