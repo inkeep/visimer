@@ -1,6 +1,6 @@
 {
   "name": "@visimer/core",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "description": "Headless WYSIWYG editing engine for Mermaid diagrams: lossless CST, semantic graph, visual ops compiled to minimal text edits. Powers visual Mermaid editors in any framework or markdown editor.",
   "type": "module",
   "main": "./src/index.ts",

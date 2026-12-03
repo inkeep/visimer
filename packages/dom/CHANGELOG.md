@@ -1,5 +1,18 @@
 # @visimer/dom
 
+## 1.2.0
+
+### Patch Changes
+
+- c986c9e: Describe each package for search: package descriptions and keywords now name the editor, viewer, React and markdown-editor use cases. The `@visimer/react` and `@visimer/dom` READMEs document read-only viewer mode.
+- e7d79cd: `MermaidCanvasView.render()` now replaces any pending debounced render and suppresses stale results when returning to the diagram already on screen.
+- 92b51f2: `setReadOnly(true)` now stops an in-place label edit that is still open, where it stands. Text that was already live-committed while you typed stays in the source; nothing further is committed, the edit is not reverted, and `setReadOnly(true)` emits no `change` event. The inline editor closes and the canvas redraws from the current source, so the diagram and the source agree. Before, a session opened while editable kept live-committing after the canvas went read-only.
+
+  Finishing an in-place edit also repaints the diagram even when the host has put the source back to the text that was last rendered, so a label edit the host rejects no longer stays on screen.
+
+- Updated dependencies [c986c9e]
+  - @visimer/core@1.2.0
+
 ## 1.1.5
 
 ### Patch Changes
