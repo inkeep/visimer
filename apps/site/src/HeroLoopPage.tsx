@@ -270,6 +270,8 @@ export default function HeroLoopPage() {
     >
       <div
         id="hero-loop"
+        className="visimer-editor"
+        data-skin="light"
         style={{
           width: 960,
           height: 540,

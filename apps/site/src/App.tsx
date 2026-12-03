@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import { track } from './analytics'
+import { themeConfig } from './editor-theme'
 import { HERO_FIRST_LINE, HERO_SECOND_LINE, HERO_SUBHEAD } from './hero-copy'
 import { usePresetCanvas } from './preset-renderer'
 import {
@@ -15,7 +16,6 @@ import {
   type PresetKey,
   mono,
   playgroundUrl,
-  themeConfig,
   useCanvasControlTracking,
 } from './playground-shared'
 import {
@@ -238,8 +238,8 @@ export default function App() {
                     editor={editor}
                     mermaid={presetCanvas.mermaid}
                     onReady={presetCanvas.onReady}
-                    mermaidConfig={themeConfig(dark ? 'electric' : 'light')}
-                    accentColor="#344908"
+                    mermaidConfig={themeConfig(skin)}
+                    accentColor="var(--demo-action)"
                     panZoom
                     className="site-demo-canvas"
                     style={{
@@ -257,11 +257,7 @@ export default function App() {
                   minHeight: 0,
                   background: paneBg,
                 }}
-                className={
-                  dark
-                    ? 'pg-code-pane pg-inline-pane demo-pane demo-pane-dark'
-                    : 'pg-code-pane pg-inline-pane demo-pane'
-                }
+                className="pg-code-pane pg-inline-pane demo-pane"
               >
                 <div
                   style={{

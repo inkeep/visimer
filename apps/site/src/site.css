@@ -71,7 +71,7 @@ textarea {
 .demo-cm .cm-editor {
   flex: 1;
   height: 100%;
-  background: transparent;
+  background: var(--base00);
   font-family: 'JetBrains Mono', monospace;
   font-size: 13px;
   outline: none;
@@ -86,73 +86,42 @@ textarea {
   padding: 8px 0;
 }
 .demo-cm .cm-content {
-  color: #1c1a17;
+  color: var(--base05);
 }
 .demo-cm .cm-gutters {
-  background: transparent;
+  background: var(--base01);
   border-right: none;
-  color: #b8b2a4;
+  color: var(--base03);
   font-size: 11px;
   padding-left: 6px;
 }
 .demo-cm .cm-activeLineGutter {
   background: transparent;
 }
-/* mermaid token colors (classHighlighter tok-* classes) — light pane */
 .demo-cm .tok-heading {
-  color: #0e7c6b;
+  color: var(--base0d);
   font-weight: 600;
   text-decoration: none;
 }
 .demo-cm .tok-keyword {
-  color: #0a5c50;
+  color: var(--base0e);
 }
-.demo-cm .tok-operator {
-  color: #b58614;
+.demo-cm .tok-operator,
+.demo-cm .tok-bracket {
+  color: var(--base05);
 }
 .demo-cm .tok-string {
-  color: #a07c1e;
+  color: var(--base0b);
 }
 .demo-cm .tok-comment {
-  color: #a39d90;
+  color: var(--base03);
   font-style: italic;
 }
 .demo-cm .tok-number {
-  color: #6b6559;
-}
-.demo-cm .tok-bracket {
-  color: #8a857a;
+  color: var(--base09);
 }
 .demo-cm .tok-meta {
-  color: #8a9b96;
-}
-/* dark pane variant */
-.demo-pane-dark .demo-cm .cm-content {
-  color: #ede7da;
-}
-.demo-pane-dark .demo-cm .cm-gutters {
-  color: #7a7365;
-}
-.demo-pane-dark .demo-cm .tok-heading {
-  color: #7fb3a8;
-}
-.demo-pane-dark .demo-cm .tok-keyword {
-  color: #9dbf8f;
-}
-.demo-pane-dark .demo-cm .tok-operator {
-  color: #c9a227;
-}
-.demo-pane-dark .demo-cm .tok-string {
-  color: #d9b95c;
-}
-.demo-pane-dark .demo-cm .tok-comment {
-  color: #8c8578;
-}
-.demo-pane-dark .demo-cm .tok-number {
-  color: #c9c2b4;
-}
-.demo-pane-dark .demo-cm .tok-bracket {
-  color: #9c968a;
+  color: var(--base0c);
 }
 
 @media (max-width: 640px) {

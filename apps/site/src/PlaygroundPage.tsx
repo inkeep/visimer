@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import { track } from './analytics'
+import { themeConfig } from './editor-theme'
 import { usePresetCanvas } from './preset-renderer'
 import {
   CodeMirrorPane,
@@ -12,7 +13,6 @@ import {
   codeFromHash,
   encodeCode,
   mono,
-  themeConfig,
   useCanvasControlTracking,
 } from './playground-shared'
 
@@ -229,7 +229,7 @@ export default function PlaygroundPage() {
         }}
       >
         <div
-          className={dark ? 'pg-code-pane demo-pane demo-pane-dark' : 'pg-code-pane demo-pane'}
+          className="pg-code-pane demo-pane"
           style={{
             display: 'flex',
             flexDirection: 'column',
@@ -281,8 +281,8 @@ export default function PlaygroundPage() {
               editor={editor}
               mermaid={presetCanvas.mermaid}
               onReady={presetCanvas.onReady}
-              mermaidConfig={themeConfig(dark ? 'electric' : 'light')}
-              accentColor="#344908"
+              mermaidConfig={themeConfig(skin)}
+              accentColor="var(--demo-action)"
               panZoom
               className="site-demo-canvas"
               style={{
