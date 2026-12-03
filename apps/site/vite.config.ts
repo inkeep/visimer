@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { heroBootHtml } from './src/hero-copy'
+import { editorThemeCss } from './src/editor-theme'
 
 const BOOT_MARKER = '<!--hero-boot-->'
 
@@ -25,7 +26,10 @@ function heroBoot(): Plugin {
       // `$'` and friends their special meaning, so the day a hero string gains a
       // `$` the served document would be silently corrupted — and only in the
       // pre-React copy, which is the one nobody looks at in normal dev.
-      return html.replace(BOOT_MARKER, () => heroBootHtml())
+      return {
+        html: html.replace(BOOT_MARKER, () => heroBootHtml()),
+        tags: [{ tag: 'style', children: editorThemeCss(), injectTo: 'head' }],
+      }
     },
   }
 }

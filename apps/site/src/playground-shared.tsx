@@ -97,48 +97,6 @@ export function scrollBehavior(): ScrollBehavior {
 
 export const mono = "'JetBrains Mono', monospace"
 
-/**
- * Plain hex on purpose: mermaid runs color math over these strings, so CSS
- * variables don't survive.
- */
-export function themeConfig(mode: 'light' | 'electric'): Record<string, unknown> {
-  const base = { fontFamily: '"Inter", sans-serif' }
-  if (mode === 'electric') {
-    return {
-      theme: 'base',
-      themeVariables: {
-        ...base,
-        background: '#C7FF00',
-        primaryColor: '#E9FF9E',
-        primaryBorderColor: '#243100',
-        primaryTextColor: '#101504',
-        secondaryColor: '#DAFF5C',
-        tertiaryColor: '#F2FFC2',
-        lineColor: '#243100',
-        textColor: '#101504',
-        edgeLabelBackground: '#C7FF00',
-      },
-    }
-  }
-  return {
-    theme: 'base',
-    themeVariables: {
-      ...base,
-      primaryColor: '#EAF3F0',
-      primaryBorderColor: '#0E7C6B',
-      primaryTextColor: '#1C1A17',
-      lineColor: '#8A9B96',
-      secondaryColor: '#F5E9C9',
-      secondaryBorderColor: '#C9A227',
-      tertiaryColor: '#FBF9F4',
-      tertiaryBorderColor: '#E6E0D4',
-      noteBkgColor: '#F5E9C9',
-      noteTextColor: '#1C1A17',
-      noteBorderColor: '#C9A227',
-    },
-  }
-}
-
 export function Logo({ size }: { size: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" fill="none" style={{ flex: 'none' }} aria-hidden>
