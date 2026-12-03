@@ -1,6 +1,6 @@
 {
   "name": "@visimer/codemirror",
-  "version": "1.1.5",
+  "version": "1.2.0",
   "description": "CodeMirror 6 binding for visimer, the visual Mermaid editor: two-way sync between a Mermaid code pane and the WYSIWYG canvas, entity highlights, Mermaid syntax highlighting, shared undo.",
   "type": "module",
   "main": "./src/index.ts",

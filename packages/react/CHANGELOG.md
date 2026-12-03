@@ -1,5 +1,16 @@
 # @visimer/react
 
+## 1.2.0
+
+### Patch Changes
+
+- c986c9e: Describe each package for search: package descriptions and keywords now name the editor, viewer, React and markdown-editor use cases. The `@visimer/react` and `@visimer/dom` READMEs document read-only viewer mode.
+- Updated dependencies [c986c9e]
+- Updated dependencies [e7d79cd]
+- Updated dependencies [92b51f2]
+  - @visimer/core@1.2.0
+  - @visimer/dom@1.2.0
+
 ## 1.1.5
 
 ### Patch Changes

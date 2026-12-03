@@ -1,5 +1,11 @@
 # @visimer/core
 
+## 1.2.0
+
+### Patch Changes
+
+- c986c9e: Describe each package for search: package descriptions and keywords now name the editor, viewer, React and markdown-editor use cases. The `@visimer/react` and `@visimer/dom` READMEs document read-only viewer mode.
+
 ## 1.1.5
 
 ## 1.1.4
