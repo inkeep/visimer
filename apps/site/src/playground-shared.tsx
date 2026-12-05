@@ -108,6 +108,14 @@ export function Logo({ size }: { size: number }) {
   )
 }
 
+export function Wordmark() {
+  return (
+    <span>
+      Visi<span style={{ color: 'var(--visimer-mark, #0E7C6B)' }}>mer</span>
+    </span>
+  )
+}
+
 /**
  * The demo's source pane IS the published CodeMirror binding: two-way sync,
  * mermaid syntax highlighting, entity highlights on canvas selection, and the

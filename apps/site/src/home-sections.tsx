@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { track } from './analytics'
 import { HERO_LICENSE } from './hero-copy'
-import { CopyStatus, Logo, TYPE_LABELS, useCopy, type PresetKey } from './playground-shared'
+import { CopyStatus, Logo, TYPE_LABELS, Wordmark, useCopy, type PresetKey } from './playground-shared'
 
 export const REPO = 'inkeep/visimer'
 export const REPO_URL = `https://github.com/${REPO}`
@@ -654,7 +654,7 @@ export function SiteFooter() {
         <div className="site-footer-brand">
           <div className="site-footer-logo">
             <Logo size={24} />
-            Visimer
+            <Wordmark />
           </div>
           <p>The visual editor for Mermaid diagrams.</p>
           <a className="site-footer-gh" href={REPO_URL}>

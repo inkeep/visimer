@@ -7,6 +7,7 @@ import { usePresetCanvas } from './preset-renderer'
 import {
   CodeMirrorPane,
   Logo,
+  Wordmark,
   CopyStatus,
   PRESETS,
   PRESET_KEYS,
@@ -121,7 +122,7 @@ export default function App() {
     <div className="visimer-site">
       <header className="site-header home-header">
         <div className="site-header-row home-header-row">
-          <a className="home-brand" href="#top"><Logo size={30} />Visimer</a>
+          <a className="home-brand" href="#top"><Logo size={30} /><Wordmark /></a>
           <nav className="site-nav home-nav" aria-label="Main">
             <a href="#demo">Playground</a>
             <a href="#diagrams">Diagrams</a>

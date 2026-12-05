@@ -8,7 +8,7 @@
     <path d="m28 28 5.7 8.5 5.7-8.5m9.6-3v14" fill="none" stroke="#F4F8EA" stroke-width="4.6" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
   <g font-family="Arial, sans-serif">
-    <text x="165" y="119" fill="#F4F8EA" font-size="45" font-weight="700">Visimer</text>
+    <text x="165" y="119" fill="#F4F8EA" font-size="45" font-weight="700">Visi<tspan fill="#C7FF00">mer</tspan></text>
     <text x="78" y="292" fill="#F4F8EA" font-weight="700" font-size="98" letter-spacing="-4">Edit Mermaid.</text>
     <rect x="78" y="321" width="1042" height="116" rx="12" fill="#C7FF00"/>
     <text x="111" y="405" fill="#080A06" font-weight="700" font-size="91" letter-spacing="-3.7">Right on the diagram.</text>

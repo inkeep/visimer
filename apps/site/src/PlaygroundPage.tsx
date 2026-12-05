@@ -6,6 +6,7 @@ import { usePresetCanvas } from './preset-renderer'
 import {
   CodeMirrorPane,
   Logo,
+  Wordmark,
   PRESETS,
   PRESET_KEYS,
   TYPE_LABELS,
@@ -172,7 +173,7 @@ export default function PlaygroundPage() {
           }}
         >
           <Logo size={24} />
-          Visimer
+          <Wordmark />
           <span style={{ ...chromeLabel, fontWeight: 600, marginLeft: 2 }}>Playground</span>
         </a>
         <div
