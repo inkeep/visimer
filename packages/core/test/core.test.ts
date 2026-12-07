@@ -155,6 +155,53 @@ describe('ops → minimal text edits', () => {
     expect(ed.code).toBe('flowchart LR\n  A -->|stop| B\n')
   })
 
+  it('setEdgeLabel quotes special characters and round-trips quoted pipe and mid labels', () => {
+    const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  F -->|fail| H[Alert Slack]\n' })
+    const edgeId = ed.result.flowchart!.edges[0].entityId
+    ed.dispatch({ type: 'setEdgeLabel', edgeId, label: 'retry (max 3)' })
+    expect(ed.code).toBe('flowchart LR\n  F -->|"retry (max 3)"| H[Alert Slack]\n')
+    expect(ed.result.flowchart!.edges[0].label).toBe('retry (max 3)')
+
+    const edgeId2 = ed.result.flowchart!.edges[0].entityId
+    ed.dispatch({ type: 'setEdgeLabel', edgeId: edgeId2, label: 'retry (max 5)' })
+    expect(ed.code).toBe('flowchart LR\n  F -->|"retry (max 5)"| H[Alert Slack]\n')
+    expect(ed.result.flowchart!.edges[0].label).toBe('retry (max 5)')
+
+    const edNew = new MermaidWysiwygEditor({ code: 'flowchart LR\n  F --> H\n' })
+    edNew.dispatch({ type: 'setEdgeLabel', edgeId: edNew.result.flowchart!.edges[0].entityId, label: 'retry (max 3)' })
+    expect(edNew.code).toBe('flowchart LR\n  F -->|"retry (max 3)"| H\n')
+
+    const edMid = new MermaidWysiwygEditor({ code: 'flowchart LR\n  F -- fail --> H\n' })
+    edMid.dispatch({ type: 'setEdgeLabel', edgeId: edMid.result.flowchart!.edges[0].entityId, label: 'retry (max 3)' })
+    expect(edMid.code).toBe('flowchart LR\n  F -- "retry (max 3)" --> H\n')
+    expect(edMid.result.flowchart!.edges[0].label).toBe('retry (max 3)')
+    edMid.dispatch({ type: 'setEdgeLabel', edgeId: edMid.result.flowchart!.edges[0].entityId, label: 'retry (max 5)' })
+    expect(edMid.code).toBe('flowchart LR\n  F -- "retry (max 5)" --> H\n')
+  })
+
+  it('connect and setEdgeStyle quote edge labels containing Mermaid tokens', () => {
+    const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A[Start]\n  B[End]\n' })
+    ed.dispatch({ type: 'connect', source: 'A', target: 'B', label: 'retry (max 3)' })
+    expect(ed.code).toContain('A -->|"retry (max 3)"| B')
+
+    const edgeId = ed.result.flowchart!.edges[0].entityId
+    ed.dispatch({ type: 'setEdgeStyle', edgeId, line: 'dotted' })
+    expect(ed.code).toContain('A -.->|"retry (max 3)"| B')
+
+    const edPadded = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A -->|"retry (max 3)" | B\n' })
+    expect(edPadded.result.flowchart!.edges[0].label).toBe('retry (max 3)')
+    edPadded.dispatch({ type: 'setEdgeStyle', edgeId: edPadded.result.flowchart!.edges[0].entityId, line: 'dotted' })
+    expect(edPadded.code).toBe('flowchart LR\n  A -.->|"retry (max 3)"| B\n')
+
+    const edPaddedEdit = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A -->| "retry (max 3)" | B\n' })
+    edPaddedEdit.dispatch({
+      type: 'setEdgeLabel',
+      edgeId: edPaddedEdit.result.flowchart!.edges[0].entityId,
+      label: 'retry (max 5)',
+    })
+    expect(edPaddedEdit.code).toBe('flowchart LR\n  A -->| "retry (max 5)" | B\n')
+  })
+
   it('deleteEdge preserves node declarations that live on the same line', () => {
     const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A[Start] --> B\n  B --> C\n' })
     const edgeId = ed.result.flowchart!.edges[0].entityId

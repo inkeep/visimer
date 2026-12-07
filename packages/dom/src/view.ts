@@ -141,7 +141,7 @@ function injectAnimationKeyframes(svg: SVGElement): void {
 
 export interface MermaidLike {
   initialize(config: Record<string, unknown>): void
-  render(id: string, code: string): Promise<{ svg: string; bindFunctions?: (el: Element) => void }>
+  render(id: string, code: string, container?: Element): Promise<{ svg: string; bindFunctions?: (el: Element) => void }>
   parse(code: string, options?: Record<string, unknown>): Promise<unknown>
 }
 
@@ -189,6 +189,7 @@ const BASE_CSS = `
 /* the selection glow is a drop-shadow that extends past the diagram's edges;
    svg defaults to overflow hidden and slices it flat at the viewBox bounds */
 .mw-canvas .mw-svg-host svg { overflow: visible; }
+.mw-canvas .mw-svg-host foreignObject p { margin: 0; padding: 0; font-size: inherit; font-family: inherit; font-weight: inherit; line-height: inherit; letter-spacing: inherit; text-align: inherit; color: inherit; }
 .mw-canvas.mw-panzoom { overflow: hidden; touch-action: none; }
 .mw-canvas.mw-panzoom .mw-svg-host { position: absolute; inset: 0; display: block; padding: 0; min-height: 0; overflow: hidden; }
 .mw-canvas.mw-panzoom .mw-svg-host svg { position: absolute; left: 0; top: 0; max-width: none; height: auto; transform-origin: 0 0; }
@@ -889,13 +890,26 @@ export class MermaidCanvasView {
     // renders with the wrong theme and layout. Re-assert ours here rather than
     // trusting whatever was initialized in the constructor.
     this.mermaid.initialize(this.mermaidConfig)
+    let scratchOuter: HTMLDivElement | null = null
+    let scratchHost: HTMLDivElement | undefined
+    if (typeof document !== 'undefined' && document.body) {
+      scratchOuter = document.createElement('div')
+      scratchOuter.className = 'mw-canvas'
+      scratchOuter.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;'
+      scratchHost = document.createElement('div')
+      scratchHost.className = 'mw-svg-host'
+      scratchOuter.appendChild(scratchHost)
+      document.body.appendChild(scratchOuter)
+    }
     try {
-      return (await this.mermaid.render(id, code)).svg
+      return (await this.mermaid.render(id, code, scratchHost)).svg
     } catch (err) {
       // mermaid can leave a temp error element behind
       document.getElementById(`d${id}`)?.remove()
       document.getElementById(id)?.remove()
       throw err
+    } finally {
+      scratchOuter?.remove()
     }
   }
 
