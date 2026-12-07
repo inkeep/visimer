@@ -45,6 +45,10 @@ function printLabel(label: string, forceQuote: boolean): string {
   return clean
 }
 
+function printEdgeLabel(label: string, forceQuote: boolean): string {
+  return printLabel(label.replace(/\|/g, ''), forceQuote)
+}
+
 function edgeOpString(line: EdgeLine, arrowEnd: EdgeArrow, arrowStart: EdgeArrow = 'open'): string {
   const end = arrowEnd === 'arrow' ? '>' : arrowEnd === 'cross' ? 'x' : arrowEnd === 'circle' ? 'o' : ''
   // Mermaid uses `<` for the arrow head on the source side; `x`/`o` are the
@@ -356,7 +360,8 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): OpResul
       const tgt = nodeOf(graph, op.target)
       if (!src || !tgt) return null
       const opStr = edgeOpString(op.line ?? 'solid', op.arrowEnd ?? 'arrow')
-      const label = op.label ? `|${op.label.replace(/\|/g, '')}|` : ''
+      const cleanLabel = op.label ? op.label.replace(/\|/g, '') : ''
+      const label = cleanLabel ? `|${printLabel(cleanLabel, false)}|` : ''
       const after = lastRefLine(graph, [op.source, op.target])
       const indent = ctx.lines[after].kind === 'statement' ? ctx.lines[after].indent : bodyIndent(ctx)
       const text = `${indent}${op.source} ${opStr}${label} ${op.target}`
@@ -418,17 +423,23 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): OpResul
     case 'setEdgeLabel': {
       const edge = findEdge(graph, op.edgeId)
       if (!edge) return null
-      const label = op.label.replace(/\|/g, '')
+      const clean = op.label.replace(/\|/g, '')
       if (edge.seg.labelSpan) {
-        if (label === '') {
-          // remove the label entirely by rewriting the operator
+        if (clean === '') {
           const opStr = edgeOpString(edge.seg.line, edge.seg.arrowEnd, edge.seg.arrowStart)
           return { edits: [{ start: edge.seg.span.start, end: edge.seg.span.end, text: opStr }] }
         }
-        return { edits: [{ start: edge.seg.labelSpan.start, end: edge.seg.labelSpan.end, text: label }] }
+        if (edge.seg.labelQuoted) {
+          return {
+            edits: [{ start: edge.seg.labelSpan.start, end: edge.seg.labelSpan.end, text: clean.replace(/"/g, "'") }],
+          }
+        }
+        return {
+          edits: [{ start: edge.seg.labelSpan.start, end: edge.seg.labelSpan.end, text: printLabel(clean, false) }],
+        }
       }
-      if (label === '') return { edits: [] }
-      return { edits: [{ start: edge.seg.span.end, end: edge.seg.span.end, text: `|${label}|` }] }
+      if (clean === '') return { edits: [] }
+      return { edits: [{ start: edge.seg.span.end, end: edge.seg.span.end, text: `|${printLabel(clean, false)}|` }] }
     }
 
     case 'setEdgeStyle': {
@@ -446,7 +457,7 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): OpResul
         line = 'solid'
       }
       const opStr = edgeOpString(line, arrowEnd, arrowStart)
-      const label = edge.seg.label !== null ? `|${edge.seg.label.replace(/\|/g, '')}|` : ''
+      const label = edge.seg.label !== null ? `|${printEdgeLabel(edge.seg.label, edge.seg.labelQuoted)}|` : ''
       return { edits: [{ start: edge.seg.span.start, end: edge.seg.span.end, text: `${opStr}${label}` }] }
     }
 

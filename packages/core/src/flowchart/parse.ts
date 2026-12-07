@@ -100,6 +100,7 @@ export interface EdgeSeg {
   arrowStart: EdgeArrow
   label: string | null
   labelSpan: Span | null
+  labelQuoted: boolean
 }
 
 export interface ChainStmt {
@@ -285,6 +286,24 @@ class LineParser {
 
     let label: string | null = null
     let labelSpan: Span | null = null
+    let labelQuoted = false
+
+    const setParsedLabel = (startPos: number, endPos: number) => {
+      const rawLabel = this.text.slice(startPos, endPos)
+      const leadWs = rawLabel.length - rawLabel.trimStart().length
+      const trimmed = rawLabel.trim()
+      if (trimmed.length >= 2 && trimmed[0] === '"' && trimmed[trimmed.length - 1] === '"') {
+        labelQuoted = true
+        label = trimmed.slice(1, -1)
+        labelSpan = {
+          start: this.abs(startPos + leadWs + 1),
+          end: this.abs(startPos + leadWs + trimmed.length - 1),
+        }
+      } else {
+        label = rawLabel
+        labelSpan = { start: this.abs(startPos), end: this.abs(endPos) }
+      }
+    }
 
     // mid-label form: `-- text -->`, `== text ==>`, `-. text .->`
     if (!endDec && /^(-{2}|={2}|-\.+-*)$/.test(body) && this.text[this.pos] === ' ') {
@@ -300,8 +319,7 @@ class LineParser {
         const lStart = this.pos + 1
         const lEnd = this.pos + cm.index
         if (lEnd > lStart - 1) {
-          label = this.text.slice(lStart, lEnd)
-          labelSpan = { start: this.abs(lStart), end: this.abs(lEnd) }
+          setParsedLabel(lStart, lEnd)
           const closeRaw = cm[1]
           this.pos = this.pos + cm.index + cm[0].length
           endDec = /[>xo]$/.test(closeRaw) ? closeRaw[closeRaw.length - 1] : null
@@ -315,8 +333,7 @@ class LineParser {
     if (this.text[this.pos] === '|') {
       const close = this.text.indexOf('|', this.pos + 1)
       if (close !== -1 && close < this.end) {
-        label = this.text.slice(this.pos + 1, close)
-        labelSpan = { start: this.abs(this.pos + 1), end: this.abs(close) }
+        setParsedLabel(this.pos + 1, close)
         this.pos = close + 1
       } else {
         this.pos = savePos
@@ -339,6 +356,7 @@ class LineParser {
       arrowStart: startDec ? (startDec === '<' ? 'arrow' : dec(startDec)) : 'open',
       label,
       labelSpan,
+      labelQuoted,
     }
   }
 }
