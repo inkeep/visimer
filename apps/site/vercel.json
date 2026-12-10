@@ -1,5 +1,10 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "v0": false
+    }
+  },
   "framework": "vite",
   "installCommand": "npx --yes corepack@0.35.0 pnpm install --frozen-lockfile",
   "buildCommand": "npx --yes corepack@0.35.0 pnpm build",
