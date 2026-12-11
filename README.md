@@ -91,7 +91,7 @@ Markdown editors built on Tiptap, ProseMirror, Milkdown, BlockNote or Lexical us
 3. When the block's text changes from outside (typing in the code view, undo, collaboration), call `editor.setCode(text, 'external')` so the canvas follows.
 
 ```ts
-editor.on('change', ({ code, origin }) => {
+const offChange = editor.on('change', ({ code, origin }) => {
   if (origin === 'external') return
   replaceBlockText(code)
 })
@@ -104,9 +104,7 @@ onBlockTextChanged((text) => {
 4. When the node view is destroyed, call the unsubscribe function `editor.on` returned and `view.destroy()`, so a removed or re-rendered block does not leave a listener and a mounted canvas behind:
 
 ```ts
-const offChange = editor.on('change', onChange)
-
-destroy() {
+function destroy() {
   offChange()
   view.destroy()
 }
