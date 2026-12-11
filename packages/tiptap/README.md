@@ -7,7 +7,7 @@ Add one extension and every ` ```mermaid ` code block in your Tiptap editor rend
 ## Install
 
 ```bash
-npm i @visimer/tiptap mermaid@11
+npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid@11
 ```
 
 ## Quick start
