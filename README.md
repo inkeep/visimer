@@ -123,7 +123,7 @@ pnpm install && pnpm dev   # playground at http://localhost:5173
 ### In a Tiptap editor
 
 ```bash
-npm i @visimer/tiptap mermaid@11
+npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid@11
 ```
 
 ```ts
