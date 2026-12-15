@@ -16,6 +16,6 @@ Serves on `http://localhost:5174`; edits to the underlying `packages/*` hot-relo
 ## Where this came from
 
 visimer is built out of the direct-manipulation editing patterns in
-[Open Knowledge](https://github.com/inkeep/open-knowledge). Same
+[Open Knowledge](https://github.com/inkeep/openknowledge). Same
 click-a-node-to-edit surface that ships inside OK's `.mmd` and Markdown editors,
 lifted out as a standalone toolkit anyone can drop into their own app.
