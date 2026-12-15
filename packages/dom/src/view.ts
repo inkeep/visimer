@@ -1796,7 +1796,7 @@ export class MermaidCanvasView {
     }
     return (
       leaves.find((el) => el.textContent?.trim() === current.trim()) ??
-      leaves.find((el) => current.trim().startsWith(el.textContent?.trim() ?? ' ')) ??
+      leaves.find((el) => current.trim().startsWith(el.textContent?.trim() ?? '\u0000')) ??
       leaves[0] ??
       anchor
     )
