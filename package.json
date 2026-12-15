@@ -1,7 +1,7 @@
 {
   "name": "visimer-monorepo",
   "private": true,
-  "packageManager": "pnpm@12.8.1",
+  "packageManager": "pnpm@12.18.0",
   "scripts": {
     "check:agent": "node scripts/check-agent.mjs test",
     "dev": "pnpm --filter playground dev",
