@@ -51,6 +51,7 @@ jobs:
         continue-on-error: true
         timeout-minutes: 2
         with:
+          package-json-file: .github/pnpm-setup/package.json
           install: false
       - name: Waiting before retrying the pnpm download
         if: steps.pnpm-setup.outcome == 'failure'
@@ -64,6 +65,7 @@ jobs:
         uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2 # v2.0.2
         timeout-minutes: 2
         with:
+          package-json-file: .github/pnpm-setup/package.json
           install: false
       - name: Recording the pnpm download retry result
         if: ${{ !cancelled() && steps.pnpm-setup.outcome == 'failure' }}
@@ -78,31 +80,29 @@ jobs:
           fi
 
       - name: Setup Node for OIDC publishing
-        uses: actions/setup-node@53b83947a5a98c8d113130e565377fae1a50d02f # v6
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "22"
+          node-version-file: .node-version
           cache: pnpm
           registry-url: "https://registry.npmjs.org"
 
-      # Pinned to the 11.x line (registry tag next-11), not latest: npm 12.0.0
-      # ships without the bundled sigstore module libnpmpublish requires, so
-      # provenance publishes fail with MODULE_NOT_FOUND. Bump only after
-      # verifying a provenance publish works on the new major.
-      - name: Ensure npm 11.5.1+ for OIDC support
+      # Keep the bundled npm CLI on the 11.x line (>= 11.5.1, < 12): earlier
+      # releases pinned npm 11 because npm 12.0.0 shipped without the bundled
+      # sigstore module libnpmpublish requires for provenance publishes
+      # (MODULE_NOT_FOUND). Update this major check only after a provenance
+      # publish is verified on the next npm major (e.g. when Node stops bundling npm 11.x).
+      - name: Verify bundled npm 11.x CLI
+        shell: bash
         run: |
-          if npm install -g npm@11 2>/dev/null; then
-            echo "npm upgraded via bundled npm"
-          else
-            echo "::warning::Bundled npm broken, bootstrapping from tarball"
-            NPM_VER=$(node -e "fetch('https://registry.npmjs.org/npm/next-11').then(r=>r.json()).then(d=>console.log(d.version))")
-            curl -fsSL "https://registry.npmjs.org/npm/-/npm-${NPM_VER}.tgz" | tar xz -C /tmp
-            node /tmp/package/bin/npm-cli.js install -g "npm@${NPM_VER}"
-            rm -rf /tmp/package
+          version=$(npm --version)
+          echo "npm $version"
+          if [[ ! "$version" =~ ^11\.([0-9]+)\.([0-9]+)$ ]] || (( 10#${BASH_REMATCH[1]} < 5 || (10#${BASH_REMATCH[1]} == 5 && 10#${BASH_REMATCH[2]} < 1) )); then
+            echo "::error::Bundled npm CLI must be 11.5.1 or newer on the 11.x line (got ${version})."
+            exit 1
           fi
-          echo "npm $(npm --version)"
 
       - name: Install
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --no-runtime
 
       - name: Build packages
         run: pnpm build

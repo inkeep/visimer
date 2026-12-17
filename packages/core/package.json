@@ -14,8 +14,8 @@
     "build": "tsup src/index.ts --format esm --dts --sourcemap --out-dir dist"
   },
   "devDependencies": {
-    "typescript": "^5.6.3",
-    "vitest": "^2.1.9"
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
   },
   "license": "MIT",
   "files": [

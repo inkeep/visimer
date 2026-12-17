@@ -18,10 +18,10 @@
     "@visimer/codemirror": "workspace:*",
     "@visimer/core": "workspace:*",
     "@visimer/dom": "workspace:*",
-    "mermaid": "^11.16.1"
+    "mermaid": "^11.17.2"
   },
   "devDependencies": {
-    "typescript": "^5.6.3",
-    "vite": "^6.3.5"
+    "typescript": "^5.9.3",
+    "vite": "^8.4.3"
   }
 }

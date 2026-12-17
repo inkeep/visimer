@@ -17,7 +17,7 @@ export function MonacoPane({ editor }: { editor: MermaidWysiwygEditor }) {
 
     void (async () => {
       const monaco = await import('monaco-editor')
-      const { default: EditorWorker } = await import('monaco-editor/esm/vs/editor/editor.worker?worker')
+      const { default: EditorWorker } = await import('monaco-editor/editor/editor.worker.js?worker')
       ;(self as { MonacoEnvironment?: unknown }).MonacoEnvironment = { getWorker: () => new EditorWorker() }
       if (disposed) return
 
