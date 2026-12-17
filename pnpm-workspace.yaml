@@ -3,10 +3,12 @@ packages:
   - apps/*
 
 engineStrict: true
+blockExoticSubdeps: true
 # Unit = MINUTES (4320 = 3 days).
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
 pmOnFail: ignore
+pnpmfile: []
 verifyDepsBeforeRun: false
 
 allowBuilds:
