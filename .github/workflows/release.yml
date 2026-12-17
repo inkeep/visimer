@@ -1,22 +1,5 @@
 name: Publish
 
-# Responsibility split (see agents-private for the other half):
-#
-#   agents-private  -> owns the "Version Packages (visimer)" PR for the
-#                      @visimer/* packages in the fixed group of
-#                      .changeset/config.json. When that PR merges, copybara
-#                      syncs the version bumps here and deletes the
-#                      .changeset/*.md files.
-#   inkeep/visimer  -> THIS file. On push to main with no pending
-#                      changesets, publish the bumped packages to npm via
-#                      Trusted Publishing (OIDC).
-#
-# We intentionally do NOT create Version Packages PRs here. A .changeset/*.md
-# on main means copybara hasn't caught up yet (or someone added a changeset
-# directly to this repo — shouldn't happen). Either way this workflow no-ops
-# on that run; the next sync consumes the changesets once the corresponding
-# Version PR merges on agents-private.
-
 on:
   workflow_dispatch:
   push:
@@ -26,27 +9,53 @@ on:
     branches:
       - main
 
-permissions:
-  contents: write
-  id-token: write
+permissions: {}
 
 concurrency:
   group: visimer-publish
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Release
-    runs-on: ubuntu-latest
+  prepare-and-build:
+    runs-on: ubuntu-26.04
     timeout-minutes: 40
+    cache-mode: none
+    permissions:
+      contents: read
+    outputs:
+      should-publish: ${{ steps.plan.outputs.should_publish }}
+      version: ${{ steps.plan.outputs.version }}
+      source-sha: ${{ github.sha }}
+      producing-attempt: ${{ github.run_attempt }}
+      manifest-sha256: ${{ steps.pack.outputs.manifest_sha256 }}
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      artifact-digest: ${{ steps.upload.outputs.artifact-digest }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Require main
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "::error::Releases must run on main."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+
+      - name: Check release eligibility
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release.mjs plan
 
       - name: Installing pnpm
         id: pnpm-setup
+        if: steps.plan.outputs.should_publish == 'true'
         uses: pnpm/setup@84cb39b217b10273981911c288cd62326dc7c6d2 # v2.0.2
         continue-on-error: true
         timeout-minutes: 2
@@ -79,18 +88,74 @@ jobs:
             echo "::error::pnpm-setup-retry=exhausted retry=${RETRY_OUTCOME}. Both pnpm/setup attempts failed; their errors are in the two Installing pnpm steps."
           fi
 
-      - name: Setup Node for OIDC publishing
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - name: Install, test and build
+        if: steps.plan.outputs.should_publish == 'true'
+        shell: bash
+        run: |
+          pnpm install --frozen-lockfile --no-runtime
+          pnpm test
+          pnpm typecheck
+          pnpm build
+
+      - name: Pack the fixed group
+        id: pack
+        if: steps.plan.outputs.should_publish == 'true'
+        env:
+          RELEASE_VERSION: ${{ steps.plan.outputs.version }}
+        run: node .github/scripts/release.mjs pack
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        id: upload
+        if: steps.plan.outputs.should_publish == 'true'
+        with:
+          name: visimer-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+
+  publish:
+    needs: prepare-and-build
+    if: needs.prepare-and-build.outputs.should-publish == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    cache-mode: none
+    permissions:
+      contents: read
+      id-token: write
+    env: &release-inputs
+      SOURCE_SHA: ${{ needs.prepare-and-build.outputs.source-sha }}
+      RELEASE_VERSION: ${{ needs.prepare-and-build.outputs.version }}
+      PRODUCING_ATTEMPT: ${{ needs.prepare-and-build.outputs.producing-attempt }}
+      ARTIFACT_ID: ${{ needs.prepare-and-build.outputs.artifact-id }}
+      ARTIFACT_DIGEST: ${{ needs.prepare-and-build.outputs.artifact-digest }}
+      MANIFEST_SHA256: ${{ needs.prepare-and-build.outputs.manifest-sha256 }}
+    steps:
+      - &bind
+        name: Require the original source and one artifact
+        id: bind
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || "$SOURCE_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::Unexpected release source."
+            exit 1
+          fi
+          if [[ ! "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo "::error::Expected one artifact ID."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare-and-build.outputs.source-sha }}
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.node-version
+            /.github/scripts/
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version-file: .node-version
-          cache: pnpm
-          registry-url: "https://registry.npmjs.org"
-
-      # Keep the bundled npm CLI on the 11.x line (>= 11.5.1, < 12): earlier
-      # releases pinned npm 11 because npm 12.0.0 shipped without the bundled
-      # sigstore module libnpmpublish requires for provenance publishes
-      # (MODULE_NOT_FOUND). Update this major check only after a provenance
-      # publish is verified on the next npm major (e.g. when Node stops bundling npm 11.x).
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      # UPSTREAM(npm/cli#9722): npm 12.0.0 lacked sigstore (MODULE_NOT_FOUND). Verify a provenance publish before admitting a new major.
       - name: Verify bundled npm 11.x CLI
         shell: bash
         run: |
@@ -100,97 +165,55 @@ jobs:
             echo "::error::Bundled npm CLI must be 11.5.1 or newer on the 11.x line (got ${version})."
             exit 1
           fi
-
-      - name: Install
-        run: pnpm install --frozen-lockfile --no-runtime
-
-      - name: Build packages
-        run: pnpm build
-
-      - name: Detect changesets
-        id: detect
+      - name: Load bundled npm provenance modules
+        shell: bash
         run: |
-          count=$(find .changeset -maxdepth 1 -name '*.md' -not -name 'README.md' -type f 2>/dev/null | wc -l | tr -d ' ')
-          echo "count=$count" >> "$GITHUB_OUTPUT"
-          if [ "$count" -gt 0 ]; then
-            echo "has_changesets=true" >> "$GITHUB_OUTPUT"
-            echo "Found $count pending changeset(s). Agents-private owns Version Packages PR creation; skipping publish."
-          else
-            echo "has_changesets=false" >> "$GITHUB_OUTPUT"
-            echo "No pending changesets; will attempt to publish any unreleased versions."
-          fi
-
-      # "Version PR got merged on agents-private, copybara delivered the
-      # bump, now ship it." `changeset publish` is idempotent — versions
-      # already on npm no-op, so re-running this workflow is always safe.
-      - name: Publish
+          npm_root=$(npm root --global)
+          node - "$npm_root/npm/node_modules" <<'NODE'
+          const modules = process.argv[2];
+          require(modules + '/libnpmpublish/lib/provenance.js');
+          require(modules + '/sigstore');
+          NODE
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.prepare-and-build.outputs.artifact-id }}
+          merge-multiple: false
+          skip-decompress: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/download
+      - name: Verify and publish the release
         id: publish
-        if: steps.detect.outputs.has_changesets == 'false'
-        run: |
-          set -euo pipefail
-          # Provenance is required for npm Trusted Publishing attestations.
-          # This repo's @changesets/cli does not know a --provenance flag
-          # (that errored the first release run), so it goes through npm
-          # config instead — npm reads it when changesets shells out.
-          pnpm changeset publish | tee /tmp/publish.log
+        run: node .github/scripts/release.mjs publish
 
-          # Changesets emits "packages published successfully" after >=1
-          # package ships; a no-op run (nothing ahead of npm) does not.
-          if ! grep -q "packages published successfully" /tmp/publish.log; then
-            echo "Nothing published — all package versions already on npm."
-            exit 0
-          fi
-
-          # All @visimer/* packages share a version (fixed group in
-          # .changeset/config.json), so core's package.json is authoritative.
-          VERSION=$(node -p "require('./packages/core/package.json').version")
-
-          # Ground-truth check: verify every workspace package actually
-          # resolves on npm at VERSION before pushing tags.
-          MISSING=()
-          for pkg_json in packages/*/package.json; do
-            PKG_NAME=$(node -p "require('./$pkg_json').name" 2>/dev/null || echo "")
-            IS_PRIVATE=$(node -p "require('./$pkg_json').private ?? false" 2>/dev/null || echo "false")
-            [ -z "$PKG_NAME" ] && continue
-            [ "$IS_PRIVATE" = "true" ] && continue
-            MISSING+=("$PKG_NAME")
-          done
-
-          WAIT_MINUTES=20
-          DEADLINE=$((SECONDS + WAIT_MINUTES * 60))
-          declare -A LAST_ERROR=()
-          while :; do
-            STILL_MISSING=()
-            for PKG_NAME in "${MISSING[@]}"; do
-              STATUS=0
-              OUTPUT=$(npm view "$PKG_NAME@$VERSION" version --prefer-online 2>&1) || STATUS=$?
-              if [ "$STATUS" -ne 0 ]; then
-                STILL_MISSING+=("$PKG_NAME")
-                LAST_ERROR[$PKG_NAME]="exit $STATUS: $(printf '%s\n' "$OUTPUT" | sed -e '/^npm error *[0-9]*$/d' | sed -n '1,3p' | tr '\n' ' ')"
-              fi
-            done
-            MISSING=("${STILL_MISSING[@]}")
-            if [ ${#MISSING[@]} -eq 0 ] || [ "$SECONDS" -ge "$DEADLINE" ]; then
-              break
-            fi
-            echo "Waiting for npm to serve v$VERSION of: ${MISSING[*]}"
-            sleep 20
-          done
-
-          if [ ${#MISSING[@]} -gt 0 ]; then
-            echo "::error::changeset publish reported success, but npm did not serve these packages at v$VERSION within $WAIT_MINUTES minutes: ${MISSING[*]}"
-            for PKG_NAME in "${MISSING[@]}"; do
-              echo "::error::$PKG_NAME@$VERSION, last npm view: ${LAST_ERROR[$PKG_NAME]}"
-            done
-            echo "::error::npm may still be scanning or may have held the version; check it on npmjs.com. A re-run publishes nothing and pushes no tags, so once npm serves every package, push the @visimer/*@$VERSION tags by hand."
-            exit 1
-          fi
-
-          echo "All @visimer/* packages verified present on npm at v$VERSION."
-
-          # `changeset publish` created local tags (@visimer/core@X.Y.Z, ...);
-          # push them so the release is discoverable from the repo.
-          git push origin --tags
+  finalize:
+    needs: [prepare-and-build, publish]
+    if: needs.prepare-and-build.outputs.should-publish == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 40
+    cache-mode: none
+    permissions:
+      contents: write
+    env: *release-inputs
+    steps:
+      - *bind
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare-and-build.outputs.source-sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          artifact-ids: ${{ needs.prepare-and-build.outputs.artifact-id }}
+          merge-multiple: false
+          skip-decompress: true
+          digest-mismatch: error
+          path: ${{ runner.temp }}/download
+      - name: Verify publication and finalize the release
+        id: finalize
         env:
-          HUSKY: 0
-          NPM_CONFIG_PROVENANCE: "true"
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/release.mjs finalize
