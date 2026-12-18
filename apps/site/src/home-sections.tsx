@@ -8,7 +8,7 @@ export const REPO_URL = `https://github.com/${REPO}`
 export const NPM_URL = 'https://www.npmjs.com/package/@visimer/react'
 export const LAUNCH_POST_URL = 'https://openknowledge.ai/blog/edit-mermaid-diagrams-visually'
 export const OK_URL = 'https://openknowledge.ai'
-export const INSTALL_CMD = 'npm i @visimer/react mermaid'
+export const INSTALL_CMD = 'npm i @visimer/react mermaid@12'
 
 export function GitHubMark({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -307,7 +307,7 @@ const RECIPES: Recipe[] = [
     pkg: '@visimer/react',
     code: (
       <>
-        <span style={cmt}># npm i @visimer/react mermaid</span>
+        <span style={cmt}># npm i @visimer/react mermaid@12</span>
         {'\n'}
         <span style={kw}>import</span> mermaid <span style={kw}>from</span> <span style={str}>'mermaid'</span>
         {'\n'}
@@ -329,7 +329,7 @@ const RECIPES: Recipe[] = [
     pkg: '@visimer/core + @visimer/dom',
     code: (
       <>
-        <span style={cmt}># npm i @visimer/core @visimer/dom mermaid</span>
+        <span style={cmt}># npm i @visimer/core @visimer/dom mermaid@12</span>
         {'\n'}
         <span style={kw}>import</span> mermaid <span style={kw}>from</span> <span style={str}>'mermaid'</span>
         {'\n'}
@@ -385,7 +385,7 @@ const RECIPES: Recipe[] = [
     pkg: '@visimer/tiptap',
     code: (
       <>
-        <span style={cmt}># npm i @visimer/tiptap mermaid@11</span>
+        <span style={cmt}># npm i @visimer/tiptap mermaid@12</span>
         {'\n'}
         <span style={kw}>import</span> mermaid <span style={kw}>from</span> <span style={str}>'mermaid'</span>
         {'\n'}
