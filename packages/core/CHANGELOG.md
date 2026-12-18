@@ -1,5 +1,11 @@
 # @visimer/core
 
+## 1.2.1
+
+### Patch Changes
+
+- 1e086ed: Quote flowchart edge labels containing Mermaid delimiters on edit and isolate Mermaid foreignObject label paragraphs from host prose styles.
+
 ## 1.2.0
 
 ### Patch Changes

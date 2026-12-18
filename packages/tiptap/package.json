@@ -1,6 +1,6 @@
 {
   "name": "@visimer/tiptap",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Visual Mermaid diagram editing for Tiptap: WYSIWYG Mermaid code blocks for your markdown editor. Click, drag and type on the rendered diagram and the mermaid code fence updates.",
   "type": "module",
   "main": "./src/index.ts",
