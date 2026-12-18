@@ -9,7 +9,7 @@
 Visimer is an open-source WYSIWYG editor and viewer for Mermaid diagrams. Rename labels, change shapes, add new nodes, etc. by live editing the rendered diagram, and the Mermaid source rewrites itself. Drop it into a React or vanilla JS app, next to a CodeMirror or Monaco code pane, or into a markdown WYSIWYG editor.
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Mermaid 11](https://img.shields.io/badge/mermaid-v11-ff3670.svg)](https://mermaid.js.org)
+[![Mermaid 11 and 12](https://img.shields.io/badge/mermaid-v11%20%7C%20v12-ff3670.svg)](#mermaid-versions)
 [![Types](https://img.shields.io/badge/types-included-3178c6.svg)](#packages)
 
 ![A node label is double-clicked and retyped on the canvas; the matching line of Mermaid source rewrites live as it is typed](./assets/hero-loop.webp)
@@ -33,7 +33,7 @@ Read the [launch post](https://openknowledge.ai/blog/edit-mermaid-diagrams-visua
 ## Quick start
 
 ```bash
-npm i @visimer/core @visimer/dom mermaid
+npm i @visimer/core @visimer/dom mermaid@12
 ```
 
 ```ts
@@ -58,7 +58,7 @@ editor.on('change', ({ code }) => console.log(code)) // always-current source
 ### React
 
 ```bash
-npm i @visimer/react mermaid
+npm i @visimer/react mermaid@12
 ```
 
 ```tsx
@@ -123,7 +123,7 @@ pnpm install && pnpm dev   # playground at http://localhost:5173
 ### In a Tiptap editor
 
 ```bash
-npm i @visimer/tiptap mermaid@11
+npm i @visimer/tiptap mermaid@12
 ```
 
 ```ts
@@ -139,6 +139,10 @@ new Editor({
 ```
 
 Every ` ```mermaid ` code block becomes an editable diagram, and markdown round-trips keep the fence. See [`packages/tiptap`](./packages/tiptap).
+
+### Mermaid versions
+
+Visimer supports Mermaid 11.11 and later 11.x releases, and Mermaid 12. On earlier 11.x releases some of Visimer's edits go wrong: before 11.4, renaming a class member renames the class instead; before 11.5, renaming an ER attribute renames the entity instead; and before 11.11, setting a sequence participant type writes syntax that release cannot parse. Mermaid 13 changed the rendered SVG that Visimer maps back to your source, so some edits do not work on it yet; support for Mermaid 13 is in progress. Until then, install `mermaid@12`, as every install command in this README does.
 
 ## Try with Open Knowledge
 

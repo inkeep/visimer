@@ -238,6 +238,9 @@ importers:
       '@visimer/core':
         specifier: workspace:*
         version: link:../core
+      mermaid:
+        specifier: ^11.11.0 || ^12.0.0
+        version: 11.17.2
     devDependencies:
       jsdom:
         specifier: ^31.3.0
@@ -273,6 +276,9 @@ importers:
       '@visimer/dom':
         specifier: workspace:*
         version: link:../dom
+      mermaid:
+        specifier: ^11.11.0 || ^12.0.0
+        version: 11.17.2
     devDependencies:
       '@types/react':
         specifier: ^18.3.12
@@ -293,7 +299,7 @@ importers:
         specifier: workspace:*
         version: link:../dom
       mermaid:
-        specifier: ^11.0.0
+        specifier: ^11.11.0 || ^12.0.0
         version: 11.17.2
     devDependencies:
       '@tiptap/core':

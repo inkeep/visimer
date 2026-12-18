@@ -15,6 +15,8 @@ const editor = new MermaidWysiwygEditor({ code: 'flowchart TD\n  A --> B' })
 new MermaidCanvasView({ editor, container: el, mermaid })
 ```
 
+Supports Mermaid 11.11 or later, or Mermaid 12 (`npm i mermaid@12`). Mermaid 13 is not supported yet.
+
 As a viewer, pass `readOnly: true` (toggle later with `view.setReadOnly(false)`) and
 `panZoom: true` for fit-to-canvas, drag-pan and zoom with corner controls.
 

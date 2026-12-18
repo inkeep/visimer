@@ -15,6 +15,8 @@ function App() {
 }
 ```
 
+Supports Mermaid 11.11 or later, or Mermaid 12 (`npm i mermaid@12`). Mermaid 13 is not supported yet.
+
 Also exports `MermaidCanvas` (bring your own editor instance) and
 `useMermaidEditor` (own the engine, re-render on change/selection).
 

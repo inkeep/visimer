@@ -17,6 +17,7 @@
     "@visimer/dom": "workspace:*"
   },
   "peerDependencies": {
+    "mermaid": "^11.11.0 || ^12.0.0",
     "react": ">=18"
   },
   "devDependencies": {

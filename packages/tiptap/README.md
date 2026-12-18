@@ -7,7 +7,7 @@ Add one extension and every ` ```mermaid ` code block in your Tiptap editor rend
 ## Install
 
 ```bash
-npm i @visimer/tiptap mermaid@11
+npm i @visimer/tiptap mermaid@12
 ```
 
 ## Quick start
@@ -87,7 +87,7 @@ editor.commands.setAccentColor(isDark ? '#5eead4' : '#0e7c6b')
 ## Requirements
 
 - Tiptap 3 (`@tiptap/core` and `@tiptap/pm`).
-- `mermaid` 11. Tested with 11.16; the peer range is `^11.0.0` because later majors are untested.
+- `mermaid` 11.11 or later, or 12. Mermaid 13 is not supported yet: it changed the rendered SVG that Visimer maps back to your source.
 - A code block node named `codeBlock` with a `language` attribute that does not set its own node view. StarterKit's code block qualifies. If your code block uses its own node view (for example a React node view), that view takes precedence and diagrams are not rendered.
 
 ## Related packages

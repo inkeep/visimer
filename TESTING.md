@@ -41,7 +41,7 @@ What the current suite cannot catch:
   ProseMirror, and the browser's own text undo inside an open label edit,
   are unproven. So are Tiptap 2, `CodeBlockLowlight` (decorations in the
   source pane), Yjs collaboration and its undo commands, and mermaid 12
-  (the `@visimer/tiptap` peer range stops at 11).
+  (the peer range allows it, but no automated test renders with it).
 - **React render-loop regressions** (stale subscriptions, effect ordering).
   Would need @testing-library/react coverage.
 
