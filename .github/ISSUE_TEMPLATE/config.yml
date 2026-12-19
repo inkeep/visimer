@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/inkeep/visimer#readme
+    about: Install commands, the React, vanilla JS and Tiptap guides, and the supported diagram types.

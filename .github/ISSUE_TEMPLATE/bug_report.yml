@@ -1,0 +1,95 @@
+name: Bug report
+description: Report something that isn't working in Visimer
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug. The reports we can fix fastest include the smallest Mermaid source that shows the problem and say what happened on the canvas. One problem per issue, please.
+
+        Issues are public. Before you paste diagrams, screenshots, recordings or logs, remove anything private, such as customer names or internal diagrams.
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Preflight
+      options:
+        - label: I searched existing issues and this isn't a duplicate
+          required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead. A screenshot or short recording helps for visual problems.
+    validations:
+      required: true
+  - type: textarea
+    id: source
+    attributes:
+      label: Mermaid source
+      description: The smallest diagram that still shows the bug, pasted as text, including when it fails to render at all. Leave it empty only if no diagram is involved, such as an install or build failure.
+      render: text
+    validations:
+      required: false
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The fewest steps that still show the bug, starting from the source above if you gave one.
+      placeholder: |
+        1. Double-click the label …
+        2. Type …
+        3. See …
+    validations:
+      required: true
+  - type: input
+    id: visimer-version
+    attributes:
+      label: Visimer version
+      description: The version of each `@visimer/*` package you use, "playground" if you saw it on the website, or the install command you ran if the install itself failed.
+    validations:
+      required: true
+  - type: input
+    id: mermaid-version
+    attributes:
+      label: Mermaid version
+      description: The `mermaid` version your app installs. Write "playground" if you saw it on the website, or "none" if you use `@visimer/core` without Mermaid.
+    validations:
+      required: false
+  - type: dropdown
+    id: integration
+    attributes:
+      label: How do you use Visimer?
+      options:
+        - React (@visimer/react)
+        - Vanilla JS (@visimer/dom)
+        - Tiptap (@visimer/tiptap)
+        - CodeMirror (@visimer/codemirror)
+        - Monaco (@visimer/monaco)
+        - Core engine only (@visimer/core)
+        - Playground or website
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and platform
+      placeholder: "Chrome 140 on macOS"
+    validations:
+      required: false
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else?
+      description: Anything else that might help, such as code you suspect, related issues, or your own ideas. Optional.
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error text and logs
+      description: The full error message and any console output, pasted as text. Console output can include whole diagram sources, so remove anything private, such as customer names or internal diagrams, before you paste it.
+      render: shell
+    validations:
+      required: false

@@ -222,6 +222,10 @@ flowchart TD
   OV -->|"minimal text edit"| SRC
 ```
 
+## Contributing
+
+Found a bug or have an idea? Please [open a detailed issue](https://github.com/inkeep/visimer/issues/new/choose). We build and review every change ourselves, so we do not accept pull requests. [CONTRIBUTING.md](./CONTRIBUTING.md) covers what makes an issue easy to act on and how to run Visimer locally.
+
 ## License
 
 [MIT](./LICENSE) © [Inkeep](https://inkeep.com)
