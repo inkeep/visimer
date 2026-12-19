@@ -11,6 +11,7 @@ import type { MermaidCanvasView, Tool } from '@visimer/dom'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import { MermaidCodeMirror } from '@visimer/codemirror'
 import { MonacoPane } from './MonacoPane'
+import { useResizablePanel } from './hooks/useResizablePanel'
 import { SAMPLES } from '../../js-playground/src/samples'
 
 let zenumlReady: Promise<boolean> | null = null
@@ -142,6 +143,7 @@ export default function App() {
   const [theme, setTheme] = useState('ink')
   const [readOnly, setReadOnly] = useState(false)
   const [zenumlOk, setZenumlOk] = useState(false)
+  const [panelWidth, setPanelWidth] = useState<number | null>(null)
 
   const sample = SAMPLES[sampleIndex]
   useEffect(() => {
@@ -189,18 +191,39 @@ export default function App() {
             <span><i className="dot render" /> render</span>
           </div>
         </aside>
-        {!waitForZenuml && <Workspace key={sampleIndex} code={sample.code} theme={theme} readOnly={readOnly} />}
+        {!waitForZenuml && (
+          <Workspace
+            key={sampleIndex}
+            code={sample.code}
+            theme={theme}
+            readOnly={readOnly}
+            panelWidth={panelWidth}
+            onPanelWidthChange={setPanelWidth}
+          />
+        )}
       </div>
     </div>
   )
 }
 
-function Workspace({ code, theme, readOnly }: { code: string; theme: string; readOnly: boolean }) {
+type WorkspaceProps = {
+  code: string
+  theme: string
+  readOnly: boolean
+  panelWidth: number | null
+  onPanelWidthChange: (width: number | null) => void
+}
+
+function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: WorkspaceProps) {
   const { editor } = useMermaidEditor(code)
   const [view, setView] = useState<MermaidCanvasView | null>(null)
   const [tool, setToolState] = useState<Tool>('select')
   const [status, setStatus] = useState<string | null>(null)
   const [pane, setPane] = useState<'codemirror' | 'monaco'>('codemirror')
+  const { workspaceProps, panelProps, labelId, widenProps, narrowProps, autoProps, separatorProps } = useResizablePanel(
+    panelWidth,
+    onPanelWidthChange,
+  )
 
   // theme changes flow through the MermaidCanvas mermaidConfig prop
 
@@ -223,7 +246,7 @@ function Workspace({ code, theme, readOnly }: { code: string; theme: string; rea
   const editable = typeInfo?.capability === 'edit' && !readOnly
 
   return (
-    <>
+    <div className="workspace" {...workspaceProps}>
       <main className="main">
         <div className={`toolbar${editable ? '' : ' disabled'}`}>
           <button className={tool === 'select' ? 'primary' : ''} onClick={() => setTool('select')}>Select</button>
@@ -245,10 +268,11 @@ function Workspace({ code, theme, readOnly }: { code: string; theme: string; rea
           style={{ height: '100%' }}
         />
       </main>
-      <section className="codepanel">
+      <div className="resizer" {...separatorProps} />
+      <section className="codepanel" {...panelProps}>
         <div className="panel-title">
           <span className="panel-title-left">
-            Mermaid source
+            <span id={labelId}>Mermaid source</span>
             <span className="seg">
               <button className={pane === 'codemirror' ? 'on' : ''} onClick={() => setPane('codemirror')}>
                 CodeMirror
@@ -257,19 +281,30 @@ function Workspace({ code, theme, readOnly }: { code: string; theme: string; rea
                 Monaco
               </button>
             </span>
+            {typeInfo && (
+              <span className={`badge${typeInfo.capability === 'edit' ? ' edit' : ''}`}>
+                {typeInfo.name} · {typeInfo.capability === 'edit' ? 'WYSIWYG' : 'render'}
+              </span>
+            )}
           </span>
-          {typeInfo && (
-            <span className={`badge${typeInfo.capability === 'edit' ? ' edit' : ''}`}>
-              {typeInfo.name} · {typeInfo.capability === 'edit' ? 'WYSIWYG' : 'render'}
-            </span>
-          )}
+          <span className="seg width-controls" role="group" aria-label="Source panel width">
+            <button className="step" aria-label="Widen source panel" title="Widen source panel" {...widenProps}>
+              ‹
+            </button>
+            <button className="step" aria-label="Narrow source panel" title="Narrow source panel" {...narrowProps}>
+              ›
+            </button>
+            <button aria-label="Auto width: reset source panel to automatic width" {...autoProps}>
+              Auto width
+            </button>
+          </span>
         </div>
         {pane === 'monaco' ? <MonacoPane editor={editor} /> : <CodePane editor={editor} />}
         <div className="statusbar">
           {status ? <span className="err">✕ {status}</span> : <span className="ok">✓ mermaid parse ok</span>}
         </div>
       </section>
-    </>
+    </div>
   )
 }
 
