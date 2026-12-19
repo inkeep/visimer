@@ -1,0 +1,59 @@
+name: Feature request
+description: Suggest an idea or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion! A detailed issue is the main way to contribute to Visimer: the team builds and reviews the change itself.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: "The diagram you are working with and what you are trying to get done, rather than the feature you have in mind. For example: when I …, I want to …, so that …"
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you handle this today?
+      description: What you do instead now, and what makes it hard.
+    validations:
+      required: false
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Optional. Any ideas for how it could work.
+    validations:
+      required: false
+  - type: textarea
+    id: done-when
+    attributes:
+      label: What would you see if it worked?
+      description: Describe the behavior that would tell you this is done.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Canvas editing
+        - Diagram type support
+        - Code editor integration (CodeMirror, Monaco)
+        - React
+        - Tiptap and markdown editors
+        - Core engine API
+        - Docs
+        - Other
+    validations:
+      required: false
+  - type: textarea
+    id: anything-else
+    attributes:
+      label: Anything else?
+      description: Anything else that might help, such as related issues, example diagrams or code you suspect. Optional.
+    validations:
+      required: false
