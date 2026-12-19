@@ -385,7 +385,11 @@ const RECIPES: Recipe[] = [
     pkg: '@visimer/tiptap',
     code: (
       <>
-        <span style={cmt}># npm i @visimer/tiptap mermaid@12</span>
+        <span style={cmt}># npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid@12</span>
+        {'\n'}
+        <span style={kw}>import</span> {'{ Editor }'} <span style={kw}>from</span> <span style={str}>'@tiptap/core'</span>
+        {'\n'}
+        <span style={kw}>import</span> StarterKit <span style={kw}>from</span> <span style={str}>'@tiptap/starter-kit'</span>
         {'\n'}
         <span style={kw}>import</span> mermaid <span style={kw}>from</span> <span style={str}>'mermaid'</span>
         {'\n'}

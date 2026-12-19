@@ -86,12 +86,12 @@ In vanilla JS, pass `readOnly: true` and `panZoom: true` to `MermaidCanvasView`,
 
 Markdown editors built on Tiptap, ProseMirror, Milkdown, BlockNote or Lexical usually show a ```` ```mermaid ```` fence as a code block. On Tiptap, [`@visimer/tiptap`](#in-a-tiptap-editor) does all of this for you. For other editors, render that block with Visimer:
 
-1. In the code block's node view (or decorator), create a `MermaidWysiwygEditor` from the block's text and mount a `MermaidCanvasView` into the node view's DOM.
+1. In the code block's node view (or decorator), create a `MermaidWysiwygEditor` from the block's text and mount a `MermaidCanvasView` into an element of the node view's DOM marked `contenteditable="false"`, so the canvas and its label editors are not part of the surrounding editable document.
 2. On the editor's `change` event, write the new `code` back into the block with a transaction that replaces the block's text. Skip events whose `origin` is `'external'`: those came from step 3, and writing them back would echo the host's own change.
 3. When the block's text changes from outside (typing in the code view, undo, collaboration), call `editor.setCode(text, 'external')` so the canvas follows.
 
 ```ts
-editor.on('change', ({ code, origin }) => {
+const offChange = editor.on('change', ({ code, origin }) => {
   if (origin === 'external') return
   replaceBlockText(code)
 })
@@ -101,13 +101,31 @@ onBlockTextChanged((text) => {
 })
 ```
 
-4. When the node view is destroyed, call the unsubscribe function `editor.on` returned and `view.destroy()`, so a removed or re-rendered block does not leave a listener and a mounted canvas behind:
+4. Send undo and redo pressed on the canvas (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Ctrl+Y) to your editor's own history, as `@visimer/tiptap` does. Host and collaborator changes reach Visimer through step 3, so Visimer's own undo would revert them and step 2 would write that back into the document. Listen on the element you mounted the canvas into (`host` below), in the capture phase so the canvas never sees the keys, and leave the keys alone only while a label inside the canvas is being edited. Check that the text field is inside `host`: the editor around it is itself `contenteditable`. While the diagram or the editor is read-only, swallow the keys without running a command, so a view-only diagram cannot undo the document.
 
 ```ts
-const offChange = editor.on('change', onChange)
+const onHistoryKey = (event: KeyboardEvent) => {
+  if (!event.metaKey && !event.ctrlKey) return
+  const key = event.key.toLowerCase()
+  const redo = (key === 'z' && event.shiftKey) || (key === 'y' && event.ctrlKey && !event.shiftKey)
+  if (key !== 'z' && !redo) return
+  const textEntry = (event.target as Element).closest('input, textarea, [contenteditable="true"]')
+  if (textEntry && host.contains(textEntry)) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (isReadOnly()) return
+  if (redo) hostRedo()
+  else hostUndo()
+}
+host.addEventListener('keydown', onHistoryKey, { capture: true })
+```
 
-destroy() {
+5. When the node view is destroyed, call the unsubscribe function `editor.on` returned, remove the key listener and call `view.destroy()`, so a removed or re-rendered block does not leave listeners and a mounted canvas behind:
+
+```ts
+function destroy() {
   offChange()
+  host.removeEventListener('keydown', onHistoryKey, { capture: true })
   view.destroy()
 }
 ```
@@ -123,7 +141,7 @@ pnpm install && pnpm dev   # playground at http://localhost:5173
 ### In a Tiptap editor
 
 ```bash
-npm i @visimer/tiptap mermaid@12
+npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid@12
 ```
 
 ```ts
