@@ -28,7 +28,7 @@ Issue authors are credited on the issue itself, which stays linked to the proble
 
 ## Development setup
 
-Visimer is a pnpm workspace: the published packages live in `packages/`, and the playgrounds and website in `apps/`. The repository pins Node.js 24.24.0 in `.node-version` and pnpm 12.29.0 in `package.json`. Install and switch to that Node.js release with your version manager (for example `fnm install && fnm use` from the repository root), then run `corepack enable pnpm` so the commands below use the pinned pnpm.
+Visimer is a pnpm workspace: the published packages live in `packages/`, and the playgrounds and website in `apps/`. The repository pins Node.js 24.24.0 in `.node-version` and pnpm 12.30.1 in `package.json`. Install and switch to that Node.js release with your version manager (for example `fnm install && fnm use` from the repository root), then run `corepack enable pnpm` so the commands below use the pinned pnpm.
 
 Run these from the repository root:
 
