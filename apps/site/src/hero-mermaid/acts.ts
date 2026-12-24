@@ -2,8 +2,8 @@ export const CHASE_SECONDS = 12.2
 export const SITS_DOWN_AT = 10.7
 export const TRANSFORM_SECONDS = 2.75
 export const CHASE_RESUMES_AT = 0.94
-export const PEEK_SECONDS = 3.4
-const BETWEEN_PEEKS = 15.6
+export const PEEK_SECONDS = 3.6
+const BETWEEN_PEEKS = 15.4
 const FIRST_PEEK_AFTER = 5.4
 
 export interface Act {

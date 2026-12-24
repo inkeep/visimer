@@ -17,12 +17,13 @@ export interface Seat {
   at: Point
   tail: [number, number, number]
   swing: number
+  wave: Point
 }
-const SNUG: Seat = { at: [686, ledge - 67], tail: [72, 87, 90], swing: 0.45 }
-const ROOMY: Seat = { at: [706, ledge - 67], tail: [58, 80, 78], swing: 1 }
+const SNUG: Seat = { at: [686, ledge - 67], tail: [72, 87, 90], swing: 0.45, wave: [66, -84] }
+const ROOMY: Seat = { at: [706, ledge - 67], tail: [58, 80, 78], swing: 1, wave: [84, -68] }
 export const seatFor = (roomPastCliff: number): Seat => {
-  const u = span(roomPastCliff, 30, 40)
-  return { at: mix(SNUG.at, ROOMY.at, u), tail: SNUG.tail.map((a, i) => lerp(a, ROOMY.tail[i], u)) as Seat['tail'], swing: lerp(SNUG.swing, ROOMY.swing, u) }
+  const u = span(roomPastCliff, 30, 44)
+  return { at: mix(SNUG.at, ROOMY.at, u), tail: SNUG.tail.map((a, i) => lerp(a, ROOMY.tail[i], u)) as Seat['tail'], swing: lerp(SNUG.swing, ROOMY.swing, u), wave: mix(SNUG.wave, ROOMY.wave, u) }
 }
 
 const HIS_HEIGHT = -119
@@ -122,7 +123,7 @@ function reversePose(t: number): HisPose {
 
 const herStanding = (centre: Point): HerPose => ({
   centre, deg: 0, grow: 1, hands: [add(centre, [56, 2]), add(centre, [-56, 2])], elbows: [-1, 1], tail: [104, 158, 214], tailLength: 1,
-  headTilt: 0, tailTilt: 0, headLag: [0, 0], tailLag: [0, 0], sway: 0, look: [0, 0], brow: 0, smile: 0.4, mouth: 0, eyes: 'open', selected: 0, reversed: 0,
+  headTilt: 0, tailTilt: 0, headLag: [0, 0], tailLag: [0, 0], sway: 0, look: [0, 0], mood: 'happy', eyes: 'open', selected: 0, reversed: 0,
 })
 
 const SEATED = { tailLength: 1.45, tailTilt: -48, tailLag: [14, 0] as Point, nearHand: [46, 38] as Point, farHand: [-86, -4] as Point, trident: { deg: -92, shaft: 62 } }
@@ -142,27 +143,26 @@ function seatedPose(seated: number, gaze: Point, { at, tail, swing: reach }: Sea
     headTilt: Math.sin(seated * 1.1) * 1.8 + gaze[0] * 0.5,
     sway: Math.sin(seated * 1.9 + 0.8) * 1.6,
     look: gaze,
-    smile: 1,
     eyes: seated > 0.75 && seated < 1.05 ? 'wink' : blinking ? 'shut' : 'open',
     trident: SEATED.trident,
     tridentHand: 'far',
   }
 }
 
-type Acting = Pick<HerPose, 'look' | 'brow' | 'smile' | 'mouth' | 'eyes' | 'headTilt' | 'elbows'> & { inner: Point; outer: Point; hop: number }
+type Acting = Pick<HerPose, 'look' | 'mood' | 'eyes' | 'headTilt' | 'elbows'> & { inner: Point; outer: Point; hop: number }
 
 function mirrorGag(t: number): Acting {
-  const base: Acting = { inner: [52, 8], outer: [-52, 8], elbows: [-1, 1], look: [5, 0], brow: 0, smile: 0.4, mouth: 0, eyes: 'open', headTilt: 0, hop: 0 }
-  if (t < T.mirror) return { ...base, smile: 1 }
+  const base: Acting = { inner: [52, 8], outer: [-52, 8], elbows: [-1, 1], look: [5, 0], mood: 'happy', eyes: 'open', headTilt: 0, hop: 0 }
+  if (t < T.mirror) return { ...base, mood: 'delighted' }
   if (t < T.wave) {
     const lean = span(t, T.mirror, 0.16)
-    return { ...base, headTilt: 9 * lean, look: [6, 1], brow: 0.7, smile: -0.1 }
+    return { ...base, headTilt: 9 * lean, look: [6, 1], mood: 'curious' }
   }
-  if (t < T.doubt) return { ...base, outer: [-84 + 10 * Math.sin((t - T.wave) * 24), -72], elbows: [-1, -1], look: [5, 0], brow: -0.5, headTilt: -3, smile: 0.7 }
-  if (t < T.camera) return { ...base, headTilt: -11 * span(t, T.doubt, 0.1), look: [6, 0], brow: 1, smile: -0.3 }
-  if (t < T.cheer) return { ...base, look: [0, 0], smile: -0.05, eyes: hump(t, T.camera + 0.24, T.camera + 0.36) > 0 ? 'shut' : 'open' }
+  if (t < T.doubt) return { ...base, outer: [-84 + 10 * Math.sin((t - T.wave) * 24), -72], elbows: [-1, -1], look: [5, 0], mood: 'delighted', headTilt: -3 }
+  if (t < T.camera) return { ...base, headTilt: -11 * span(t, T.doubt, 0.1), look: [6, 0], mood: 'curious' }
+  if (t < T.cheer) return { ...base, look: [0, 0], mood: 'surprised', eyes: hump(t, T.camera + 0.24, T.camera + 0.36) > 0 ? 'shut' : 'open' }
   const reach = ease.inOut(span(t, T.cheer, T.highFive - T.cheer)) * (1 - span(t, T.highFive + 0.1, 0.16))
-  return { ...base, inner: mix([52, 8], [(TWIN_X - HER_MARK) / 2 - 7, -58], reach), elbows: [1, 1], look: [5, -2 * reach], brow: -0.5, smile: 1, mouth: 0.6 * reach, hop: 30 * hump(t, T.cheer, T.cheer + 0.52) }
+  return { ...base, inner: mix([52, 8], [(TWIN_X - HER_MARK) / 2 - 7, -58], reach), elbows: [1, 1], look: [5, -1.5 * reach], mood: 'delighted', hop: 30 * hump(t, T.cheer, T.cheer + 0.52) }
 }
 
 const sweep = (centre: Point): HerPose['tail'] => {
@@ -186,13 +186,12 @@ function twinPose(t: number): HerPose | null {
       elbows: [-elbows[1] as number, -elbows[0] as number],
       headTilt: -headTilt,
       look: delighted ? [arrived ? -2 : 0, arrived ? 4 : 0] : [-look[0], look[1]],
-      mouth: delighted ? 0.7 : face.mouth,
-      brow: delighted ? -0.7 : face.brow,
+      mood: t < T.fixed + 0.42 ? 'surprised' : face.mood,
       sway: 5 * ring(t, T.fixed + 0.3, 3, 5),
     }
   }
   const hop = hopAt(TWIN_HOPS, t)
-  const eager: Partial<HerPose> = { smile: 1, brow: -0.4, look: [5, 1] }
+  const eager: Partial<HerPose> = { mood: 'delighted', look: [5, 1] }
   if (t < T.dive) {
     const centre: Point = hop ? [hop.x, stand[1] - hop.lift] : [704, stand[1]]
     return { ...herStanding(centre), ...eager, tail: sweep(centre), hands: [add(centre, [58, -40]), add(centre, [-50, -30])], elbows: [1, -1] }
@@ -202,7 +201,7 @@ function twinPose(t: number): HerPose | null {
   if (centre[1] > 780) return null
   const deg = 172 * clamp(u * 1.05)
   const along = (hand: Point) => add(centre, rotate(hand, deg))
-  return { ...herStanding(centre), ...eager, deg, look: [0, -3], mouth: 0.6, hands: [along([16, -128]), along([-16, -128])], elbows: [1, -1], tail: [deg + 96, deg + 100, deg + 96] }
+  return { ...herStanding(centre), ...eager, deg, look: [0, -1], hands: [along([16, -128]), along([-16, -128])], elbows: [1, -1], tail: [deg + 96, deg + 100, deg + 96] }
 }
 
 function herPose(t: number, gaze: Point, seat: Seat): HerPose {
@@ -214,26 +213,25 @@ function herPose(t: number, gaze: Point, seat: Seat): HerPose {
     headLag: mul(past, 0.5),
     sway: clamp((herCentre(t - 0.1, seat)[0] - centre[0]) * 0.16, -9, 9),
   }
-  if (t < T.look) return t < T.look - 0.25 ? pose : { ...pose, look: [5, 1], headTilt: 3 }
+  if (t < T.look) return t < T.look - 0.25 ? pose : { ...pose, look: [5, 1], headTilt: 3, mood: 'surprised' }
   const idle: [Point, Point] = [add(centre, [56, 2]), add(centre, [-56, 2])]
   if (t < T.wrong) {
     const pointing = ease.inOut(span(t, T.point, 0.24))
-    return { ...pose, look: [6, 1], headTilt: 4, brow: 0.6, smile: lerp(-0.3, 0.6, pointing), hands: [add(centre, mix([56, 2], [72, -58], pointing)), idle[1]], elbows: [1, 1] }
+    return { ...pose, look: [6, 1], headTilt: 4, mood: t < T.point ? 'surprised' : t < T.open ? 'delighted' : 'happy', hands: [add(centre, mix([56, 2], [72, -58], pointing)), idle[1]], elbows: [1, 1] }
   }
   if (t < T.open2 - 0.36) {
-    const wince = 1 - 0.3 * span(t, T.flopped + 0.5, 0.2)
-    return { ...pose, look: [5, 4], brow: -1, mouth: 0.7 * wince, smile: -0.8, headTilt: -5, hands: [add(centre, [58, -52]), add(centre, [-58, -52])], elbows: [1, -1] }
+    return { ...pose, look: [5, 2], mood: 'surprised', headTilt: -5, hands: [add(centre, [58, -52]), add(centre, [-58, -52])], elbows: [1, -1] }
   }
-  if (t < T.fixed) return { ...pose, look: [6, 3], headTilt: 5, brow: 0.8, smile: 0.1, hands: [add(centre, [70, -44]), idle[1]], elbows: [1, 1] }
+  if (t < T.fixed) return { ...pose, look: [6, 2], headTilt: 5, hands: [add(centre, [70, -44]), idle[1]], elbows: [1, 1] }
   if (t < T.leave) {
     const { inner, outer, hop, ...face } = mirrorGag(t)
     const at = add(centre, [0, -hop])
     return { ...pose, ...face, centre: at, hands: [add(at, inner), add(at, outer)] }
   }
-  if (t < T.follow) return { ...pose, look: [6, 0], smile: 1, brow: -0.3, headTilt: 3, hands: [add(centre, [82 + 10 * Math.sin((t - T.leave) * 22), -72]), idle[1]], elbows: [1, 1] }
+  if (t < T.follow) return { ...pose, look: [6, 0], mood: 'delighted', headTilt: 3, hands: [add(centre, [82 + 10 * Math.sin((t - T.leave) * 22), -72]), idle[1]], elbows: [1, 1] }
   if (t < T.sit) {
     const size = clamp(spring(t, T.follow + 0.1, 14), 0, 1.1)
-    return { ...pose, look: [5, 2], smile: 1, hands: [add(centre, [74, -6]), add(centre, [-52, 0])], trident: { deg: -90, shaft: 82, size }, tail: sweep(centre) }
+    return { ...pose, look: [5, 2], hands: [add(centre, [74, -6]), add(centre, [-52, 0])], trident: { deg: -90, shaft: 82, size }, tail: sweep(centre) }
   }
   const u = span(t, T.sit, 0.4)
   const seated = seatedPose(t - T.sit, mul(gaze, span(t, CHASE_SECONDS - 0.6, 0.6)), seat)
@@ -305,11 +303,11 @@ function chase(t: number, gaze: Point, seat: Seat): Frame {
   }
 }
 
-const PEEK = { x: 524, spotted: 1.75, forgiven: 2.5 }
+const PEEK = { x: 524, spotted: 1.5, wave: 1.9, waved: 2.9 }
 
 function peekingFish(peek: number, ducked = 0): Shape[] {
   if (peek <= 0) return []
-  const up = keyframes([0, 0], [0.45, 1, ease.overshoot], [PEEK.spotted + 0.22, 1], [PEEK.spotted + 0.4, 0])(peek) * (1 - ducked)
+  const up = keyframes([0, 0], [0.45, 1, ease.overshoot], [PEEK.waved - 0.3, 1], [PEEK.waved - 0.1, 0])(peek) * (1 - ducked)
   if (up <= 0) return []
   const caught = peek > PEEK.spotted
   return drawHim({
@@ -322,23 +320,23 @@ function peekingFish(peek: number, ducked = 0): Shape[] {
   })
 }
 
-function rest({ seated, peek }: Act, gaze: Point, seat: Seat): Frame {
+function restingPose({ seated, peek }: Act, gaze: Point, seat: Seat): HerPose {
   const pose = seatedPose(seated, gaze, seat)
-  const behindLedge = peekingFish(peek)
-  const attention = span(peek, PEEK.spotted - 0.25, 0.12) - span(peek, PEEK.forgiven + 0.3, 0.4)
-  if (attention <= 0) return { behindLedge, front: drawHer(pose) }
-  const cross = peek < PEEK.forgiven
-  const her: HerPose = {
+  const attention = span(peek, PEEK.spotted, 0.12) - span(peek, PEEK.waved + 0.1, 0.4)
+  if (attention <= 0) return pose
+  const waving = span(peek, PEEK.wave, 0.16) - span(peek, PEEK.waved, 0.2)
+  const wave = add(seat.wave, [9 * Math.sin(peek * 22), 0])
+  return {
     ...pose,
     look: mix(gaze, [-6, 1.5], attention),
     headTilt: lerp(pose.headTilt, -5, attention),
-    brow: cross ? 1 : 0,
-    smile: cross ? -0.6 : 1,
+    mood: peek < PEEK.wave ? 'surprised' : peek < PEEK.waved + 0.1 ? 'delighted' : 'happy',
     eyes: 'open',
-    hands: [pose.hands[0], add(pose.hands[1], [0, -16 * hump(peek, PEEK.spotted - 0.1, PEEK.spotted + 0.16)])],
+    hands: [mix(pose.hands[0], add(seat.at, wave), waving), pose.hands[1]],
   }
-  return { behindLedge, front: [...drawHer(her), ...landingTicks([seat.at[0] - 86, ledge], 10, (peek - PEEK.spotted - 0.16) / 0.24)] }
 }
+
+const rest = (act: Act, gaze: Point, seat: Seat): Frame => ({ behindLedge: peekingFish(act.peek), front: drawHer(restingPose(act, gaze, seat)) })
 
 const M = { press: 0.46, turn: 0.64, turned: 1.2, sprout: 1.24, surface: 1.95 }
 export const BECOMES_HIM_AT = M.turned
@@ -346,7 +344,10 @@ const HER_TOOLBAR: Point = [-40, -146]
 
 function transformingHer(act: Act, gaze: Point, seat: Seat): Shape[] {
   const t = act.time
-  const seated = seatedPose(act.seated, mul(gaze, 1 - span(t, 0, 0.12)), seat)
+  const settling = span(t, 0, 0.14)
+  const resting = restingPose(act, gaze, seat)
+  const seated = seatedPose(act.seated, [0, 0], seat)
+  const nearHand = mix(resting.hands[0], seated.hands[0], settling)
   const u = span(t, M.turn, M.turned - M.turn)
   const deg = 180 * ease.inOut(u)
   const centre = add(mix(seated.centre, [HIS_MARK, ledge + HIS_HEIGHT - AIRBORNE], u), [0, -70 * Math.sin(u * Math.PI)])
@@ -357,14 +358,12 @@ function transformingHer(act: Act, gaze: Point, seat: Seat): Shape[] {
     grow: 1 - span(t, M.turn + 0.08, 0.24),
     tailTilt: seated.tailTilt * (1 - u),
     tailLag: rotate(mul(seated.tailLag, 1 - u), deg),
-    headTilt: seated.headTilt * (1 - u),
+    headTilt: lerp(resting.headTilt, seated.headTilt, settling) * (1 - u),
     tail: seated.tail.map((a) => a + deg) as HerPose['tail'],
-    hands: [offset(seated.hands[0]), offset(seated.hands[1])],
+    hands: [offset(nearHand), offset(seated.hands[1])],
     trident: { ...SEATED.trident, size: away },
-    look: mix(gaze, [-3, t < M.turn ? -3 : 0], span(t, 0, 0.12)),
-    brow: -0.8,
-    smile: -0.7,
-    mouth: t > M.press ? 0.9 : 0,
+    look: mix(resting.look, [-3, t < M.turn ? -3 : 0], settling),
+    mood: 'surprised',
     eyes: 'open',
     selected: span(t, 0, 0.08) - span(t, M.turn, 0.2),
     reversed: span(t, M.press + 0.04, 0.12),

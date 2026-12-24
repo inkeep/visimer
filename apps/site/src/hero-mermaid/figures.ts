@@ -57,24 +57,33 @@ function editableLabel({ text, editing }: Typing, at: Point, size: number, deg: 
   ]
 }
 
+export type Mood = 'happy' | 'delighted' | 'surprised' | 'curious'
+
 interface Face {
   look: Point
-  brow: number
-  smile: number
-  mouth: number
+  mood: Mood
   eyes: 'open' | 'shut' | 'wink'
 }
 
-function drawFace(on: (x: number, y: number) => Point, { look: [lx, ly], brow, smile, mouth, eyes }: Face): Shape[] {
+const MOODS: Record<Mood, { eye: Point; raisedBrows: boolean; mouth: 'smile' | 'grin' | 'gasp' }> = {
+  happy: { eye: [3, 4.4], raisedBrows: false, mouth: 'smile' },
+  delighted: { eye: [3.2, 4.8], raisedBrows: false, mouth: 'grin' },
+  surprised: { eye: [3.7, 5.4], raisedBrows: true, mouth: 'gasp' },
+  curious: { eye: [3.7, 5.4], raisedBrows: false, mouth: 'smile' },
+}
+
+function drawFace(on: (x: number, y: number) => Point, { look: [lx, ly], mood, eyes }: Face): Shape[] {
+  const { eye, raisedBrows, mouth } = MOODS[mood]
   const out: Shape[] = []
   for (const x of [-11, 13]) {
     const closed = eyes === 'shut' || (eyes === 'wink' && x > 0)
-    out.push(closed ? mark([on(x - 5 + lx, -4), on(x + lx, -6), on(x + 5 + lx, -4)], 2.6) : oval(on(x + lx, ly - 5), 3, 4.4))
-    const slant = Math.sign(x) * brow * 2.4
-    if (brow) out.push(mark([on(x - 6 + lx * 0.6, slant - 15), on(x + 6 + lx * 0.6, -slant - 15)], 3))
+    out.push(closed ? mark([on(x - 5 + lx, -3), on(x + lx, -6), on(x + 5 + lx, -3)], 2.6) : oval(on(x + lx, ly - 4), eye[0], eye[1]))
+    if (raisedBrows) out.push(mark(curve([on(x - 5 + lx * 0.6, -13), on(x + lx * 0.6, -15.6), on(x + 5 + lx * 0.6, -13)]), 2.4))
   }
-  if (mouth > 0.1) out.push(oval(on(1 + lx, 6.4), 4.2, 2 + 2.6 * mouth))
-  else out.push(mark(curve([on(lx - 5, 5), on(lx + 1, 5 + 3.4 * smile), on(lx + 7, 5)]), 2.6))
+  const c = lx + 1
+  if (mouth === 'gasp') out.push(oval(on(c, 7.4), 3.4, 4))
+  if (mouth === 'smile') out.push(mark(curve([on(c - 6.5, 4.6), on(c, 9), on(c + 6.5, 4.6)]), 2.6))
+  if (mouth === 'grin') out.push({ kind: 'path', d: roundedPath([[c - 7.5, 3.6], [c + 7.5, 3.6], [c + 5, 10.2, 5], [c - 5, 10.2, 5]].map(([x, y, r]): Corner => [...on(x, y), r]), 1.6), fill: LINE })
   return out
 }
 
