@@ -14,7 +14,7 @@ const prefersReducedMotion = () => window.matchMedia(REDUCED_MOTION).matches
 
 export function HeroMermaid() {
   const reducedMotion = useSyncExternalStore(subscribeToMotion, prefersReducedMotion)
-  const [paused, setPaused] = useState(false)
+  const [playing, setPlaying] = useState(true)
   const svg = useRef<SVGSVGElement>(null)
   const behindLedge = useRef<SVGGElement>(null)
   const front = useRef<SVGGElement>(null)
@@ -28,19 +28,15 @@ export function HeroMermaid() {
       front: front.current,
       editor: document.querySelector('#demo .pg-grid'),
       reducedMotion,
+      onPlayingChange: setPlaying,
     })
     stage.current = created
-    setPaused(false)
+    setPlaying(true)
     return () => created.destroy()
   }, [reducedMotion])
 
-  const togglePaused = () => {
-    stage.current?.setPaused(!paused)
-    setPaused(!paused)
-  }
-  const reverseHer = () => {
-    const act = stage.current?.click()
-    if (act) track('hero_mermaid_clicked', { act })
+  const transformHer = () => {
+    if (stage.current?.click()) track('hero_mermaid_clicked')
   }
 
   return (
@@ -53,11 +49,11 @@ export function HeroMermaid() {
         <g ref={front} />
       </svg>
       <div className="hero-mermaid-actor">
-        <button type="button" className="hero-mermaid-her" aria-label="Flip the cartoon mermaid upside down" onClick={reverseHer} />
+        <button type="button" className="hero-mermaid-her" aria-label="Turn the cartoon mermaid into a reverse mermaid" onClick={transformHer} />
         {!reducedMotion && (
-          <button type="button" className="hero-mermaid-pause" aria-label={paused ? 'Play the mermaid animation' : 'Pause the mermaid animation'} onClick={togglePaused}>
+          <button type="button" className="hero-mermaid-pause" aria-label={playing ? 'Pause the mermaid animation' : 'Play the mermaid animation'} onClick={() => stage.current?.setPaused(playing)}>
             <svg viewBox="0 0 16 16" aria-hidden="true">
-              <path d={paused ? 'M5 3.5v9l7.5-4.5z' : 'M4 3.5h3v9H4zM9 3.5h3v9H9z'} />
+              <path d={playing ? 'M4 3.5h3v9H4zM9 3.5h3v9H9z' : 'M5 3.5v9l7.5-4.5z'} />
             </svg>
           </button>
         )}

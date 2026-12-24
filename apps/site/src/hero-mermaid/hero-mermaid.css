@@ -16,6 +16,8 @@
   pointer-events: none;
 }
 .hero-mermaid > svg {
+  position: relative;
+  z-index: 1;
   display: block;
   width: 100%;
   height: 100%;
@@ -29,7 +31,7 @@
 }
 .hero-mermaid-actor {
   position: absolute;
-  inset: calc(146 * var(--stage-unit)) calc(142 * var(--stage-unit)) calc(121 * var(--stage-unit)) calc(560 * var(--stage-unit) - 32px);
+  inset: calc(146 * var(--stage-unit)) calc(130 * var(--stage-unit)) calc(121 * var(--stage-unit)) calc(592 * var(--stage-unit) - 32px);
   pointer-events: auto;
 }
 .hero-mermaid-her {
@@ -76,12 +78,15 @@
 .hero-mermaid-pause[aria-label^='Play'] {
   opacity: 1;
 }
+.hero-mermaid-actor:has(.hero-mermaid-pause:is([aria-label^='Play'], :focus-visible)) {
+  z-index: 2;
+}
 @media (hover: none) {
   .hero-mermaid-pause {
     opacity: 0.7;
   }
 }
-@media (max-width: 1200px) {
+@media (max-width: 1270px) {
   .hero-mermaid {
     --stage-unit: 0.75px;
   }
