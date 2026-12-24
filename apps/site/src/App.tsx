@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import { track } from './analytics'
 import { themeConfig } from './editor-theme'
+import { HeroMermaid } from './hero-mermaid/HeroMermaid'
 import { HERO_FIRST_LINE, HERO_SECOND_LINE, HERO_SUBHEAD } from './hero-copy'
 import { usePresetCanvas } from './preset-renderer'
 import {
@@ -153,6 +154,7 @@ export default function App() {
         </section>
 
         <section id="demo" className="home-section home-section-demo visimer-editor" data-skin={skin} aria-label="Inline Mermaid playground">
+          <HeroMermaid />
           <div
             style={{
               background: paneBg,
