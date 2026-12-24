@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { advance, CHASE_SECONDS, click, opening, settled, TRANSFORM_SECONDS, type Act } from './acts'
+import { advance, CHASE_SECONDS, click, opening, PEEK_SECONDS, settled, TRANSFORM_SECONDS, type Act } from './acts'
 import { BECOMES_HIM_AT, paint as paintScene, seatFor, STAGE } from './scene'
 
 const paint = (act: Act, gaze: [number, number]) => paintScene(act, gaze, seatFor(Infinity))
@@ -75,17 +75,18 @@ describe('hero mermaid acts', () => {
     })
   })
 
-  it.each([30, 35, 43, 55, 70])('keeps her on screen at rest with %d units past the corner', (room) => {
-    let furthest = 0
-    for (let seated = 1.6; seated < 14; seated += 0.05) {
-      for (const shape of paintScene({ ...settled, seated }, [0, 0], seatFor(room)).front) {
-        if (shape.kind !== 'path' || shape.transform || !shape.fill) continue
-        const xs = [...shape.d.matchAll(/[MLQ ]?(-?[\d.]+) -?[\d.]+/g)].map((match) => Number(match[1]))
-        furthest = Math.max(furthest, ...(shape.d.includes('a') ? [xs[0]] : xs))
-      }
+  it.each([30, 35, 43, 55, 70])('keeps her on screen at rest and while she waves, with %d units past the corner', (room) => {
+    const rightOf = (d: string) => {
+      const oval = d.match(/^M(-?[\d.]+) -?[\d.]+a([\d.]+)/)
+      return oval ? Number(oval[1]) + 2 * Number(oval[2]) : Math.max(...[...d.matchAll(/[MLQ ](-?[\d.]+) -?[\d.]+/g)].map((match) => Number(match[1])))
     }
-    expect(furthest - STAGE.cliff).toBeLessThan(room)
+    const rightmost = (act: Act) =>
+      Math.max(...paintScene(act, [0, 0], seatFor(room)).front.flatMap((shape) => (shape.kind === 'path' && shape.fill && !shape.transform ? [rightOf(shape.d) + (shape.width ?? 0) / 2] : [])))
+    let furthest = 0
+    for (let seated = 1.6; seated < 14; seated += 0.05) furthest = Math.max(furthest, rightmost({ ...settled, seated }))
     expect(furthest).toBeGreaterThan(STAGE.cliff)
+    for (let peek = 0; peek < PEEK_SECONDS; peek += 0.02) furthest = Math.max(furthest, rightmost({ ...settled, peek }))
+    expect(furthest - STAGE.cliff).toBeLessThan(room)
   })
 
   it('draws the same shapes in the same places as the chase ends and she rests', () => {
@@ -126,6 +127,18 @@ describe('hero mermaid acts', () => {
     expect([nodesBefore.length, nodesAfter.length]).toEqual([2, 2])
     expect(arrowAfter).toHaveLength(arrowBefore.length)
     arrowAfter.forEach((value, i) => expect(Math.abs(value - arrowBefore[i])).toBeLessThan(3))
+  })
+
+  it('starts a click from wherever her hands are, even in the middle of a wave', () => {
+    const handsIn = (act: Act) =>
+      paint(act, [4, 1]).front.flatMap((shape) => (shape.kind === 'path' && shape.fill === 'var(--ink)' && shape.d.includes('a') ? [(shape.d.match(/-?[\d.]+/g) ?? []).slice(0, 2).map(Number)] : []))
+    for (const peek of [-1, 1.7, 2.2, 2.6, 3]) {
+      const resting: Act = { ...settled, peek }
+      const before = handsIn(resting)
+      const after = handsIn({ ...click(resting), time: 0.001 })
+      expect([before.length, after.length]).toEqual([2, 2])
+      after.forEach(([x, y], i) => expect(Math.hypot(x - before[i][0], y - before[i][1])).toBeLessThan(3))
+    }
   })
 
   it('lets the peeking fish duck when she is clicked, and not pop back afterwards', () => {
