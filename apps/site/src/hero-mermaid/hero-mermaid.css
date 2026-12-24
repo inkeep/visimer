@@ -1,0 +1,109 @@
+.home-section-demo {
+  position: relative;
+}
+.visimer-site main {
+  overflow-x: clip;
+}
+.hero-mermaid {
+  --stage-unit: 1px;
+  --focus-ring: var(--accent);
+  position: absolute;
+  z-index: 2;
+  top: calc(-320 * var(--stage-unit));
+  right: calc(26px - 156 * var(--stage-unit));
+  width: calc(900 * var(--stage-unit));
+  height: calc(440 * var(--stage-unit));
+  pointer-events: none;
+}
+.hero-mermaid > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.hero-mermaid text {
+  fill: #0d1108;
+  font-family: 'Inter', sans-serif;
+  font-weight: 600;
+  text-anchor: middle;
+}
+.hero-mermaid-actor {
+  position: absolute;
+  inset: calc(146 * var(--stage-unit)) calc(142 * var(--stage-unit)) calc(121 * var(--stage-unit)) calc(560 * var(--stage-unit) - 32px);
+  pointer-events: auto;
+}
+.hero-mermaid-her {
+  position: absolute;
+  inset: 0 0 0 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  cursor: pointer;
+}
+.hero-mermaid-pause {
+  position: absolute;
+  top: calc(50 * var(--stage-unit));
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink-2);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.hero-mermaid-pause svg {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+.hero-mermaid-pause:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.hero-mermaid > svg:not([data-act='rest']) + .hero-mermaid-actor .hero-mermaid-her {
+  cursor: default;
+}
+.hero-mermaid-actor:hover .hero-mermaid-pause,
+.hero-section:hover ~ section .hero-mermaid > [data-act='chase'] + .hero-mermaid-actor .hero-mermaid-pause,
+.hero-mermaid-pause:focus-visible,
+.hero-mermaid-pause[aria-label^='Play'] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .hero-mermaid-pause {
+    opacity: 0.7;
+  }
+}
+@media (max-width: 1200px) {
+  .hero-mermaid {
+    --stage-unit: 0.75px;
+  }
+  main .hero-section {
+    padding-bottom: 122px;
+  }
+}
+@media (max-width: 800px) {
+  .hero-mermaid {
+    --stage-unit: 0.6px;
+  }
+}
+@media (max-width: 720px) {
+  .hero-mermaid {
+    right: calc(18px - 156 * var(--stage-unit));
+  }
+  main .hero-section {
+    padding-bottom: 178px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-mermaid-pause {
+    transition: none;
+  }
+}

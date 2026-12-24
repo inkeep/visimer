@@ -35,7 +35,7 @@ Run these from the repository root:
 ```bash
 pnpm install --frozen-lockfile
 pnpm dev          # playground at http://localhost:5173
-pnpm test         # package test suites
+pnpm test         # package and site test suites
 pnpm typecheck    # packages, apps and the browser suite
 pnpm build        # build the packages
 ```

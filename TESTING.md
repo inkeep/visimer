@@ -57,7 +57,7 @@ type has a sample, and the toolbar/popovers exercise the gesture surface.
 
 ```bash
 corepack pnpm install --frozen-lockfile
-corepack pnpm test        # package suites
+corepack pnpm test        # package and site suites
 corepack pnpm typecheck   # packages, apps and browser suite
 corepack pnpm exec playwright install --with-deps chromium
 corepack pnpm run smoke
