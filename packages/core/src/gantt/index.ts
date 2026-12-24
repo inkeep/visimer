@@ -20,8 +20,8 @@ export interface GanttGraph {
 }
 
 const KEYWORD_RE = /^(dateFormat|axisFormat|tickInterval|excludes|includes|todayMarker|title|weekday|inclusiveEndDates|topAxis)\b/
-const SECTION_RE = /^section\s+(.+)$/
-const TASK_RE = /^(.+?)\s*:\s*(.+)$/
+const SECTION_RE = /^section\s+(\S.*)$/
+const TASK_RE = /^(.[^:]*):\s*(\S.*)$/
 
 export function buildGanttGraph(lines: LineInfo[], headerIndex: number): GanttGraph {
   const tasks: GanttTask[] = []
@@ -46,7 +46,7 @@ export function buildGanttGraph(lines: LineInfo[], headerIndex: number): GanttGr
     const task = TASK_RE.exec(t)
     if (task) {
       const nameStart = line.start + line.indent.length
-      const colon = line.text.indexOf(':', line.indent.length + task[1].length - 1)
+      const colon = line.text.indexOf(':', line.indent.length + task[1].trimEnd().length - 1)
       const metaStart = line.start + colon + 1
       tasks.push({
         entityId: `task:${line.index}`,

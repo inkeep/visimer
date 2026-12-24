@@ -26,10 +26,33 @@ export interface LineItemsGraph {
 }
 
 const firstQuoted = (t: string): string | null => /"([^"]+)"/.exec(t)?.[1] ?? null
-const firstBracketed = (t: string): string | null => {
-  const m = /\[([^\]]+)\]|\(\(([^)]+)\)\)|\(([^)]+)\)|\{\{([^}]+)\}\}/.exec(t)
-  return m ? (m[1] ?? m[2] ?? m[3] ?? m[4])?.replace(/^"|"$/g, '') ?? null : null
+function forwardIndexOf(text: string, char: string): (from: number) => number {
+  let at = text.indexOf(char)
+  return (from) => {
+    if (at !== -1 && at < from) at = text.indexOf(char, from)
+    return at
+  }
 }
+function bracketedContent(t: string): string | null {
+  const nextSquare = forwardIndexOf(t, ']')
+  const nextRound = forwardIndexOf(t, ')')
+  const nextCurly = forwardIndexOf(t, '}')
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === '[') {
+      const end = nextSquare(i + 1)
+      if (end > i + 1) return t.slice(i + 1, end)
+    } else if (t[i] === '(') {
+      const end = nextRound(i + 1)
+      if (t[i + 1] === '(' && end > i + 2 && t[end + 1] === ')') return t.slice(i + 2, end)
+      if (end > i + 1) return t.slice(i + 1, end)
+    } else if (t[i] === '{' && t[i + 1] === '{') {
+      const end = nextCurly(i + 2)
+      if (end > i + 2 && t[end + 1] === '}') return t.slice(i + 2, end)
+    }
+  }
+  return null
+}
+const firstBracketed = (t: string): string | null => bracketedContent(t)?.replace(/^"|"$/g, '') ?? null
 const beforeColon = (t: string): string | null => {
   const i = t.indexOf(':')
   return i > 0 ? t.slice(0, i).trim() : null

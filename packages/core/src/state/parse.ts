@@ -47,9 +47,9 @@ export type StStmt = StTransitionStmt | StDeclStmt | StSimpleStmt
 
 const ID = String.raw`(?:\[\*\]|[\w-]+)`
 const TRANSITION_RE = new RegExp(String.raw`^(${ID})\s*-->\s*(${ID})\s*(?::(.*))?$`)
-const QUOTED_DECL_RE = /^state\s+"([^"]*)"\s+as\s+([\w-]+)\s*(\{)?\s*$/
-const STATE_DECL_RE = /^state\s+([\w-]+)\s*(<<\w+>>)?\s*(\{)?\s*$/
-const DESC_DECL_RE = /^([\w-]+)\s*:\s*(.*)$/
+const QUOTED_DECL_RE = /^state\s+"([^"]*)"\s+as\s+([\w-]+)\s*(?:(\{)\s*)?$/
+const STATE_DECL_RE = /^state\s+([\w-]+)\s*(?:(<<\w+>>)\s*)?(?:(\{)\s*)?$/
+const DESC_DECL_RE = /^([\w-]+)\s*:\s*((?:\S.*)?)$/
 const NOTE_LINE_RE = /^note\s+(left|right)\s+of\s+[\w-]+\s*:/i
 const NOTE_BLOCK_RE = /^note\s+(left|right)\s+of\s+[\w-]+\s*$/i
 
@@ -72,7 +72,7 @@ export function parseStateStatement(line: LineInfo): StStmt {
   if (NOTE_BLOCK_RE.test(t)) return { kind: 'noteBlockOpen', lineIndex, parts: [] }
   if (/^classDef\b/.test(t)) return { kind: 'classDef', lineIndex, parts: [] }
   if (/^style\b/.test(t)) return { kind: 'style', lineIndex, parts: [] }
-  const cls = /^class\s+([\w-,\s]+)\s+([\w-]+)\s*$/.exec(t)
+  const cls = /^class\s+([\w,-]+(?:\s+[\w,-]+)*)\s+([\w-]+)$/.exec(t)
   if (cls) return { kind: 'classAssign', lineIndex, parts: cls[1].split(',').map((s) => s.trim()) }
 
   const trans = TRANSITION_RE.exec(t)

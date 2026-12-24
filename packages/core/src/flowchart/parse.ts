@@ -138,6 +138,8 @@ class LineParser {
   pos = 0
   end: number
   base: number
+  private readonly closersNotAhead = new Set<string>()
+  private readonly nextCloser = new Map<string, number>()
 
   constructor(line: LineInfo) {
     this.text = line.text
@@ -150,6 +152,14 @@ class LineParser {
     let p = 0
     while (p < e && /[ \t]/.test(this.text[p])) p++
     this.pos = p
+  }
+
+  private indexOfCloser(closer: string, from: number): number {
+    const known = this.nextCloser.get(closer)
+    if (known !== undefined && (known === -1 || known >= from)) return known
+    const next = this.text.indexOf(closer, from)
+    this.nextCloser.set(closer, next)
+    return next
   }
 
   skipWs() {
@@ -202,7 +212,7 @@ class LineParser {
         } else {
           let best = -1
           for (const c of def.close) {
-            const i = this.text.indexOf(c, openEnd)
+            const i = this.indexOfCloser(c, openEnd)
             if (i !== -1 && i < this.end && (best === -1 || i < best)) {
               best = i
               closeStr = c
@@ -311,10 +321,11 @@ class LineParser {
         body[0] === '='
           ? /\s(={2,}(>|x|o)?)/
           : body.includes('.')
-            ? /\s(\.*-*\.+->|\.+-+(>|x|o)?|\.->)/
+            ? /\s((?:\.*-+)?\.+->|\.+-+(>|x|o)?|\.->)/
             : /\s(-{2,}(>|x|o)?)/
       const tail = this.text.slice(this.pos, this.end)
-      const cm = closeRe.exec(tail)
+      const cm = this.closersNotAhead.has(closeRe.source) ? null : closeRe.exec(tail)
+      if (!cm) this.closersNotAhead.add(closeRe.source)
       if (cm && cm.index >= 0) {
         const lStart = this.pos + 1
         const lEnd = this.pos + cm.index
@@ -367,10 +378,10 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
 
   if (t === 'end') return { kind: 'end', lineIndex, ids: [], idsSpan: null }
 
-  const dirM = /^direction\s+(TB|TD|BT|RL|LR)\s*;?\s*$/.exec(t)
+  const dirM = /^direction\s+(TB|TD|BT|RL|LR)\s*(?:;\s*)?$/.exec(t)
   if (dirM) return { kind: 'direction', lineIndex, ids: [dirM[1]], idsSpan: null }
 
-  const sgM = /^subgraph\s+(.*)$/.exec(t)
+  const sgM = /^subgraph\s+(?:\S.*)?$/.exec(t)
   if (sgM) {
     const p = new LineParser(line)
     p.pos = line.text.indexOf('subgraph') + 'subgraph'.length
@@ -400,7 +411,7 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
   if (/^classDef\b/.test(t)) return { kind: 'classDef', lineIndex, ids: [], idsSpan: null }
   if (/^linkStyle\b/.test(t)) return { kind: 'linkStyle', lineIndex, ids: [], idsSpan: null }
 
-  const classM = /^class\s+([A-Za-z0-9_.,\s]+?)\s+([A-Za-z0-9_-]+)\s*;?\s*$/.exec(t)
+  const classM = /^class\s+([A-Za-z0-9_.,]+(?:\s+[A-Za-z0-9_.,]+)*?)\s+([A-Za-z0-9_-]+)\s*(?:;\s*)?$/.exec(t)
   if (classM) {
     const ids = classM[1].split(',').map((s) => s.trim()).filter(Boolean)
     const listStart = line.text.indexOf(classM[1])

@@ -68,6 +68,8 @@ export interface FlowGraph {
   lastContentLine: number
 }
 
+const MAX_EDGES = 10_000
+
 export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGraph {
   const header = parseFlowHeader(lines[headerIndex])
   const nodes = new Map<string, FlowNode>()
@@ -77,6 +79,15 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
   const sgStack: FlowSubgraph[] = []
   const edgeOccurrence = new Map<string, number>()
   let lastContentLine = headerIndex
+
+  const classesByNode = new Map<FlowNode, Set<string>>()
+  const addClass = (node: FlowNode, name: string) => {
+    const known = classesByNode.get(node) ?? new Set<string>()
+    classesByNode.set(node, known)
+    if (known.has(name)) return
+    known.add(name)
+    node.classes.push(name)
+  }
 
   const getNode = (ref: NodeRef, lineIndex: number): FlowNode => {
     let n = nodes.get(ref.id)
@@ -99,7 +110,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
       n.shape = ref.shape
       if (ref.label !== null) n.label = ref.label
     }
-    for (const c of ref.classNames) if (!n.classes.includes(c)) n.classes.push(c)
+    for (const c of ref.classNames) addClass(n, c)
     return n
   }
 
@@ -132,6 +143,8 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
       for (const group of stmt.groups) {
         for (const ref of group) getNode(ref, stmt.lineIndex)
       }
+      const added = stmt.edges.reduce((sum, _, i) => sum + stmt.groups[i].length * stmt.groups[i + 1].length, 0)
+      if (edges.length + added > MAX_EDGES) throw new Error(`Flowchart exceeds ${MAX_EDGES} edges`)
       stmt.edges.forEach((seg, i) => {
         for (const a of stmt.groups[i]) {
           for (const b of stmt.groups[i + 1]) {
@@ -154,11 +167,11 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
         }
       })
     } else if (stmt.kind === 'classAssign') {
-      const cls = /\s([A-Za-z0-9_-]+)\s*;?\s*$/.exec(line.text)?.[1]
+      const cls = /\s([A-Za-z0-9_-]+)\s*(?:;\s*)?$/.exec(line.text)?.[1]
       if (cls) {
         for (const id of stmt.ids) {
           const n = nodes.get(id)
-          if (n && !n.classes.includes(cls)) n.classes.push(cls)
+          if (n) addClass(n, cls)
         }
       }
     }
