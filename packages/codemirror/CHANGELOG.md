@@ -1,5 +1,12 @@
 # @visimer/codemirror
 
+## 1.2.2
+
+### Patch Changes
+
+- Updated dependencies [578f67d]
+  - @visimer/core@1.2.2
+
 ## 1.2.1
 
 ### Patch Changes

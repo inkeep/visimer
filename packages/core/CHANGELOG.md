@@ -1,5 +1,11 @@
 # @visimer/core
 
+## 1.2.2
+
+### Patch Changes
+
+- 578f67d: Diagrams with very long lines now open promptly, and flowcharts with more than 10,000 edges open view-only.
+
 ## 1.2.1
 
 ### Patch Changes
