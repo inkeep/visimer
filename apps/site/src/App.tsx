@@ -37,8 +37,8 @@ import './home.css'
 const homePresets = {
   ...PRESETS,
   flowchart: `flowchart LR
-  A[Draft] --> B[Edit me]
-  B --> C[Publish]`,
+  A[Messy draft] --> B[Click me]
+  B --> C[Looks good]`,
 }
 
 export default function App() {
@@ -145,10 +145,10 @@ export default function App() {
           <h1 className="hero-title">{HERO_FIRST_LINE}<br />{HERO_SECOND_LINE}</h1>
           <p className="hero-sub">{HERO_SUBHEAD}</p>
           <div className="cta-row">
-            <a className="btn btn-dark" href="#demo">Try a visual edit</a>
-            <a className="btn btn-light" href="/playground" onClick={() => track('playground_cta_clicked', { location: 'hero' })}>
-              Open the playground
+            <a className="btn btn-dark" href="/playground" onClick={() => track('playground_cta_clicked', { location: 'hero' })}>
+              Open full playground
             </a>
+            <a className="btn btn-light" href="#install">Put it in your app</a>
           </div>
         </section>
 
@@ -286,8 +286,7 @@ export default function App() {
             </div>
           </div>
           <p style={{ textAlign: 'center', color: 'var(--ink-3)', fontSize: 13.5, marginTop: 14 }}>
-            Tip: click any box in the preview. The popover on the diagram edits it. Watch the source pane rewrite
-            itself.
+            Poke the diagram. Double-click a label or click any shape to restyle it. The code pane keeps up.
           </p>
         </section>
 

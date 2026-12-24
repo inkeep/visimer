@@ -9,10 +9,10 @@
   </g>
   <g font-family="Arial, sans-serif">
     <text x="165" y="119" fill="#F4F8EA" font-size="45" font-weight="700">Visi<tspan fill="#C7FF00">mer</tspan></text>
-    <text x="78" y="292" fill="#F4F8EA" font-weight="700" font-size="98" letter-spacing="-4">Edit Mermaid.</text>
-    <rect x="78" y="321" width="1042" height="116" rx="12" fill="#C7FF00"/>
-    <text x="111" y="405" fill="#080A06" font-weight="700" font-size="91" letter-spacing="-3.7">Right on the diagram.</text>
-    <text x="80" y="511" fill="#F4F8EA" font-size="32">An open-source Mermaid editor.</text>
-    <text x="80" y="553" fill="#B8C0AF" font-size="31">Let your agent draft the diagram, then tweak it in place.</text>
+    <text x="78" y="292" fill="#F4F8EA" font-weight="700" font-size="98" letter-spacing="-4">Edit Mermaid</text>
+    <rect x="78" y="321" width="594" height="116" rx="12" fill="#C7FF00"/>
+    <text x="111" y="405" fill="#080A06" font-weight="700" font-size="91" letter-spacing="-3.7">like a human.</text>
+    <text x="80" y="511" fill="#F4F8EA" font-size="32">Double-click labels, drag arrows, swap shapes.</text>
+    <text x="80" y="553" fill="#B8C0AF" font-size="31">Open-source Mermaid editor and JS library.</text>
   </g>
 </svg>
