@@ -69,10 +69,23 @@ export type ClStmt = ClRelationStmt | ClClassDeclStmt | ClMemberStmt | ClSimpleS
 const ID = String.raw`[\w.~]+`
 const OP_ALT = RELATION_OPS.map((o) => o.replace(/[|*.]/g, (c) => `\\${c}`)).join('|')
 const RELATION_RE = new RegExp(
-  String.raw`^(${ID})\s*(?:"([^"]*)"\s*)?(${OP_ALT})\s*(?:"([^"]*)"\s*)?(${ID})\s*(?::\s*(.*))?$`,
+  String.raw`^(${ID})\s*(?:"([^"]*)"\s*)?(${OP_ALT})\s*(?:"([^"]*)"\s*)?(${ID})\s*(?::\s*((?:\S.*)?))?$`,
 )
-const CLASS_DECL_RE = /^class\s+([\w.~]+)(?:\["([^"]*)"\])?\s*(\{)?\s*$/
-const MEMBER_ONELINE_RE = /^([\w.~]+)\s*:\s*(.+)$/
+const CLASS_DECL_RE = /^class\s+([\w.~]+)(?:\["([^"]*)"\])?\s*(?:(\{)\s*)?$/
+const MEMBER_ONELINE_RE = /^([\w.~]+)\s*:\s*(\S.*)$/
+
+const SOURCE_RUN_RE = new RegExp(`^${ID}`)
+const SINGLE_RUN_RE = new RegExp(String.raw`^${ID}\s*(?::.*)?$`)
+const MAX_OP_LENGTH = Math.max(...RELATION_OPS.map((op) => op.length))
+
+function matchRelation(trimmed: string): RegExpExecArray | null {
+  const run = SOURCE_RUN_RE.exec(trimmed)
+  if (!run) return null
+  const settled = SINGLE_RUN_RE.test(trimmed) ? 0 : Math.max(0, run[0].length - MAX_OP_LENGTH)
+  const rel = RELATION_RE.exec(trimmed.slice(settled))
+  if (rel) rel[1] = trimmed.slice(0, settled) + rel[1]
+  return rel
+}
 
 function span(line: LineInfo, relStart: number, relEnd: number): Span {
   return { start: line.start + relStart, end: line.start + relEnd }
@@ -122,7 +135,7 @@ export function parseClassStatement(line: LineInfo, inBlockOf: string | null): C
     }
   }
 
-  const rel = RELATION_RE.exec(t)
+  const rel = matchRelation(t)
   if (rel) {
     const [, source, srcCard, opRaw, tgtCard, target, labelRaw] = rel
     const srcStart = indent + t.indexOf(source)

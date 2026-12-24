@@ -87,13 +87,68 @@ export interface SeqSimpleStmt {
 
 export type SeqStmt = SeqParticipantStmt | SeqMessageStmt | SeqNoteStmt | SeqSimpleStmt
 
-const MESSAGE_RE = /^(.+?)(--?(?:>>|>|[x)]))([+-])?([^:+-][^:]*):(.*)$/
-const PARTICIPANT_RE = /^(participant|actor)\s+(.+?)(?:\s+as\s+(.+?))?\s*(@\{.*\})?\s*;?\s*$/
-const NOTE_RE = /^[Nn]ote\s+(over|left of|right of)\s+([^:]+):(.*)$/
+const MESSAGE_HEAD_RE = /^(.+?)(--?(?:>>|>|[x)]))([+-])?([^:+-][^:]*):/
+const PARTICIPANT_KEYWORD_RE = /^(participant|actor)\s+/
+const NOTE_HEAD_RE = /^[Nn]ote\s+(over|left of|right of)\s+([^:\s][^:]*):/
 const BLOCK_OPEN_RE = /^(alt|opt|loop|par|critical|break|rect|box)\b/
 const BLOCK_MID_RE = /^(else|and|option)\b/
-const ACTIVATION_RE = /^(activate|deactivate)\s+(.+?)\s*;?\s*$/
+const ACTIVATION_KEYWORD_RE = /^(activate|deactivate)\s+/
 const OTHER_RE = /^(title|accTitle|accDescr|links?|properties|create|destroy)\b/
+const LINE_TERMINATOR_RE = /[\r\u2028\u2029]/
+
+function stripOptionalSemicolon(text: string): string {
+  if (!text.endsWith(';')) return text
+  return text.slice(0, -1).trimEnd() || text
+}
+
+function splitTrailingAttrs(text: string): { name: string; attrsRaw: string | null } {
+  const body = stripOptionalSemicolon(text)
+  const attrsStart = body.endsWith('}') ? body.indexOf('@{', 1) : -1
+  if (attrsStart === -1) return { name: body, attrsRaw: null }
+  const attrsRaw = body.slice(attrsStart)
+  if (LINE_TERMINATOR_RE.test(attrsRaw)) return { name: body, attrsRaw: null }
+  return { name: body.slice(0, attrsStart).trimEnd(), attrsRaw }
+}
+
+function matchParticipant(
+  trimmed: string,
+): { keyword: 'participant' | 'actor'; id: string; alias: string | null; attrsRaw: string | null } | null {
+  const head = PARTICIPANT_KEYWORD_RE.exec(trimmed)
+  if (!head) return null
+  const keyword = head[1] as 'participant' | 'actor'
+  const declaration = trimmed.slice(head[0].length)
+  const whole = splitTrailingAttrs(declaration)
+  const separator = /\sas\s/.exec(declaration)
+  if (separator && separator.index < whole.name.length) {
+    const id = declaration.slice(0, separator.index).trimEnd()
+    const aliased = splitTrailingAttrs(declaration.slice(separator.index + separator[0].length).trimStart())
+    if (!LINE_TERMINATOR_RE.test(id) && !LINE_TERMINATOR_RE.test(aliased.name)) {
+      return { keyword, id, alias: aliased.name, attrsRaw: aliased.attrsRaw }
+    }
+    return null
+  }
+  if (LINE_TERMINATOR_RE.test(whole.name)) return null
+  return { keyword, id: whole.name, alias: null, attrsRaw: whole.attrsRaw }
+}
+
+function matchActivation(trimmed: string): { keyword: string; id: string } | null {
+  const head = ACTIVATION_KEYWORD_RE.exec(trimmed)
+  if (!head) return null
+  const id = stripOptionalSemicolon(trimmed.slice(head[0].length))
+  return LINE_TERMINATOR_RE.test(id) ? null : { keyword: head[1], id }
+}
+
+function matchMessage(trimmed: string): RegExpExecArray | null {
+  const lastColon = trimmed.lastIndexOf(':')
+  if (lastColon === -1) return null
+  const head = MESSAGE_HEAD_RE.exec(trimmed.slice(0, lastColon + 1))
+  return head && !LINE_TERMINATOR_RE.test(trimmed.slice(head[0].length)) ? head : null
+}
+
+function matchNote(trimmed: string): RegExpExecArray | null {
+  const head = NOTE_HEAD_RE.exec(trimmed)
+  return head && !LINE_TERMINATOR_RE.test(trimmed.slice(head[0].length)) ? head : null
+}
 
 function span(line: LineInfo, relStart: number, relEnd: number): Span {
   return { start: line.start + relStart, end: line.start + relEnd }
@@ -120,15 +175,12 @@ export function parseSequenceStatement(line: LineInfo): SeqStmt {
   const mid = BLOCK_MID_RE.exec(t)
   if (mid) return { kind: 'blockMid', lineIndex, parts: [mid[1]] }
 
-  const act = ACTIVATION_RE.exec(t)
-  if (act) return { kind: 'activation', lineIndex, parts: [act[1], act[2]] }
+  const act = matchActivation(t)
+  if (act) return { kind: 'activation', lineIndex, parts: [act.keyword, act.id] }
 
-  const part = PARTICIPANT_RE.exec(t)
+  const part = matchParticipant(t)
   if (part) {
-    const keyword = part[1] as 'participant' | 'actor'
-    const id = part[2]
-    const alias = part[3] ?? null
-    const attrsRaw = part[4] ?? null
+    const { keyword, id, alias, attrsRaw } = part
     const kwStart = indentLen
     const idStart = raw.indexOf(id, kwStart + keyword.length)
     const aliasStart = alias ? raw.indexOf(alias, idStart + id.length) : -1
@@ -148,7 +200,7 @@ export function parseSequenceStatement(line: LineInfo): SeqStmt {
     }
   }
 
-  const note = NOTE_RE.exec(t)
+  const note = matchNote(t)
   if (note) {
     const placement = note[1] as NotePlacement
     const targetsRaw = note[2]
@@ -166,7 +218,7 @@ export function parseSequenceStatement(line: LineInfo): SeqStmt {
     }
   }
 
-  const msg = MESSAGE_RE.exec(t)
+  const msg = matchMessage(t)
   if (msg) {
     const [, srcRaw, op, activation, tgtRaw] = msg
     const source = srcRaw.trim()

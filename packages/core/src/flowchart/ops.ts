@@ -307,6 +307,16 @@ function frontmatterInsertOffset(ctx: FlowOpContext): number {
   return ctx.lines[lastFrontmatter].end + 1
 }
 
+function findInitDirective(code: string): { start: number; end: number } | null {
+  const open = /^[^\S\r\n\u2028\u2029]*(%%\{\s*init\s*:\s*\{)/m.exec(code)
+  if (!open) return null
+  const close = /\}\s*\}%%\s*$/gm
+  close.lastIndex = open.index + open[0].length
+  const closed = close.exec(code)
+  if (!closed) return null
+  return { start: open.index + open[0].length - open[1].length, end: closed.index + closed[0].length }
+}
+
 /**
  * Patch the diagram-level `%%{init: {flowchart: {curve: X}}}%%` directive.
  * Text-level: detects an existing init line via regex and replaces just the
@@ -314,10 +324,9 @@ function frontmatterInsertOffset(ctx: FlowOpContext): number {
  * `basis` is mermaid's default; setting it removes any prior directive.
  */
 function patchFlowInitCurve(ctx: FlowOpContext, value: FlowCurve): OpResult {
-  const initRe = /^\s*%%\{\s*init\s*:\s*(\{[\s\S]*?\})\s*\}%%\s*$/m
-  const m = initRe.exec(ctx.code)
+  const existing = findInitDirective(ctx.code)
   const setDirective = `%%{init: {'flowchart': {'curve': '${value}'}}}%%`
-  if (!m) {
+  if (!existing) {
     if (value === 'basis') return { edits: [] }
     // The init directive must precede the flowchart header — but ONLY under
     // any YAML frontmatter. Mermaid's `frontMatterRegex` is `^`-anchored with
@@ -333,10 +342,8 @@ function patchFlowInitCurve(ctx: FlowOpContext, value: FlowCurve): OpResult {
   // fragile. Nested settings besides `flowchart.curve` are rare in visimer-
   // generated code; when a user hand-wrote a rich directive, they can
   // re-declare it after.
-  const start = m.index + m[0].search(/%%\{/)
-  const end = m.index + m[0].length
   const replacement = value === 'basis' ? '' : setDirective
-  return { edits: [{ start, end, text: replacement }] }
+  return { edits: [{ ...existing, text: replacement }] }
 }
 
 // ---------- compiler ----------

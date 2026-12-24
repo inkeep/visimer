@@ -48,9 +48,22 @@ export type ErStmt = ErRelationStmt | ErEntityDeclStmt | ErAttributeStmt | ErSim
 
 const ID = String.raw`[\w-]+`
 const RELATION_RE = new RegExp(
-  String.raw`^(${ID})\s*([|}o]{2})(--|\.\.)([o|{]{2})\s*(${ID})\s*:\s*(.*)$`,
+  String.raw`^(${ID})\s*([|}o]{2})(--|\.\.)([o|{]{2})\s*(${ID})\s*:\s*((?:\S.*)?)$`,
 )
-const DECL_RE = new RegExp(String.raw`^(${ID})(\[[^\]]*\])?\s*(\{)?\s*$`)
+const DECL_RE = new RegExp(String.raw`^(${ID})(\[[^\]]*\])?\s*(?:(\{)\s*)?$`)
+
+const SOURCE_RUN_RE = new RegExp(`^${ID}`)
+const SINGLE_RUN_RE = new RegExp(String.raw`^${ID}\s*:\s*(?:\S.*)?$`)
+const OP_LENGTH = 6
+
+function matchRelation(trimmed: string): RegExpExecArray | null {
+  const run = SOURCE_RUN_RE.exec(trimmed)
+  if (!run) return null
+  const settled = SINGLE_RUN_RE.test(trimmed) ? 0 : Math.max(0, run[0].length - OP_LENGTH - 1)
+  const rel = RELATION_RE.exec(trimmed.slice(settled))
+  if (rel) rel[1] = trimmed.slice(0, settled) + rel[1]
+  return rel
+}
 
 function span(line: LineInfo, relStart: number, relEnd: number): Span {
   return { start: line.start + relStart, end: line.start + relEnd }
@@ -68,7 +81,7 @@ export function parseErStatement(line: LineInfo, inBlock: boolean): ErStmt {
   }
   if (/^(direction|style|classDef|class)\b/.test(t)) return { kind: 'passthrough', lineIndex, parts: [] }
 
-  const rel = RELATION_RE.exec(t)
+  const rel = matchRelation(t)
   if (rel) {
     const [, source, leftCard, lineStyle, rightCard, target] = rel
     const srcStart = indent
