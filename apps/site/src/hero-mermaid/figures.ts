@@ -4,7 +4,7 @@ export type Shape =
   | { kind: 'path'; d: string; fill?: string; stroke?: string; width?: number; opacity?: number; transform?: string }
   | { kind: 'label'; text: string; at: Point; size: number; deg: number }
 
-export const INK = 'var(--ink)'
+const INK = 'var(--ink)'
 const LIME = 'var(--accent)'
 const LINE = '#0d1108'
 const SKIN = 'var(--ink)'
@@ -39,25 +39,7 @@ const arrowhead = (tip: Point, deg: number, size: number, fill = INK): Shape => 
   width: 1,
 })
 
-export interface Typing {
-  text: string
-  editing: boolean
-}
-
-const LETTER_WIDTHS: Record<string, number> = { f: 0.36, i: 0.27, m: 0.9 }
-const widthOf = (text: string, size: number) => [...text].reduce((sum, letter) => sum + (LETTER_WIDTHS[letter] ?? 0.58), 0) * size
-
-function editableLabel({ text, editing }: Typing, at: Point, size: number, deg: number): Shape[] {
-  if (!editing) return [label(text, at, size, deg)]
-  const end = at[0] + widthOf(text, size) / 2 + 2
-  return [
-    { ...node(box(66, 26), at, 0, EYE, 5), stroke: '#6f8f00' } as Shape,
-    ...(text ? [label(text, at, size, 0)] : []),
-    mark([[end, at[1] - 8], [end, at[1] + 8]], 2),
-  ]
-}
-
-export type Mood = 'happy' | 'delighted' | 'surprised' | 'curious'
+export type Mood = 'happy' | 'delighted' | 'surprised'
 
 interface Face {
   look: Point
@@ -69,7 +51,6 @@ const MOODS: Record<Mood, { eye: Point; raisedBrows: boolean; mouth: 'smile' | '
   happy: { eye: [3, 4.4], raisedBrows: false, mouth: 'smile' },
   delighted: { eye: [3.2, 4.8], raisedBrows: false, mouth: 'grin' },
   surprised: { eye: [3.7, 5.4], raisedBrows: true, mouth: 'gasp' },
-  curious: { eye: [3.7, 5.4], raisedBrows: false, mouth: 'smile' },
 }
 
 function drawFace(on: (x: number, y: number) => Point, { look: [lx, ly], mood, eyes }: Face): Shape[] {
@@ -113,51 +94,44 @@ function edge(from: Point, to: Point, reversed: number, selected: number): Shape
   ]
 }
 
-export type Foot = [x: number, y: number, deg: number]
+type Foot = [x: number, y: number, deg: number]
 
-export interface HisPose {
+export interface ReversePose {
   centre: Point
   deg: number
   look: Point
   mouth: number
   blink: boolean
-  bottom: 'fish' | 'human'
-  topLabel: Typing
-  bottomLabel: Typing
-  bottomSize: number
   feet: [near: Foot, far: Foot]
-  tail: [number, number, number]
   legs: number
   eye: number
   fins: number
-  crest: number
-  fin: number
   bulge: number
   topTilt: number
   bottomTilt: number
   formed: number
+  selected: number
+  reversed: number
 }
 
-export function drawHim(p: HisPose): Shape[] {
+const readable = (deg: number) => (Math.abs(deg) > 90 ? deg - 180 : deg)
+
+export function drawReverseMermaid(p: ReversePose): Shape[] {
   const out: Shape[] = []
   const body = (x: number, y: number) => place([x, y], p.centre, p.deg)
-  const isTail = p.bottom === 'fish'
-  const topHeight = lerp(TAIL_TOP, FISH.h, p.formed)
-  const bottomHeight = isTail ? TAIL_TOP : lerp(HEAD.h, LEGS.h, p.formed)
-  const topAt = body(0, -GAP / 2 - topHeight / 2)
-  const bottomAt = body(0, GAP / 2 + bottomHeight / 2)
-  const topDeg = p.deg + p.topTilt
-  const bottomDeg = p.deg + p.bottomTilt
-  const top = (x: number, y: number) => place([x, y], topAt, topDeg)
-  const bottom = (x: number, y: number) => place([x * p.bottomSize, y * p.bottomSize], bottomAt, bottomDeg)
-  const sized = (corners: Corner[], size: number) => corners.map(([x, y, r]): Corner => [x * size, y * size, r])
-  const lying = Math.abs(p.deg) > 45
+  const fishHeight = lerp(TAIL_TOP, FISH.h, p.formed)
+  const legsHeight = lerp(HEAD.h, LEGS.h, p.formed)
+  const fishAt = body(0, -GAP / 2 - fishHeight / 2)
+  const legsAt = body(0, GAP / 2 + legsHeight / 2)
+  const fishDeg = p.deg + p.topTilt
+  const legsDeg = p.deg + p.bottomTilt
+  const fish = (x: number, y: number) => place([x, y], fishAt, fishDeg)
+  const legs = (x: number, y: number) => place([x, y], legsAt, legsDeg)
 
-  if (isTail) out.push(...drawTail(bottom(-2, TAIL_TOP / 2 + 4), p.tail, p.bottomSize, 1.2))
-  else if (p.legs > 0.03) {
+  if (p.legs > 0.03) {
     const [near, far] = p.feet
     for (const [[x, y, deg], hip] of [[far, -15], [near, 17]] as [Foot, number][]) {
-      const start = bottom(hip, bottomHeight / 2 - 2)
+      const start = legs(hip, legsHeight / 2 - 2)
       const bone = 35 * Math.max(0.3, p.legs)
       const [knee, ankle] = bend(start, mix(start, body(x, y), p.legs), bone, bone, -1)
       const toe = polar(deg + p.deg, 17 * Math.min(1, p.legs))
@@ -168,36 +142,29 @@ export function drawHim(p: HisPose): Shape[] {
 
   const [w, h, m] = [FISH.w / 2, FISH.h / 2, p.mouth]
   if (p.fins > 0.05) {
-    for (const [x, tall] of [[-26, 0], [-8, 5], [10, 0]]) {
-      out.push(node([[x - 8, 2 - h], [x - 13 - p.crest * 3, -h - (13 + tall) * p.fins * (1 + p.crest * 0.5)], [x + 9, 2 - h]], topAt, topDeg, SHADE, 2.4))
-    }
+    for (const [x, tall] of [[-26, 0], [-8, 5], [10, 0]]) out.push(node([[x - 8, 2 - h], [x - 13, -h - (13 + tall) * p.fins], [x + 9, 2 - h]], fishAt, fishDeg, SHADE, 2.4))
   }
   const profile: Corner[] = [[-w, -h], [w - 6, -h], [w + 5, -h * 0.42 - 5 * m], [w + 5, 1 - 13 * m, 5], [w - 12 - 14 * m, 4 + 3 * m, 2], [w + 3 - 3 * m, 8 + 15 * m, 5], [w - 3 - 6 * m, h], [-w, h]]
   const herTail: Corner[] = [[-20, -22], [20, -22], [25.3, -10], [30, 0, 5], [31, 2, 2], [34, 9, 5], [41, 22], [-41, 22]]
   const corners = profile.map(([x, y, r = 9], i): Corner => [lerp(herTail[i][0], x, p.formed), lerp(herTail[i][1], y, p.formed), lerp(herTail[i][2] ?? 7, r, clamp(p.formed))])
-  out.push(node(corners, topAt, topDeg, LIME))
-  out.push(...editableLabel(p.topLabel, top(lerp(0, -15, p.formed), lerp(3, 4, p.formed)), lerp(17, 18, p.formed), lying ? 0 : topDeg))
+  out.push(node(corners, fishAt, fishDeg, LIME))
+  out.push(label('fish', fish(lerp(0, -15, p.formed), lerp(3, 4, p.formed)), lerp(17, 18, p.formed), readable(fishDeg)))
   if (p.eye > 0.04) {
-    const at = top(21, -15)
+    const at = fish(21, -15)
     const r = 12.5 * p.eye * p.bulge
     out.push({ kind: 'path', d: ovalPath(at, r), fill: EYE, stroke: LINE, width: 2.4 })
-    if (p.blink) out.push(mark([add(at, polar(topDeg, -r)), add(at, polar(topDeg, r))], 2.8))
+    if (p.blink) out.push(mark([add(at, polar(fishDeg, -r)), add(at, polar(fishDeg, r))], 2.8))
     else out.push(oval(add(at, mul(p.look, r * 0.5)), (4.4 * Math.min(1, p.eye)) / Math.sqrt(p.bulge)))
   }
-  if (p.fins > 0.05) out.push(node([[0, -5], [23 * p.fins, -10 * p.fins], [27 * p.fins, 2], [20 * p.fins, 9 * p.fins], [0, 5]], top(16, h - 9), topDeg + p.fin, SHADE, 4))
+  if (p.fins > 0.05) out.push(node([[0, -5], [23 * p.fins, -10 * p.fins], [27 * p.fins, 2], [20 * p.fins, 9 * p.fins], [0, 5]], fish(16, h - 9), fishDeg + 40, SHADE, 4))
 
-  out.push(...edge(top(0, topHeight / 2), bottom(0, -bottomHeight / 2), 0, 0))
-  if (isTail) {
-    out.push(node(sized([[-41, -TAIL_TOP / 2], [41, -TAIL_TOP / 2], [20, TAIL_TOP / 2], [-20, TAIL_TOP / 2]], p.bottomSize), bottomAt, bottomDeg, LIME, 7))
-    out.push(...editableLabel(p.bottomLabel, bottom(0, -3), 17, lying ? 0 : bottomDeg))
-  } else {
-    out.push(node(sized(box(lerp(HEAD.w, LEGS.w, p.formed), bottomHeight), p.bottomSize), bottomAt, bottomDeg, SKIN, lerp(8, 5, clamp(p.formed))))
-    out.push(...editableLabel(p.bottomLabel, bottom(0, lerp(-19, 0, p.formed)), 16, bottomDeg))
-  }
+  out.push(...edge(fish(0, fishHeight / 2), legs(0, -legsHeight / 2), p.reversed, p.selected))
+  out.push(node(box(lerp(HEAD.w, LEGS.w, p.formed), legsHeight), legsAt, legsDeg, SKIN, lerp(8, 5, clamp(p.formed))))
+  out.push(label('human', legs(0, lerp(-19, 0, p.formed)), 16, readable(legsDeg)))
   return out
 }
 
-export interface Trident {
+interface Trident {
   deg: number
   shaft: number
   size?: number
@@ -214,7 +181,7 @@ function drawTrident(at: Point, { deg, shaft, size = 1 }: Trident): Shape[] {
   return [...out, arrowhead(on(72, 0), deg, size * 1.15, LIME)]
 }
 
-export interface HerPose extends Face {
+export interface MermaidPose extends Face {
   centre: Point
   deg: number
   grow: number
@@ -224,19 +191,17 @@ export interface HerPose extends Face {
   tailLength: number
   headTilt: number
   tailTilt: number
-  headLag: Point
   tailLag: Point
   sway: number
   trident?: Trident
-  tridentHand?: 'near' | 'far'
   selected: number
   reversed: number
 }
 
-export function drawHer(p: HerPose): Shape[] {
+export function drawMermaid(p: MermaidPose): Shape[] {
   const out: Shape[] = []
   const body = (x: number, y: number) => place([x, y], p.centre, p.deg)
-  const headAt = add(body(0, -GAP / 2 - HEAD.h / 2), p.headLag)
+  const headAt = body(0, -GAP / 2 - HEAD.h / 2)
   const tailAt = add(body(0, GAP / 2 + TAIL_TOP / 2), p.tailLag)
   const headDeg = p.deg + p.headTilt
   const tailDeg = p.deg + p.tailTilt
@@ -244,7 +209,6 @@ export function drawHer(p: HerPose): Shape[] {
   const tail = (x: number, y: number) => place([x, y], tailAt, tailDeg)
   const [w, top] = [HEAD.w / 2, HEAD.h / 2]
   const grown = p.grow > 0.05
-  const readable = (deg: number) => (Math.abs(deg) > 90 ? deg - 180 : deg)
 
   if (grown) {
     for (const [side, count] of [[-1, 4], [1, 3]]) {
@@ -269,7 +233,7 @@ export function drawHer(p: HerPose): Shape[] {
   const arm = (to: Point, side: 1 | -1, elbow: number) => drawArm(head(side * (w - 2), 14), to, elbow, p.grow)
   if (grown) {
     const far = arm(p.hands[1], -1, p.elbows[1])
-    if (p.trident && p.tridentHand === 'far') out.push(...drawTrident(far.end, p.trident))
+    if (p.trident) out.push(...drawTrident(far.end, p.trident))
     out.push(far.sleeve, hand(far.end))
   }
 
@@ -289,7 +253,6 @@ export function drawHer(p: HerPose): Shape[] {
 
   if (grown) {
     const near = arm(p.hands[0], 1, p.elbows[0])
-    if (p.trident && p.tridentHand !== 'far') out.push(...drawTrident(near.end, p.trident))
     out.push(near.sleeve, hand(near.end))
   }
   return out
@@ -309,17 +272,25 @@ const TOOLBAR_ICONS = {
   trash: 'M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2',
 }
 
+const iconX = (index: number) => index * 38.6 - 58
+const REVERSE_X = iconX(Object.keys(TOOLBAR_ICONS).indexOf('reverse')) * TOOLBAR_SCALE
+export const REVERSE_BUTTON: Point = [REVERSE_X + 3, 4]
+
 export function drawToolbar(at: Point, size: number, press: number): Shape[] {
   if (size <= 0.02) return []
   const transform = `translate(${at[0].toFixed(1)} ${at[1].toFixed(1)}) scale(${(size * TOOLBAR_SCALE).toFixed(3)})`
   const pressed = press > 0.6
   const out: Shape[] = [{ kind: 'path', d: roundedPath(box(160, 38), 10), fill: '#20271A', stroke: '#3C4A25', width: 1.6, transform }]
   Object.entries(TOOLBAR_ICONS).forEach(([id, d], i) => {
-    const x = i * 38.6 - 58
+    const x = iconX(i)
     const active = id === 'reverse' && press > 0
     if (active) out.push({ kind: 'path', d: roundedPath([[x - 16, -15], [x + 16, -15], [x + 16, 15], [x - 16, 15]], 7), fill: pressed ? LIME : '#3C4A25', transform })
     out.push({ kind: 'path', d, stroke: active && pressed ? '#20271A' : '#D6DDCD', width: 2, transform: `${transform} translate(${x - 9.6} -9.6) scale(0.8)` })
   })
+  if (press > 0 && size > 0.9) {
+    const tip: Point = [at[0] + REVERSE_X, at[1] + 45]
+    out.push({ ...node(box(134, 24), tip, 0, INK, 6), width: 0 } as Shape, label('Reverse direction', tip, 14, 0))
+  }
   return out
 }
 
