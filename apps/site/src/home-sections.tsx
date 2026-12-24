@@ -113,17 +113,14 @@ export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) 
   return (
     <section id="diagrams" className="home-section">
       <SectionHeader
-        index="02"
+        index="01"
         eyebrow="Diagram support"
         title={
           <>
-            <span className="accent">
-              {EDITABLE_TYPES} of {TOTAL_TYPES}
-            </span>{' '}
-            Mermaid diagram types, editable.
+            Not just <span className="accent">flowcharts.</span>
           </>
         }
-        sub="Every type round-trips losslessly and keeps selection in sync between code and canvas."
+        sub="Flowcharts, sequence diagrams, ER, gantt, C4, and 17 more. Click any live tile below to try it in the playground."
       />
       <div className="support-legend">
         <span className="support-key support-key-structural">
@@ -187,20 +184,20 @@ export function HowItWorks() {
   return (
     <section id="how" className="home-section">
       <SectionHeader
-        index="03"
+        index="02"
         eyebrow="How it works"
         title={
           <>
-            Mermaid draws it. <span className="accent">You edit it.</span>
+            Real Mermaid in. <span className="accent">Real Mermaid out.</span>
           </>
         }
-        sub="Visimer never re-implements Mermaid's renderer. It overlays editing on the real output and writes back the smallest possible change."
+        sub="No knockoff renderer and no mystery JSON file. Just a visual layer over standard Mermaid that only touches what you edit."
       />
       <ol className="steps">
         <li className="step">
           <div className="step-num">01</div>
-          <h3>Your Mermaid renders it</h3>
-          <p>Diagrams go through your own <code>mermaid</code> instance, unmodified, so they look exactly as Mermaid intends.</p>
+          <h3>Your Mermaid draws it</h3>
+          <p>Everything renders through your own <code>mermaid</code> instance, so what you see is real Mermaid output, not an imitation.</p>
           <pre className="step-visual">
             <span className="tok-k">flowchart</span> LR{'\n'}
             {'  '}A[Start] <span className="tok-o">--&gt;</span> B{'{'}OK?{'}'}
@@ -208,8 +205,8 @@ export function HowItWorks() {
         </li>
         <li className="step">
           <div className="step-num">02</div>
-          <h3>Visimer maps it back</h3>
-          <p>Every SVG element is correlated to its span in a lossless syntax tree of your source.</p>
+          <h3>Visimer connects the dots</h3>
+          <p>Every shape and arrow on screen stays linked to the exact characters it came from in your source.</p>
           <pre className="step-visual">
             <span className="tok-c">{'<g id="flowchart-B-1">'}</span>
             {'\n'}
@@ -218,8 +215,8 @@ export function HowItWorks() {
         </li>
         <li className="step">
           <div className="step-num">03</div>
-          <h3>Gestures become minimal edits</h3>
-          <p>Rename, connect or restyle and only those characters change. Your diff is only what you changed.</p>
+          <h3>Clean edits write back</h3>
+          <p>Rename a box or flip an arrow and only those few characters change. Your comments stay right where you left them.</p>
           <pre className="step-visual">
             <span className="diff-del">-  A[Start] --&gt; B{'{'}OK?{'}'}</span>
             <span className="diff-add">+  A[Start] --&gt; B{'{'}Ship it?{'}'}</span>
@@ -233,34 +230,34 @@ export function HowItWorks() {
 const FEATURES: Array<{ mark: string; title: string; body: string; span?: boolean; wide?: boolean }> = [
   {
     mark: 'Aa',
-    title: 'Edit text in place',
-    body: 'Double-click any label and type right on the diagram. Nodes grow as you type.',
+    title: 'Type right on the boxes',
+    body: 'Double-click any label and edit in place. Nodes grow with your text.',
   },
   {
     mark: '⟶',
     span: true,
-    title: 'Drag to connect and reorder',
-    body: 'Connect nodes, states, classes, entities and participants with a ghost edge preview. Drag sequence messages to reorder their statements.',
+    title: 'Drag to wire things up',
+    body: 'Draw edges between nodes, states, classes, entities, and participants. Drag sequence arrows up or down to reorder them.',
   },
   {
     mark: '◇',
-    title: 'Popovers on every entity',
-    body: 'Shape, type and arrow pickers, cardinalities, color swatches, fragments and notes.',
+    title: 'Popovers where you need them',
+    body: 'Swap shapes, arrows, colors, cardinalities, fragments, and notes without digging through docs.',
   },
   {
     mark: '⌘Z',
-    title: 'One undo stack',
-    body: 'Canvas and code share history, so undo works the same wherever you made the change.',
+    title: 'One ⌘Z for everything',
+    body: 'Click on the canvas, tweak the code, and undo walks back through both.',
   },
   {
     mark: '!',
-    title: 'Error tolerant',
-    body: 'Broken syntax mid-keystroke never blanks the canvas. The last good render stays up.',
+    title: 'No blank-screen panic',
+    body: 'Halfway through typing a line? The last working diagram stays put until your syntax parses again.',
   },
   {
     mark: '≡',
-    title: 'Lossless by design',
-    body: 'Comments, directives and syntax Visimer does not understand are preserved verbatim. It only touches what you edit, so it is safe on hand-written and AI-generated diagrams alike.',
+    title: 'Respects your file',
+    body: 'Comments, directives, and edge-case syntax stay untouched. Safe on hand-crafted diagrams and AI drafts alike.',
     wide: true,
   },
 ]
@@ -269,14 +266,14 @@ export function FeatureBento() {
   return (
     <section id="features" className="home-section">
       <SectionHeader
-        index="04"
+        index="03"
         eyebrow="Features"
         title={
           <>
-            Diagrams you can <span className="accent">actually touch.</span>
+            Point, click, <span className="accent">ship the diagram.</span>
           </>
         }
-        sub="Fix a diagram fast, without re-learning Mermaid syntax to move one arrow."
+        sub="Close the Mermaid syntax cheatsheet tab. Do the small fixes right on the canvas."
       />
       <div className="bento">
         {FEATURES.map((f) => (
@@ -448,20 +445,20 @@ const RECIPES: Recipe[] = [
 ]
 
 const PACKAGES: Array<{ name: string; body: string }> = [
-  { name: '@visimer/core', body: 'Headless engine: lossless syntax tree, ops to minimal text edits, unified history. No DOM.' },
-  { name: '@visimer/dom', body: 'Interactive canvas over your mermaid instance, with every gesture.' },
+  { name: '@visimer/core', body: 'Headless engine: syntax tree, semantic ops to minimal text edits, unified undo. No DOM.' },
+  { name: '@visimer/dom', body: 'Interactive canvas over your mermaid instance, with all the gestures.' },
   { name: '@visimer/react', body: 'Drop-in <MermaidWysiwyg /> component and useMermaidEditor hook.' },
   { name: '@visimer/codemirror', body: 'CodeMirror 6 pane with two-way sync and shared undo.' },
   { name: '@visimer/monaco', body: 'Binding for a Monaco editor you already own.' },
-  { name: '@visimer/tiptap', body: 'Tiptap extension: WYSIWYG Mermaid code blocks for markdown editors.' },
+  { name: '@visimer/tiptap', body: 'Tiptap extension that turns Mermaid code blocks into editable diagrams.' },
 ]
 
 export function StatStrip() {
   const stats: Array<{ value: string; label: string }> = [
-    { value: `${EDITABLE_TYPES} / ${TOTAL_TYPES}`, label: 'Mermaid diagram types editable' },
-    { value: 'Lossless', label: 'Unknown syntax kept byte for byte' },
-    { value: String(PACKAGES.length), label: 'Packages, React to headless' },
-    { value: HERO_LICENSE, label: 'Open source, built in the open' },
+    { value: `${EDITABLE_TYPES} of ${TOTAL_TYPES}`, label: 'Mermaid types you can edit' },
+    { value: 'Clean diffs', label: 'Only touches what you change' },
+    { value: `${PACKAGES.length} packages`, label: 'React, Tiptap, CodeMirror, Monaco, JS' },
+    { value: HERO_LICENSE, label: 'Free to fork, embed, and ship' },
   ]
   return (
     <div className="stat-strip">
@@ -504,14 +501,14 @@ export function Integrate() {
         <div className="integrate-copy">
           <SectionHeader
             align="left"
-            index="05"
+            index="04"
             eyebrow="Install"
             title={
               <>
-                Add it to <span className="accent">your own editor.</span>
+                Drop it into <span className="accent">your app.</span>
               </>
             }
-            sub="The playground above is this exact package. Pick a binding, or implement the five-method text-pane adapter for any other editor."
+            sub="The playground above is the real package. Grab React, Tiptap, CodeMirror, or Monaco, or wire up any other editor in about 40 lines."
           />
           <ul className="pkg-list">
             {PACKAGES.map((p) => (
@@ -579,12 +576,12 @@ export function OpenKnowledgeBand() {
       <div className="ok-band">
         <div>
           <div className="eyebrow">
-            <span className="eyebrow-index">In production</span>
+            <span className="eyebrow-index">Origin story</span>
           </div>
-          <h2 className="ok-band-title">Already editing diagrams in Open Knowledge.</h2>
+          <h2 className="ok-band-title">Born inside Open Knowledge.</h2>
           <p>
-            Open Knowledge is a WYSIWYG markdown editor for Mac, Windows and Linux. Visimer is its native editor for every
-            Mermaid block in your docs.
+            We built Visimer so every Mermaid block in Open Knowledge, our desktop markdown editor for Mac, Windows, and
+            Linux, feels editable out of the box. Then we open-sourced the whole thing.
           </p>
         </div>
         <div className="ok-band-actions">
@@ -605,9 +602,9 @@ export function ClosingCta({ starCount }: { starCount: string | null }) {
     <section className="closing">
       <Logo size={40} />
       <h2 className="closing-title">
-        Make every Mermaid diagram <span className="accent">editable.</span>
+        Put visual Mermaid <span className="accent">in your app.</span>
       </h2>
-      <p className="section-sub">Free and open source. Drop it into your app in an afternoon.</p>
+      <p className="section-sub">MIT licensed. Works in React, Tiptap, CodeMirror, Monaco, or plain JS.</p>
       <div className="cta-row">
         <a className="btn btn-dark" href="/playground" onClick={() => track('playground_cta_clicked', { location: 'closing' })}>
           Open the playground
@@ -660,7 +657,7 @@ export function SiteFooter() {
             <Logo size={24} />
             <Wordmark />
           </div>
-          <p>The visual editor for Mermaid diagrams.</p>
+          <p>Mermaid diagrams you can actually edit.</p>
           <a className="site-footer-gh" href={REPO_URL}>
             <GitHubMark size={14} /> {REPO}
           </a>
@@ -679,8 +676,8 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="site-footer-base">
-        <span>MIT licensed · © Inkeep</span>
-        <span>Built in the open</span>
+        <span>MIT licensed</span>
+        <span>© Inkeep</span>
       </div>
     </footer>
   )

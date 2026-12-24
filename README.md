@@ -4,9 +4,9 @@
 
 # Visimer
 
-**Visual editor for Mermaid diagrams.**
+**Edit Mermaid like a human.**
 
-Visimer is an open-source WYSIWYG editor and viewer for Mermaid diagrams. Rename labels, change shapes, add new nodes, etc. by live editing the rendered diagram, and the Mermaid source rewrites itself. Drop it into a React or vanilla JS app, next to a CodeMirror or Monaco code pane, or into a markdown WYSIWYG editor.
+Visimer is an open-source visual editor and viewer for Mermaid diagrams. Double-click labels, drag arrows, swap shapes, and watch the `.mmd` source rewrite itself cleanly. Drop it into React, Tiptap, CodeMirror, Monaco, or vanilla JS, or try the [live playground](https://www.visimer.com/playground).
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 [![Mermaid 11 and 12](https://img.shields.io/badge/mermaid-v11%20%7C%20v12-ff3670.svg)](#mermaid-versions)
@@ -19,7 +19,8 @@ Visimer is an open-source WYSIWYG editor and viewer for Mermaid diagrams. Rename
 ---
 
 ## Why
-AI is great for generating Mermaid diagrams that help explain concepts visually. We wanted to make it easy to edit fine details visually without digging into Mermaid syntax.
+
+AI is great at drafting Mermaid diagrams, and Mermaid is great to read in Markdown. Editing Mermaid text by hand for small tweaks is the annoying part. Visimer lets you fix labels, shapes, and arrows right on the rendered diagram without digging through syntax docs or burning another prompt.
 
 ## Usage
 
@@ -164,17 +165,17 @@ Visimer supports Mermaid 11.11 and later 11.x releases, and Mermaid 12. On earli
 
 ## Try with Open Knowledge
 
-[OpenKnowledge](https://openknowledge.ai) is a markdown editor that allows WYSIWYG editing of markdown files. It leverages Visimer as the native visual editor for Mermaid diagrams. Available as a Mac, Linux, and Windows IDE-style app or npm package.
+We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop markdown editor for Mac, Windows, and Linux, so every Mermaid block in a doc feels editable out of the box.
 
 ## What you can do
 
-- **Edit text in place**: double-click any label and type right on the diagram; nodes grow as you type
-- **Drag to connect** nodes, states, classes, entities, participants, with a ghost edge preview
-- **Drag to reorder** sequence messages; the statements reorder in source
-- **Popovers on every entity**: shape/type/arrow pickers, cardinalities, color swatches, fragments, notes
-- **One undo stack** across canvas and code (⌘Z anywhere)
-- **Error tolerant**: broken syntax mid-keystroke never blanks the canvas
-- **Lossless**: unknown syntax is preserved verbatim; your diff is only what you changed
+- **Type right on the boxes**: double-click any label and edit in place; nodes grow with your text
+- **Wire things up on the canvas**: Alt-drag (or use the connect tool) to draw edges between nodes, states, classes, and entities, and add sequence messages from lifeline plus buttons
+- **Drag to reorder** sequence arrows so their lines reorder in the source
+- **Popovers where you need them**: swap shapes, arrows, colors, cardinalities, fragments, and notes without digging through docs
+- **One ⌘Z for everything**: canvas and code share undo history
+- **No blank-screen panic**: syntax errors mid-keystroke keep the last working diagram up
+- **Respects your file**: comments, directives, and edge-case syntax stay untouched, so your diff is only what you changed
 
 ## Diagram support
 

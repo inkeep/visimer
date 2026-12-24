@@ -80,7 +80,7 @@
   text-wrap: balance;
 }
 .hero-sub {
-  max-width: 45ch;
+  max-width: 50ch;
   margin: 23px 0 0;
   font-size: clamp(17px, 2.2vw, 21px);
   line-height: 1.5;
