@@ -1,5 +1,5 @@
-export const FIX_SECONDS = 6.8
-export const SITS_DOWN_AT = 5.2
+export const FIX_SECONDS = 8.9
+export const SITS_DOWN_AT = 6.04
 export const REVERSE_SECONDS = 2.1
 export const FIX_RESUMES_AT = 0.75
 

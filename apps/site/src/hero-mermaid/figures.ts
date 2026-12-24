@@ -1,4 +1,4 @@
-import { add, angleOf, bend, clamp, curve, len, lerp, mix, mul, ovalPath, place, polar, roundedPath, strokePath, sub, toward, type Corner, type Point } from './geometry'
+import { add, angleOf, bend, clamp, curve, len, lerp, mix, mod, mul, ovalPath, place, polar, roundedPath, strokePath, sub, toward, type Corner, type Point } from './geometry'
 
 export type Shape =
   | { kind: 'path'; d: string; fill?: string; stroke?: string; width?: number; opacity?: number; transform?: string }
@@ -94,7 +94,7 @@ function edge(from: Point, to: Point, reversed: number, selected: number): Shape
   ]
 }
 
-type Foot = [x: number, y: number, deg: number]
+export type Foot = [x: number, y: number, deg: number]
 
 export interface ReversePose {
   centre: Point
@@ -114,7 +114,7 @@ export interface ReversePose {
   reversed: number
 }
 
-const readable = (deg: number) => (Math.abs(deg) > 90 ? deg - 180 : deg)
+const readable = (deg: number) => mod(deg + 90, 180) - 90
 
 export function drawReverseMermaid(p: ReversePose): Shape[] {
   const out: Shape[] = []
@@ -164,21 +164,16 @@ export function drawReverseMermaid(p: ReversePose): Shape[] {
   return out
 }
 
-interface Trident {
-  deg: number
-  shaft: number
-  size?: number
-}
+export const TRIDENT_SHAFT = 62
 
-function drawTrident(at: Point, { deg, shaft, size = 1 }: Trident): Shape[] {
-  if (size < 0.05) return []
-  const on = (x: number, y: number) => place([x * size, y * size], at, deg)
-  const out = [line([on(-shaft, 0), on(58, 0)], 3.8)]
+export function drawTrident(at: Point, deg: number): Shape[] {
+  const on = (x: number, y: number) => place([x, y], at, deg)
+  const out = [line([on(-TRIDENT_SHAFT, 0), on(58, 0)], 3.8)]
   for (const side of [1, -1]) {
     out.push(line(curve([on(20, 0), on(28, side * 5), on(33, side * 15), on(40, side * 18), on(50, side * 18)]), 3.8))
-    out.push(arrowhead(on(60, side * 18), deg, size * 1.05, LIME))
+    out.push(arrowhead(on(60, side * 18), deg, 1.05, LIME))
   }
-  return [...out, arrowhead(on(72, 0), deg, size * 1.15, LIME)]
+  return [...out, arrowhead(on(72, 0), deg, 1.15, LIME)]
 }
 
 export interface MermaidPose extends Face {
@@ -193,7 +188,6 @@ export interface MermaidPose extends Face {
   tailTilt: number
   tailLag: Point
   sway: number
-  trident?: Trident
   selected: number
   reversed: number
 }
@@ -233,7 +227,6 @@ export function drawMermaid(p: MermaidPose): Shape[] {
   const arm = (to: Point, side: 1 | -1, elbow: number) => drawArm(head(side * (w - 2), 14), to, elbow, p.grow)
   if (grown) {
     const far = arm(p.hands[1], -1, p.elbows[1])
-    if (p.trident) out.push(...drawTrident(far.end, p.trident))
     out.push(far.sleeve, hand(far.end))
   }
 
@@ -298,3 +291,12 @@ export const landingTicks = (at: Point, reach: number, u: number): Shape[] =>
   u <= 0 || u >= 1
     ? []
     : [-1, 1].map((side) => line([add(at, [side * (reach + 8 * u), -4]), add(at, [side * (reach + 8 + 16 * u), -11 - 6 * u])], lerp(3.6, 0.6, u)))
+
+export const splash = (at: Point, u: number): Shape[] =>
+  u <= 0 || u >= 1
+    ? []
+    : [-62, -24, 20, 58].map((lean) => ({
+        kind: 'path',
+        d: ovalPath(add(at, [lean * (0.35 + u), -Math.sin(u * Math.PI) * (54 - Math.abs(lean) * 0.4)]), 3.6 * (1 - u * 0.6), 4.6 * (1 - u * 0.6)),
+        fill: INK,
+      }))

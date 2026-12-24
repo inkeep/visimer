@@ -31,12 +31,20 @@
 }
 .hero-mermaid-actor {
   position: absolute;
-  inset: calc(146 * var(--stage-unit)) calc(130 * var(--stage-unit)) calc(121 * var(--stage-unit)) calc(592 * var(--stage-unit) - 32px);
+  inset: calc(146 * var(--stage-unit)) calc(130 * var(--stage-unit)) calc(121 * var(--stage-unit)) calc(592 * var(--stage-unit));
   pointer-events: auto;
+}
+.hero-mermaid-actor::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  right: calc(26 * var(--stage-unit));
+  bottom: 100%;
+  height: calc(82 * var(--stage-unit));
 }
 .hero-mermaid-her {
   position: absolute;
-  inset: 0 0 0 32px;
+  inset: 0;
   padding: 0;
   border: 0;
   border-radius: 12px;
@@ -45,8 +53,8 @@
 }
 .hero-mermaid-pause {
   position: absolute;
-  top: calc(50 * var(--stage-unit));
-  left: 0;
+  right: calc(26 * var(--stage-unit));
+  bottom: calc(100% + 82 * var(--stage-unit));
   display: grid;
   place-items: center;
   width: 28px;
@@ -104,7 +112,7 @@
     right: calc(18px - 156 * var(--stage-unit));
   }
   main .hero-section {
-    padding-bottom: 178px;
+    padding-bottom: 192px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
