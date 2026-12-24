@@ -16,16 +16,14 @@ export function HeroMermaid() {
   const reducedMotion = useSyncExternalStore(subscribeToMotion, prefersReducedMotion)
   const [playing, setPlaying] = useState(true)
   const svg = useRef<SVGSVGElement>(null)
-  const behindLedge = useRef<SVGGElement>(null)
-  const front = useRef<SVGGElement>(null)
+  const group = useRef<SVGGElement>(null)
   const stage = useRef<Stage | null>(null)
 
   useEffect(() => {
-    if (!svg.current || !behindLedge.current || !front.current) return
+    if (!svg.current || !group.current) return
     const created = createStage({
       svg: svg.current,
-      behindLedge: behindLedge.current,
-      front: front.current,
+      group: group.current,
       editor: document.querySelector('#demo .pg-grid'),
       reducedMotion,
       onPlayingChange: setPlaying,
@@ -42,11 +40,7 @@ export function HeroMermaid() {
   return (
     <div className="hero-mermaid">
       <svg ref={svg} viewBox={`0 0 ${STAGE.width} ${STAGE.height}`} aria-hidden="true">
-        <clipPath id="hero-mermaid-ledge">
-          <path d={`M-900 -600H1800V1200H${STAGE.cliff}V${STAGE.ledge}H-900Z`} />
-        </clipPath>
-        <g ref={behindLedge} clipPath="url(#hero-mermaid-ledge)" />
-        <g ref={front} />
+        <g ref={group} />
       </svg>
       <div className="hero-mermaid-actor">
         <button type="button" className="hero-mermaid-her" aria-label="Turn the cartoon mermaid into a reverse mermaid" onClick={transformHer} />

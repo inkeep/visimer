@@ -73,7 +73,7 @@
   cursor: default;
 }
 .hero-mermaid-actor:hover .hero-mermaid-pause,
-.hero-section:hover ~ section .hero-mermaid > [data-act='chase'] + .hero-mermaid-actor .hero-mermaid-pause,
+.hero-section:hover ~ section .hero-mermaid > [data-act='fix'] + .hero-mermaid-actor .hero-mermaid-pause,
 .hero-mermaid-pause:focus-visible,
 .hero-mermaid-pause[aria-label^='Play'] {
   opacity: 1;

@@ -5,7 +5,7 @@ import { paint, seatFor, STAGE } from './scene'
 
 const SVG = 'http://www.w3.org/2000/svg'
 const FACE_HEIGHT = 200
-const STILL_POSE_SECONDS = 1.75
+const STILL_POSE_SECONDS = 1.6
 const STILL_POSE_MS = 2400
 const LONGEST_STEP = 0.1
 
@@ -56,16 +56,14 @@ export interface Stage {
 
 interface StageOptions {
   svg: SVGSVGElement
-  behindLedge: SVGGElement
-  front: SVGGElement
+  group: SVGGElement
   editor: Element | null
   reducedMotion: boolean
   onPlayingChange(playing: boolean): void
 }
 
-export function createStage({ svg, behindLedge, front, editor, reducedMotion, onPlayingChange }: StageOptions): Stage {
-  const paintBehind = painter(behindLedge)
-  const paintFront = painter(front)
+export function createStage({ svg, group, editor, reducedMotion, onPlayingChange }: StageOptions): Stage {
+  const render = painter(group)
   const listeners = new AbortController()
   let act = reducedMotion ? settled : opening
   let gaze: Point = [0, 0]
@@ -86,9 +84,7 @@ export function createStage({ svg, behindLedge, front, editor, reducedMotion, on
   }
 
   const draw = () => {
-    const frame = paint(act, gaze, seat)
-    paintBehind(frame.behindLedge)
-    paintFront(frame.front)
+    render(paint(act, gaze, seat))
     svg.dataset.act = act.name
   }
 
@@ -171,8 +167,7 @@ export function createStage({ svg, behindLedge, front, editor, reducedMotion, on
       clearTimeout(stillTimer)
       observer.disconnect()
       listeners.abort()
-      paintBehind([])
-      paintFront([])
+      render([])
     },
   }
 }

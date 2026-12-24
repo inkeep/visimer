@@ -24,7 +24,6 @@ export const place = (p: Point, origin: Point, deg: number) => add(origin, rotat
 export const ease = {
   inOut: (u: number) => (u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2),
   inOutCubic: (u: number) => (u < 0.5 ? 4 * u ** 3 : 1 - (-2 * u + 2) ** 3 / 2),
-  overshoot: (u: number) => 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2,
 }
 
 type Key<V> = [time: number, value: V, easing?: (u: number) => number]
