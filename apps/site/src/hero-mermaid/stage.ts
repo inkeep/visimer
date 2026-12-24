@@ -1,11 +1,11 @@
 import { advance, click, opening, settled, type Act } from './acts'
 import type { Shape } from './figures'
 import { clamp, type Point } from './geometry'
-import { paint, STAGE } from './scene'
+import { paint, seatFor, STAGE } from './scene'
 
 const SVG = 'http://www.w3.org/2000/svg'
-const HER_FACE: Point = [664, 200]
-const STILL_SECONDS = { reverse: 1.6, swat: 1.5 }
+const FACE_HEIGHT = 200
+const STILL_POSE_SECONDS = 1.75
 const STILL_POSE_MS = 2400
 const LONGEST_STEP = 0.1
 
@@ -49,7 +49,7 @@ function painter(group: SVGGElement) {
 }
 
 export interface Stage {
-  click(): Act['name'] | null
+  click(): boolean
   setPaused(paused: boolean): void
   destroy(): void
 }
@@ -60,9 +60,10 @@ interface StageOptions {
   front: SVGGElement
   editor: Element | null
   reducedMotion: boolean
+  onPlayingChange(playing: boolean): void
 }
 
-export function createStage({ svg, behindLedge, front, editor, reducedMotion }: StageOptions): Stage {
+export function createStage({ svg, behindLedge, front, editor, reducedMotion, onPlayingChange }: StageOptions): Stage {
   const paintBehind = painter(behindLedge)
   const paintFront = painter(front)
   const listeners = new AbortController()
@@ -77,9 +78,15 @@ export function createStage({ svg, behindLedge, front, editor, reducedMotion }: 
   let request = 0
   let last = 0
   let stillTimer = 0
+  let seat = seatFor(Infinity)
+
+  const chooseSeat = () => {
+    const box = svg.getBoundingClientRect()
+    seat = seatFor(((document.documentElement.clientWidth - box.left) / box.width) * STAGE.width - STAGE.cliff)
+  }
 
   const draw = () => {
-    const frame = paint(act, gaze)
+    const frame = paint(act, gaze, seat)
     paintBehind(frame.behindLedge)
     paintFront(frame.front)
     svg.dataset.act = act.name
@@ -91,7 +98,10 @@ export function createStage({ svg, behindLedge, front, editor, reducedMotion }: 
     if (act.name !== 'rest' || !(pointerInEditor || focusInEditor)) act = advance(act, seconds)
     const follow = Math.min(1, seconds * 9)
     gaze = [gaze[0] + (looking[0] - gaze[0]) * follow, gaze[1] + (looking[1] - gaze[1]) * follow]
-    if (act.name === 'rest') reacting = false
+    if (reacting && act.name === 'rest') {
+      reacting = false
+      onPlayingChange(!paused)
+    }
     draw()
     if (!paused || reacting) request = requestAnimationFrame(tick)
   }
@@ -114,8 +124,8 @@ export function createStage({ svg, behindLedge, front, editor, reducedMotion }: 
     window.addEventListener('pointermove', (event) => {
       const box = svg.getBoundingClientRect()
       const scale = box.width / STAGE.width
-      const dx = event.clientX - (box.left + HER_FACE[0] * scale)
-      const dy = event.clientY - (box.top + HER_FACE[1] * scale)
+      const dx = event.clientX - (box.left + seat.at[0] * scale)
+      const dy = event.clientY - (box.top + FACE_HEIGHT * scale)
       looking = [clamp(dx / 60, -6, 6), clamp(dy / 70, -4, 3)]
       pointerInEditor = inEditor(event.target)
     }, { signal: listeners.signal, passive: true })
@@ -123,30 +133,37 @@ export function createStage({ svg, behindLedge, front, editor, reducedMotion }: 
     document.addEventListener('focusout', (event) => { focusInEditor = inEditor(event.relatedTarget) }, { signal: listeners.signal })
   }
 
+  window.addEventListener('resize', () => {
+    chooseSeat()
+    draw()
+  }, { signal: listeners.signal })
+  chooseSeat()
   draw()
 
   return {
     click() {
       const next = click(act)
-      if (next === act || next.name === 'rest' || next.name === 'chase') return null
+      if (next === act) return false
       act = next
       if (reducedMotion) {
-        act = { ...next, time: STILL_SECONDS[next.name] }
+        act = { ...next, time: STILL_POSE_SECONDS }
         clearTimeout(stillTimer)
         stillTimer = window.setTimeout(() => {
-          act = { ...settled, clicks: act.clicks }
+          act = settled
           draw()
         }, STILL_POSE_MS)
         draw()
       } else if (paused) {
         reacting = true
+        onPlayingChange(true)
         run()
       }
-      return next.name
+      return true
     },
     setPaused(next) {
       paused = next
       reacting = false
+      onPlayingChange(!paused)
       run()
     },
     destroy() {
