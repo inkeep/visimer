@@ -9,20 +9,22 @@ export interface Seat {
   at: Point
   tail: [number, number, number]
   swing: number
+  lying: Point
 }
-const SNUG: Seat = { at: [686, ledge - 67], tail: [72, 87, 90], swing: 0.45 }
-const ROOMY: Seat = { at: [706, ledge - 67], tail: [58, 80, 78], swing: 1 }
-export const seatFor = (roomPastCliff: number): Seat => {
-  const u = span(roomPastCliff, 30, 44)
-  return { at: mix(SNUG.at, ROOMY.at, u), tail: SNUG.tail.map((a, i) => lerp(a, ROOMY.tail[i], u)) as Seat['tail'], swing: lerp(SNUG.swing, ROOMY.swing, u) }
-}
+const TIGHT: Seat = { at: [678, ledge - 67], tail: [74, 90, 92], swing: 0.35, lying: [681, ledge - 52] }
+const SNUG: Seat = { at: [686, ledge - 67], tail: [72, 87, 90], swing: 0.45, lying: [692, ledge - 52] }
+const ROOMY: Seat = { at: [706, ledge - 67], tail: [58, 80, 78], swing: 1, lying: [692, ledge - 52] }
+const between = (a: Seat, b: Seat, u: number): Seat => ({
+  at: mix(a.at, b.at, u), tail: a.tail.map((angle, i) => lerp(angle, b.tail[i], u)) as Seat['tail'], swing: lerp(a.swing, b.swing, u), lying: mix(a.lying, b.lying, u),
+})
+export const seatFor = (roomPastCliff: number): Seat =>
+  roomPastCliff < 30 ? between(TIGHT, SNUG, span(roomPastCliff, 20, 10)) : between(SNUG, ROOMY, span(roomPastCliff, 30, 44))
 
 const START = 456
 const MARK = 546
 const TRIDENT_X = 610
 const ON_LEGS = ledge - 119
 const SOLES = ledge - 5
-const ON_HIS_BACK: Point = [692, ledge - 52]
 const LYING = 276
 const LIFT = 26
 const GRIP: Point = [TRIDENT_X, ledge - TRIDENT_SHAFT]
@@ -35,7 +37,8 @@ const T = {
   admire: 6.3, reach: 6.95, pluck: 7.1, plant: 7.85, wink: 8,
 }
 export const FIXED_AT = T.turned
-const TOOLBAR: Point = [652, 138]
+const TOOLBAR: Point = [636, 138]
+const TOOLBAR_BESIDE_HER: Point = [560, 122]
 const FLOPS: [start: number, end: number, height: number][] = [[T.down, T.down + 0.42, 40], [T.down + 0.42, T.down + 0.76, 27], [T.down + 0.76, T.down + 1.02, 13]]
 
 const reverseStanding: ReversePose = {
@@ -76,7 +79,7 @@ function heavingPose(t: number): ReversePose {
   }
 }
 
-function floppingPose(t: number): ReversePose {
+function floppingPose(t: number, seat: Seat): ReversePose {
   const fall = span(t, T.slip, T.down - T.slip)
   const slipping = heavingPose(T.slip)
   const flop = FLOPS.findIndex(([start, end]) => t >= start && t < end)
@@ -88,7 +91,7 @@ function floppingPose(t: number): ReversePose {
   const kicking: Foot[] = [[-62 + 16 * kick, 66, -206 + 20 * kick], [-66 - 16 * kick, 51, -206 - 20 * kick]]
   return {
     ...reverseStanding,
-    centre: add(mix(slipping.centre, ON_HIS_BACK, fall), [0, -92 * Math.sin(fall * Math.PI) - 4 * height * u * (1 - u)]),
+    centre: add(mix(slipping.centre, seat.lying, fall), [0, -92 * Math.sin(fall * Math.PI) - 4 * height * u * (1 - u)]),
     deg: lerp(slipping.deg, LYING, fall) + 8 * slap,
     feet: slipping.feet.map((foot, i) => foot.map((value, k) => lerp(value, kicking[i][k], fall)) as Foot) as ReversePose['feet'],
     topTilt: 20 * slap, bottomTilt: -20 * slap,
@@ -107,13 +110,13 @@ function reversePose(t: number, seat: Seat): ReversePose {
     }
   }
   if (t < T.slip) return heavingPose(t)
-  const pose = { ...floppingPose(t), selected: span(t, T.select, 0.08) - span(t, T.turn + 0.1, 0.2), reversed: span(t, T.press + 0.04, 0.12) }
+  const pose = { ...floppingPose(t, seat), selected: span(t, T.select, 0.08) - span(t, T.turn + 0.1, 0.2), reversed: span(t, T.press + 0.04, 0.12) }
   if (t < T.turn) return pose
   const u = span(t, T.turn, T.turned - T.turn)
   const tucked = 1 - span(t, T.turn, 0.2)
   return {
     ...pose,
-    centre: add(mix(ON_HIS_BACK, add(seat.at, [0, -LIFT]), u), [0, -34 * Math.sin(u * Math.PI)]),
+    centre: add(mix(seat.lying, add(seat.at, [0, -LIFT]), u), [0, -34 * Math.sin(u * Math.PI)]),
     deg: lerp(LYING, 180, ease.inOut(u)), legs: tucked, eye: tucked, fins: tucked, look: [0, 0.6],
     formed: 1 - ease.inOut(span(t, T.turn + 0.1, 0.36)),
   }
@@ -171,10 +174,10 @@ function fixedPose(t: number, gaze: Point, seat: Seat): MermaidPose {
   }
 }
 
-function cursorAt(t: number): Shape[] {
+function cursorAt(t: number, seat: Seat): Shape[] {
   if (t < T.cursor || t > T.turned) return []
   const button = add(TOOLBAR, REVERSE_BUTTON)
-  const at = path([T.cursor, [520, 128]], [T.select, ON_HIS_BACK, ease.inOutCubic], [T.select + 0.14, ON_HIS_BACK], [T.hover, button, ease.inOutCubic], [T.turn, button], [T.turned, add(button, [-46, -14])])(t)
+  const at = path([T.cursor, [520, 128]], [T.select, seat.lying, ease.inOutCubic], [T.select + 0.14, seat.lying], [T.hover, button, ease.inOutCubic], [T.turn, button], [T.turned, add(button, [-46, -14])])(t)
   const press = hump(t, T.select - 0.05, T.select + 0.09) + hump(t, T.press - 0.05, T.press + 0.09)
   return drawCursor(at, span(t, T.cursor, 0.18) * (1 - 0.18 * press) * (1 - span(t, T.turn + 0.2, 0.3)))
 }
@@ -199,16 +202,16 @@ function tridentWhileFixing(t: number, hand: Point): Shape[] {
 
 function fix(t: number, gaze: Point, seat: Seat): Shape[] {
   const her = fixedPose(t, gaze, seat)
-  const landings: [time: number, x: number, reach: number][] = [[T.legs + 0.1, START, 38], [T.down, ON_HIS_BACK[0] - 34, 62], [T.landed, seat.at[0] - 14, 34], [T.plant, TRIDENT_X, 12]]
+  const landings: [time: number, x: number, reach: number][] = [[T.legs + 0.1, START, 38], [T.down, seat.lying[0] - 34, 62], [T.landed, seat.at[0] - 14, 34], [T.plant, TRIDENT_X, 12]]
   return [
     ...tridentWhileFixing(t, her.hands[1]),
     ...(t < T.turned ? drawReverseMermaid(reversePose(t, seat)) : drawMermaid(her)),
     ...toolbarOver(TOOLBAR, t, T.select + 0.08, T.press, T.turn),
-    ...rippleAt(ON_HIS_BACK, (t - T.select) / 0.35),
+    ...rippleAt(seat.lying, (t - T.select) / 0.35),
     ...[T.tug, T.slip - 0.2].flatMap((time) => splash([MARK, ledge - 130], (t - time) / 0.4)),
-    ...FLOPS.flatMap(([start]) => splash([ON_HIS_BACK[0] - 30, ledge - 12], (t - start) / 0.38)),
+    ...FLOPS.flatMap(([start]) => splash([seat.lying[0] - 30, ledge - 12], (t - start) / 0.38)),
     ...landings.flatMap(([time, x, reach]) => landingTicks([x, ledge], reach, (t - time) / 0.24)),
-    ...cursorAt(t),
+    ...cursorAt(t, seat),
   ]
 }
 
@@ -220,7 +223,7 @@ function reversingPose(act: Act, gaze: Point, seat: Seat): MermaidPose {
   const seated = seatedPose(act.seated, mul(gaze, 1 - span(t, 0, 0.12)), seat)
   const u = span(t, R.turn, R.turned - R.turn)
   const deg = 180 * ease.inOut(u)
-  const centre = add(mix(seated.centre, [START, ON_LEGS - LIFT], u), [0, -70 * Math.sin(u * Math.PI)])
+  const centre = add(mix(seated.centre, [START, ON_LEGS - LIFT], u), [0, -42 * Math.sin(u * Math.PI)])
   const offset = (hand: Point) => add(centre, rotate(sub(hand, seat.at), deg))
   return {
     ...seated, centre, deg,
@@ -260,7 +263,7 @@ function reverse(act: Act, gaze: Point, seat: Seat): Shape[] {
   return [
     ...standingTrident(6 * ring(t, R.turn, 6, 5)),
     ...(t < R.turned ? drawMermaid(reversingPose(act, gaze, seat)) : drawReverseMermaid(reversedPose(t))),
-    ...toolbarOver(add(seat.at, [-40, -158]), t, 0.04, R.press, R.turn),
+    ...toolbarOver(TOOLBAR_BESIDE_HER, t, 0.04, R.press, R.turn),
     ...rippleAt(seat.at, t / 0.35),
     ...landingTicks([START, ledge], 40, (t - R.sprout - 0.18) / 0.24),
   ]
