@@ -94,6 +94,19 @@
   .hero-section {
     padding: 42px 18px 23px;
   }
+  .hero-title {
+    font-size: clamp(39px, 13vw, 58px);
+  }
+  .hero-section .cta-row {
+    gap: 10px;
+    max-width: 420px;
+  }
+  .hero-section .btn {
+    flex: 1 0 auto;
+    justify-content: center;
+    padding-inline: 8px;
+    font-size: clamp(13px, 4vw, 15px);
+  }
   .home-header-row {
     padding-inline: 18px;
   }

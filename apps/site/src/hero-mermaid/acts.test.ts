@@ -117,20 +117,21 @@ describe('hero mermaid acts', () => {
     after.forEach((numbers, i) => numbers.forEach((value, k) => expect(Math.abs(value - before[i][k])).toBeLessThan(1)))
   })
 
-  it.each([30, 35, 43, 55, 70])('keeps everyone on screen with %d units past the corner', (room) => {
+  it.each([20, 25, 30, 35, 43, 55, 70])('keeps everyone and the toolbar on screen with %d units past the corner', (room) => {
     const rightOf = (d: string) => {
       const oval = d.match(/^M(-?[\d.]+) -?[\d.]+a([\d.]+)/)
       return oval ? Number(oval[1]) + 2 * Number(oval[2]) : Math.max(...[...d.matchAll(/[MLQ ](-?[\d.]+) -?[\d.]+/g)].map((match) => Number(match[1])))
     }
-    let furthest = 0
+    const rightEdge = (shape: Shape) => {
+      if (shape.kind !== 'path' || !shape.fill) return -Infinity
+      const [x, scale] = shape.transform ? shape.transform.match(/^translate\((\S+) \S+\) scale\((\S+)\)$/)!.slice(1).map(Number) : [0, 1]
+      return x + scale * (rightOf(shape.d) + (shape.width ?? 0) / 2)
+    }
     const moments: Act[] = []
     for (let seated = 1.6; seated < 14; seated += 0.05) moments.push({ ...settled, seated })
     for (let time = 0; time < FIX_SECONDS; time += 0.02) moments.push({ ...opening, time })
-    for (const act of moments) {
-      for (const shape of paintScene(act, [0, 0], seatFor(room))) {
-        if (shape.kind === 'path' && shape.fill && !shape.transform) furthest = Math.max(furthest, rightOf(shape.d) + (shape.width ?? 0) / 2)
-      }
-    }
+    for (let time = 0; time < REVERSE_SECONDS; time += 0.02) moments.push({ ...click(settled), time })
+    const furthest = Math.max(...moments.flatMap((act) => paintScene(act, [0, 0], seatFor(room)).map(rightEdge)))
     expect(furthest).toBeGreaterThan(STAGE.cliff)
     expect(furthest - STAGE.cliff).toBeLessThan(room)
   })

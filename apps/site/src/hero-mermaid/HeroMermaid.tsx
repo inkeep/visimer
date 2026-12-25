@@ -52,6 +52,14 @@ export function HeroMermaid() {
           </button>
         )}
       </div>
+      <div className="hero-mermaid-cue" aria-hidden="true">
+        Tap to
+        <br />
+        reverse
+        <svg viewBox="0 0 58 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M3 4C14 18 32 22 53 13M53 13L44 10M53 13L47 21" />
+        </svg>
+      </div>
     </div>
   )
 }
