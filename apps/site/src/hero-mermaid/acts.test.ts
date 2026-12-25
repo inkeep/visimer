@@ -135,4 +135,28 @@ describe('hero mermaid acts', () => {
     expect(furthest).toBeGreaterThan(STAGE.cliff)
     expect(furthest - STAGE.cliff).toBeLessThan(room)
   })
+
+  it.each([20, 25, 30, 35, 43, 55, 70])('keeps the trident at the same distance from the mermaid with %d units past the corner', (room) => {
+    const tridentGap = (seatRoom: number) => {
+      const shapes = paintScene(settled, [0, 0], seatFor(seatRoom))
+      const shaftX = pathNumbers(shapes[0])[0]
+      const headX = shapes.flatMap((shape) => (shape.kind === 'label' && shape.text === 'human' ? [shape.at[0]] : []))[0]
+      return headX - shaftX
+    }
+    expect(tridentGap(room)).toBeCloseTo(tridentGap(Infinity), 1)
+  })
+
+  it.each([20, 30, 43])('does not jump across act transitions with %d units past the corner', (room) => {
+    for (const [act, seconds] of [
+      [opening, FIX_SECONDS],
+      [click(settled), REVERSE_SECONDS],
+    ] as const) {
+      const last = play(act, seconds - 0.02, 1 / 240)
+      const first = play(act, seconds + 0.02, 1 / 240)
+      const before = paintScene(last, [-6, -2], seatFor(room)).map(pathNumbers)
+      const after = paintScene(first, [-6, -2], seatFor(room)).map(pathNumbers)
+      expect(after.map((numbers) => numbers.length)).toEqual(before.map((numbers) => numbers.length))
+      after.forEach((numbers, i) => numbers.forEach((value, k) => expect(Math.abs(value - before[i][k])).toBeLessThan(5)))
+    }
+  })
 })
