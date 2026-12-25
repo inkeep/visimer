@@ -52,12 +52,10 @@ export function HeroMermaid() {
           </button>
         )}
       </div>
-      <div className="hero-mermaid-cue" aria-hidden="true">
-        Tap to
-        <br />
-        reverse
-        <svg viewBox="0 0 58 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 4C14 18 32 22 53 13M53 13L44 10M53 13L47 21" />
+      <div className="hero-mermaid-bubble" aria-hidden="true">
+        Try it below
+        <svg viewBox="0 0 18 18">
+          <path d="M0 0C5 5 11 8 18 8C12 13 6 16 0 17Z" />
         </svg>
       </div>
     </div>
