@@ -1,6 +1,6 @@
 export const HERO_FIRST_LINE = 'Edit Mermaid'
 export const HERO_SECOND_LINE = 'like a human.'
-export const HERO_SUBHEAD = 'Double-click labels, drag arrows, swap shapes, and watch the .mmd keep up. Open-source editor and library.'
+export const HERO_SUBHEAD = 'Double-click labels, drag arrows, swap shapes, and watch the\u00A0.mmd keep up. Open-source editor and library.'
 export const HERO_LICENSE = 'MIT'
 
 export function heroBootHtml(): string {
