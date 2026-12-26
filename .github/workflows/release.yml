@@ -116,6 +116,7 @@ jobs:
     if: needs.prepare-and-build.outputs.should-publish == 'true'
     runs-on: ubuntu-26.04
     timeout-minutes: 40
+    environment: npm-publish
     cache-mode: none
     permissions:
       contents: read
