@@ -1,7 +1,7 @@
+import { labelDisplayText, literalLabel } from '../flowchart/label'
 import type { LineInfo, Span, TextEdit } from '../types'
 
 export interface GanttTask {
-  /** entity id: `task:<lineIndex>` */
   entityId: string
   name: string
   /** raw metadata after the colon (ids, flags, dates, durations) */
@@ -19,7 +19,7 @@ export interface GanttGraph {
   lastContentLine: number
 }
 
-const KEYWORD_RE = /^(dateFormat|axisFormat|tickInterval|excludes|includes|todayMarker|title|weekday|inclusiveEndDates|topAxis)\b/
+const KEYWORD_RE = /^(dateFormat|axisFormat|tickInterval|excludes|includes|todayMarker|title|weekday|inclusiveEndDates|topAxis|click|accTitle|accDescr)\b/
 const SECTION_RE = /^section\s+(\S.*)$/
 const TASK_RE = /^(.[^:]*):\s*(\S.*)$/
 
@@ -39,7 +39,7 @@ export function buildGanttGraph(lines: LineInfo[], headerIndex: number): GanttGr
     if (KEYWORD_RE.test(t)) continue
     const sec = SECTION_RE.exec(t)
     if (sec) {
-      currentSection = sec[1].trim()
+      currentSection = labelDisplayText(sec[1])
       sections.push({ name: currentSection, lineIndex: line.index })
       continue
     }
@@ -50,7 +50,7 @@ export function buildGanttGraph(lines: LineInfo[], headerIndex: number): GanttGr
       const metaStart = line.start + colon + 1
       tasks.push({
         entityId: `task:${line.index}`,
-        name: task[1].trim(),
+        name: labelDisplayText(task[1].trimEnd()),
         meta: task[2].trim(),
         lineIndex: line.index,
         nameSpan: { start: nameStart, end: nameStart + task[1].trimEnd().length },
@@ -63,6 +63,7 @@ export function buildGanttGraph(lines: LineInfo[], headerIndex: number): GanttGr
 }
 
 export type GanttOp =
+  | { type: 'gantt.setSectionName'; sectionLine: number; name: string }
   | { type: 'gantt.setTaskName'; taskId: string; name: string }
   | { type: 'gantt.setTaskMeta'; taskId: string; meta: string }
   | { type: 'gantt.addTask'; section?: string; name?: string; meta?: string }
@@ -74,6 +75,17 @@ export interface GanttOpContext {
   graph: GanttGraph
 }
 
+function taskName(text: string, original = '') {
+  const name = literalLabel(text, original)
+  return KEYWORD_RE.test(name) || /^section\b/.test(name) ? '#' + name.charCodeAt(0) + ';' + name.slice(1) : name
+}
+
+function taskFields(task: GanttTask) {
+  const fields = task.meta.split(',').map(field => field.trim())
+  while (/^(active|done|crit|milestone|vert)$/.test(fields[0])) fields.shift()
+  return fields.length === 3 ? { id: fields[0], start: fields[1] } : { id: null, start: null }
+}
+
 export function compileGanttOp(
   ctx: GanttOpContext,
   op: GanttOp,
@@ -82,11 +94,19 @@ export function compileGanttOp(
   const find = (id: string) => graph.tasks.find((t) => t.entityId === id) ?? null
 
   switch (op.type) {
+    case 'gantt.setSectionName': {
+      const section = graph.sections.find(s => s.lineIndex === op.sectionLine)
+      if (!section || !op.name.trim()) return null
+      const line = lines[section.lineIndex]
+      const original = line.text.trim().slice('section'.length).trimStart()
+      const start = line.start + line.text.lastIndexOf(original)
+      return { edits: [{ start, end: start + original.length, text: literalLabel(op.name, original) }] }
+    }
     case 'gantt.setTaskName': {
       const t = find(op.taskId)
       if (!t) return null
-      const name = op.name.trim().replace(/[:#]/g, '')
-      if (!name) return null
+      if (!op.name.trim()) return null
+      const name = taskName(op.name, ctx.code.slice(t.nameSpan.start, t.nameSpan.end))
       return { edits: [{ start: t.nameSpan.start, end: t.nameSpan.end, text: name }] }
     }
     case 'gantt.setTaskMeta': {
@@ -108,7 +128,7 @@ export function compileGanttOp(
           : graph.lastContentLine
       const anchor = lines[anchorIndex]
       const indent = inSection.length ? anchor.indent : `${anchor.indent}  `
-      const name = (op.name ?? 'New task').replace(/[:#]/g, '')
+      const name = taskName(op.name ?? 'New task')
       const meta = (op.meta ?? '1d').replace(/:/g, '')
       return {
         edits: [{ start: anchor.end, end: anchor.end, text: `\n${indent}${name} :${meta}` }],
@@ -118,9 +138,33 @@ export function compileGanttOp(
     case 'gantt.deleteTask': {
       const t = find(op.taskId)
       if (!t) return null
+      if (graph.tasks.length === 1) return null
+      const { id, start } = taskFields(t)
+      const referenced = !id || graph.tasks.filter(task => taskFields(task).id === id).at(-1) === t
+      const startAfter = start ? /^after\s+(.+)$/i.exec(start)?.[1].trim().split(/\s+/) ?? null : null
+      const edits: TextEdit[] = []
+      for (const other of graph.tasks) {
+        if (other === t || !referenced) continue
+        const meta = ctx.code.slice(other.metaSpan.start, other.metaSpan.end)
+        for (const match of meta.matchAll(/(after|until)\s+([^,]+)/gi)) {
+          const dependencies = match[2].trim().split(/\s+/)
+          if (!id) {
+            if (dependencies.some(dep => /^task\d+$/.test(dep))) return null
+            continue
+          }
+          if (!dependencies.includes(id)) continue
+          if (match[1].toLowerCase() === 'until' || !start) return null
+          const from = match.index
+          const kept = dependencies.filter(dep => dep !== id)
+          const text = startAfter ? 'after ' + [...new Set([...kept, ...startAfter])].join(' ')
+            : kept.length ? null : start
+          if (text === null) return null
+          edits.push({ start: other.metaSpan.start + from, end: other.metaSpan.start + from + match[0].trimEnd().length, text })
+        }
+      }
       const line = lines[t.lineIndex]
-      if (line.end < ctx.code.length) return { edits: [{ start: line.start, end: line.end + 1, text: '' }] }
-      return { edits: [{ start: Math.max(0, line.start - 1), end: line.end, text: '' }] }
+      if (line.end < ctx.code.length) return { edits: [...edits, { start: line.start, end: line.end + 1, text: '' }] }
+      return { edits: [...edits, { start: Math.max(0, line.start - 1), end: line.end, text: '' }] }
     }
   }
 }

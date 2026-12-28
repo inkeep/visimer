@@ -1,0 +1,50 @@
+const requirements = 'requirementDiagram\n requirement spec {\n  id: 1\n  text: spec\n  risk: high\n  verifymethod: test\n }\n element design {\n  type: file\n }\n design - satisfies -> spec'
+const git = 'gitGraph\n commit id: "Init"\n branch feature\n checkout feature\n commit\n checkout main\n merge feature'
+const sankey = 'sankey-beta\nInput,Middle,3\nMiddle,Output,2\nMiddle,Other,1'
+
+export const referencedLabels: [string, string, number, string, string][] = [
+  ['requirement', requirements, 1, 'spec', requirements.replace('requirement spec', 'requirement "New label"').replace('-> spec', '-> "New label"')],
+  ['element', requirements, 7, 'design', requirements.replaceAll('design', '"New label"')],
+  ['git branch', git, 2, 'feature', git.replaceAll('feature', '"New label"')],
+  ['Sankey', sankey, 2, 'Middle', sankey.replaceAll('Middle', 'New label')],
+  ['requirement with a class', requirements.replace('requirement spec {', 'requirement spec:::important {'), 1, 'spec', requirements.replace('requirement spec {', 'requirement "New label":::important {').replace('-> spec', '-> "New label"')],
+  ['requirement before a comment', requirements.replace('requirement spec {', 'requirement spec { # the spec'), 1, 'spec', requirements.replace('requirement spec {', 'requirement "New label" { # the spec').replace('-> spec', '-> "New label"')],
+  ['Sankey name over two lines', 'sankey-beta\n"Savings\nand pension",Rent,3\nRent,Other,1', 1, 'Savings\nand pension', 'sankey-beta\n"New label",Rent,3\nRent,Other,1'],
+]
+
+export const itemLabels: [string, string, number, string, string][] = [
+  ['quadrant', 'quadrantChart\nCampaign A: [0.3, 0.6] color: #456789, stroke-color: #456789', 1, 'Campaign A', 'New label: [0.3, 0.6] color: #456789, stroke-color: #456789'],
+  ['treemap leaf', 'treemap-beta\n"Root"\n  "Phones": 50\n  "Other": 50', 2, 'Phones', '  "New label": 50'],
+  ['treemap parent', 'treemap-beta\n"Root"\n  "Phones": 50', 1, 'Root', '"New label"'],
+  ['packet', 'packet-beta\n0-31: "First"\n32-63: "Next"', 1, 'First', '0-31: "New label"'],
+  ['kanban column', 'kanban\n  Todo\n    [Work]', 1, 'Todo', '  Todo["New label"]'],
+  ['kanban card', 'kanban\n  Todo\n    [Work]', 2, 'Work', '    [New label]'],
+  ['kanban metadata', 'kanban\n  Todo\n    task[Work]@{ assigned: "Bob" }', 2, 'Work', '    task[New label]@{ assigned: "Bob" }'],
+  ['timeline title', 'timeline\n title Events\n 2020 : Work', 1, 'Events', ' title New label'],
+  ['timeline event', 'timeline\n 2020 : Work\n      : Next', 1, 'Work', ' 2020 : New label'],
+  ['timeline continuation', 'timeline\n 2020 : Work\n      : Next', 2, 'Next', '      : New label'],
+  ['block bare node', 'block-beta\n A\n B\n A --> B', 1, 'A', ' A["New label"]'],
+  ['block quoted node', 'block-beta\n B["Old"]\n style B fill:#969', 1, 'Old', ' B["New label"]'],
+  ['block circle', 'block-beta\n db(("DB"))\n A', 1, 'DB', ' db(("New label"))'],
+  ['block arrow', 'block-beta\n arrow<["Path"]>(down)\n A', 1, 'Path', ' arrow<["New label"]>(down)'],
+  ['C4 element', 'C4Context\n Person(a, "Alice", "Alice, user")\n System(b, "Bank")\n Rel(a, b, "Uses")', 1, 'Alice', ' Person(a, "New label", "Alice, user")'],
+  ['C4 relation', 'C4Context\n Person(a, "Alice")\n System(b, "Bank")\n Rel(a, b, "Uses")', 3, 'Uses', ' Rel(a, b, "New label")'],
+  ['git commit', 'gitGraph\n commit id: "Initial" tag: "v1"\n commit', 1, 'Initial', ' commit id: "New label" tag: "v1"'],
+  ['git tag', 'gitGraph\n commit tag: "v1"\n commit', 1, 'v1', ' commit tag: "New label"'],
+  ['XY chart title', 'xychart-beta\n title "Revenue"\n x-axis [a,b]\n bar [2,4]', 1, 'Revenue', ' title "New label"'],
+  ['radar axis', 'radar-beta\n axis m["Math"], s["Science"], e["English"]\n curve a["Alice"]{85,90,80}', 1, 'Math', ' axis m["New label"], s["Science"], e["English"]'],
+  ['radar curve', 'radar-beta\n axis m["Math"], s["Science"], e["English"]\n curve a["Alice"]{85,90,80}', 2, 'Alice', ' curve a["New label"]{85,90,80}'],
+  ['architecture service', 'architecture-beta\n group api(cloud)[API]\n service db(database)[Database] in api', 2, 'Database', ' service db(database)[New label] in api'],
+  ['architecture group', 'architecture-beta\n group api(cloud)[API]\n service db(database)[Database] in api', 1, 'API', ' group api(cloud)[New label]'],
+  ['mindmap node', 'mindmap\n root((Root))\n  Work', 2, 'Work', '  New label'],
+  ['mindmap root', 'mindmap\n root((Root))\n  Work', 1, 'Root', ' root((New label))'],
+  ['journey task', 'journey\n section Work\n  Tea: 5: Me, Cat', 2, 'Tea', '  New label: 5: Me, Cat'],
+  ['journey section', 'journey\n section Work\n  Tea: 5: Me, Cat', 1, 'Work', ' section New label'],
+  ['mindmap bang', 'mindmap\n root))Bang root((\n  a)Cloud(', 1, 'Bang root', ' root))New label(('],
+  ['mindmap cloud', 'mindmap\n root))Bang root((\n  a)Cloud(', 2, 'Cloud', '  a)New label('],
+  ['kanban column with spaces', 'kanban\n  To Do\n    task2[Research]', 1, 'To Do', '  New label'],
+  ['kanban card before a comment', 'kanban\n  todo[Todo]\n    a[Card] %% a note', 2, 'Card', '    a[New label] %% a note'],
+  ['quadrant point with a class', 'quadrantChart\n Campaign B:::class1: [0.8, 0.1]\n classDef class1 color: #109060, radius: 5, stroke-color: #000000, stroke-width: 1px', 1, 'Campaign B', ' New label:::class1: [0.8, 0.1]'],
+  ['C4 element with a bare label', 'C4Context\n Person(customer, Customer)\n System(shop, Shop, "Sells things")', 1, 'Customer', ' Person(customer, "New label")'],
+  ['C4 relation with a bare label', 'C4Context\n Person(a, "A")\n System(b, "B")\n Rel(a, b, Buys)', 3, 'Buys', ' Rel(a, b, "New label")'],
+]

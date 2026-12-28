@@ -1,3 +1,5 @@
+import { itemLines, removeItem } from './delete'
+import { editItemLabel, labelField, parseSankeyRow } from './label'
 import type { LineInfo, Span, TextEdit } from '../types'
 
 /**
@@ -7,8 +9,8 @@ import type { LineInfo, Span, TextEdit } from '../types'
  */
 
 export interface LineItem {
-  /** entity id: `item:<lineIndex>` */
   entityId: string
+  label: string | null
   /** trimmed source line — the unit of editing */
   text: string
   /** rendered label used to correlate against SVG text (null = code-only) */
@@ -37,7 +39,7 @@ function bracketedContent(t: string): string | null {
   const nextSquare = forwardIndexOf(t, ']')
   const nextRound = forwardIndexOf(t, ')')
   const nextCurly = forwardIndexOf(t, '}')
-  for (let i = 0; i < t.length; i++) {
+  for (const { index: i } of t.matchAll(/[[({]/g)) {
     if (t[i] === '[') {
       const end = nextSquare(i + 1)
       if (end > i + 1) return t.slice(i + 1, end)
@@ -125,7 +127,7 @@ export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
   },
   requirement: {
     match: (t) => /^(requirement|element|functionalRequirement|interface|performanceRequirement|physicalRequirement|designConstraint)\s+(\w+)/.exec(t)?.[2] ?? null,
-    addTemplate: 'element new_element {',
+    addTemplate: 'element new_element {\n  type: document\n}',
   },
   c4: {
     match: (t) => firstQuoted(t),
@@ -137,6 +139,19 @@ export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
   },
 }
 
+function closingQuoteLine(lines: LineInfo[], first: number): number {
+  let quotes = 0
+  for (let index = first; index < lines.length; index++) {
+    quotes += lines[index].text.split('"').length - 1
+    if (quotes % 2 === 0) return index
+  }
+  return first
+}
+
+function itemEnd(lines: LineInfo[], item: LineItem): number {
+  return lines[itemLines(item).at(-1)!].end
+}
+
 export function buildLineItemsGraph(
   lines: LineInfo[],
   headerIndex: number,
@@ -146,18 +161,24 @@ export function buildLineItemsGraph(
   if (!config) return null
   const items: LineItem[] = []
   let lastContentLine = headerIndex
-  for (const line of lines) {
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]
     if (line.kind !== 'statement' || line.index === headerIndex) {
       if (line.index === headerIndex) lastContentLine = line.index
       continue
     }
-    lastContentLine = line.index
-    const t = line.text.trim()
-    if (t === '}' || t === 'end') continue
+    const last = typeId === 'sankey' ? closingQuoteLine(lines, index) : index
+    index = last
+    lastContentLine = last
+    if (/^\s*acc(?:Title|Descr)\s*[:{]/.test(line.text)) continue
+    const t = lines.slice(line.index, last + 1).map(row => row.text).join('\n').trim()
+    if (t === '}' || (typeId === 'block' && t === 'end')) continue
+    const label = labelField(typeId, t)?.label ?? null
     items.push({
       entityId: `item:${line.index}`,
       text: t,
-      matchText: config.match(t),
+      label,
+      matchText: typeId === 'architecture' ? config.match(t) : label ?? config.match(t),
       lineIndex: line.index,
     })
   }
@@ -165,6 +186,8 @@ export function buildLineItemsGraph(
 }
 
 export type LineItemOp =
+  | { type: 'li.setLabel'; itemId: string; label: string }
+  | { type: 'li.setJourneyLabel'; itemId: string; label: string }
   | { type: 'li.setLine'; itemId: string; text: string }
   | { type: 'li.addItem'; text?: string }
   | { type: 'li.deleteItem'; itemId: string }
@@ -175,6 +198,14 @@ export interface LiOpContext {
   graph: LineItemsGraph
 }
 
+function keepsSankeyNames(before: string, after: string) {
+  const row = parseSankeyRow(after)
+  if (!row || !/,\s*"?\d*\.?\d+"?$/.test(after) || after.replace(/"[^"]*"/g, '').includes('\n')) return false
+  const joined = (name: string) => name.replace(/\s+/g, '')
+  const names = Object.values(parseSankeyRow(before) ?? {}).filter(name => name.includes('\n'))
+  return Object.values(row).every(name => names.includes(name) || !names.some(old => joined(old) === joined(name)))
+}
+
 export function compileLineItemOp(
   ctx: LiOpContext,
   op: LineItemOp,
@@ -183,24 +214,37 @@ export function compileLineItemOp(
   const find = (id: string) => graph.items.find((i) => i.entityId === id) ?? null
 
   switch (op.type) {
+    case 'li.setJourneyLabel':
+    case 'li.setLabel': {
+      const item = find(op.itemId)
+      if (!item) return null
+      const label = op.label.trim()
+      if (op.type === 'li.setJourneyLabel') {
+        if (graph.typeId !== 'journey' || /[:;#<>\r\n]|%%/.test(label)) return null
+        if (!/^(title|section)\s+/.test(item.text) && /^(title|section)\b/i.test(label)) return null
+      }
+      const edits = editItemLabel(ctx, item, label)
+      return edits && { edits }
+    }
     case 'li.setLine': {
       const item = find(op.itemId)
       if (!item) return null
-      const text = op.text.replace(/\n/g, ' ').trim()
+      const sankey = graph.typeId === 'sankey'
+      const text = (sankey ? op.text : op.text.replace(/\n/g, ' ')).trim()
       const line = lines[item.lineIndex]
-      if (!text) {
-        if (line.end < ctx.code.length) return { edits: [{ start: line.start, end: line.end + 1, text: '' }] }
-        return { edits: [{ start: Math.max(0, line.start - 1), end: line.end, text: '' }] }
-      }
-      return { edits: [{ start: line.start, end: line.end, text: `${line.indent}${text}` }] }
+      if (!text) return compileLineItemOp(ctx, { type: 'li.deleteItem', itemId: op.itemId })
+      if (sankey && !keepsSankeyNames(item.text, text)) return null
+      return { edits: [{ start: line.start, end: itemEnd(lines, item), text: `${line.indent}${text}` }] }
     }
     case 'li.addItem': {
-      const anchorIndex = graph.items.length
-        ? graph.items[graph.items.length - 1].lineIndex
+      const anchorIndex = graph.items.length && graph.typeId !== 'requirement'
+        ? itemLines(graph.items[graph.items.length - 1]).at(-1)!
         : graph.lastContentLine
       const anchor = lines[anchorIndex]
       const indent = graph.items.length ? anchor.indent : '  '
-      const text = (op.text ?? graph.addTemplate).replace(/\n/g, ' ')
+      const text = op.text === undefined
+        ? graph.addTemplate.replace(/\n/g, `\n${indent}`)
+        : op.text.replace(/\n/g, ' ')
       return {
         edits: [{ start: anchor.end, end: anchor.end, text: `\n${indent}${text.trim()}` }],
         created: [`item:${anchorIndex + 1}`],
@@ -208,10 +252,8 @@ export function compileLineItemOp(
     }
     case 'li.deleteItem': {
       const item = find(op.itemId)
-      if (!item) return null
-      const line = lines[item.lineIndex]
-      if (line.end < ctx.code.length) return { edits: [{ start: line.start, end: line.end + 1, text: '' }] }
-      return { edits: [{ start: Math.max(0, line.start - 1), end: line.end, text: '' }] }
+      const edits = item && removeItem(ctx, item)
+      return edits && { edits }
     }
   }
 }
@@ -220,13 +262,13 @@ export function lineItemSpans(graph: LineItemsGraph, lines: LineInfo[], entityId
   const item = graph.items.find((i) => i.entityId === entityId)
   if (!item) return []
   const line = lines[item.lineIndex]
-  return [{ start: line.start + line.indent.length, end: line.end }]
+  return [{ start: line.start + line.indent.length, end: itemEnd(lines, item) }]
 }
 
 export function lineItemAt(graph: LineItemsGraph, lines: LineInfo[], offset: number): string | null {
   for (const item of graph.items) {
     const line = lines[item.lineIndex]
-    if (offset >= line.start && offset <= line.end) return item.entityId
+    if (offset >= line.start && offset <= itemEnd(lines, item)) return item.entityId
   }
   return null
 }

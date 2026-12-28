@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { SequenceGraph } from '@visimer/core'
-import { MermaidCanvasView } from '../src'
+import { MermaidCanvasView, type RendererAdapter } from '../src'
 
 if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
   ;(globalThis as { CSS?: { escape(s: string): string } }).CSS = {
@@ -121,6 +121,7 @@ type ArmRetryView = MermaidCanvasView & {
   svg: SVGSVGElement | null
   seqCorrelation: { lifelines: Map<string, Element> } | null
   visibilityRetryObserver: { disconnect(): void } | null
+  renderer: Pick<RendererAdapter, 'id'>
   armVisibilityRetry(svg: SVGSVGElement, sequence: SequenceGraph | null): void
 }
 
@@ -132,12 +133,13 @@ describe('armVisibilityRetry', () => {
     ioStub = installIntersectionObserverStub()
     // Bypass the constructor — it wires the whole editor / mermaid mount
     // pipeline, and none of that is relevant here. armVisibilityRetry only
-    // reads three fields and calls correlateSequence, so a prototype-only
+    // reads four fields and calls correlateSequence, so a prototype-only
     // instance suffices.
     view = Object.create(MermaidCanvasView.prototype) as ArmRetryView
     view.svg = null
     view.seqCorrelation = null
     view.visibilityRetryObserver = null
+    view.renderer = { id: 'mermaid' }
   })
 
   afterEach(() => {
@@ -181,6 +183,7 @@ describe('armVisibilityRetry', () => {
 
   it('does not arm when the initial correlation already produced lifelines (svg is visible)', () => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    stampGeometry(svg, 'visible')
     view.svg = svg
     view.seqCorrelation = { lifelines: new Map([['alice-uuid', document.createElement('div')]]) }
 

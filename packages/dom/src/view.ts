@@ -1,30 +1,33 @@
 import {
-  MermaidWysiwygEditor,
+  edgeAnimationFor,
+  type MermaidWysiwygEditor,
   MESSAGE_OPS,
   PARTICIPANT_TYPES,
   type Diagnostic,
   type EdgeAnimation,
   type EdgeArrow,
   type EdgeLine,
+  type EditSession,
+  type EditorOp,
+  type ErAttributeCell,
   type FlowCurve,
+  type IdRemap,
   type MessageOp,
+  type OpResult,
+  type ParseResult,
   type ParticipantType,
   type SequenceGraph,
   type ShapeId,
+  type TextEdit,
+  applyEdits,
+  mapOffset,
 } from '@visimer/core'
+import { markHatching, type Correlation, type SequenceCorrelation } from './correlate'
 import {
-  correlateClass,
-  correlateEr,
-  correlateFlowchart,
-  correlateGantt,
-  correlateLineItems,
-  correlatePie,
-  correlateSequence,
-  correlateState,
-  type Correlation,
-  type SequenceCorrelation,
-} from './correlate'
+  correlateDiagram, correlateEvents, drawnItems, drawnPieces, drawnText, limitedCaption, matchesWrappedText, pressedValue, ROW, showsLabel, wholeLabel,
+} from './drawn-label'
 import {
+  handledClicks,
   Popover,
   POPOVER_CSS,
   type PopoverAction,
@@ -32,7 +35,29 @@ import {
   type PopoverPanelSection,
 } from './popover'
 import { ICONS } from './icons'
-import { applyLiveLayout, captureLiveLayout, transplantGeometry, type LiveLayout } from './live-layout'
+import { mermaidAdapter, type RendererAdapter } from './renderer'
+import { renderedMermaidMajor } from './mermaid-version'
+import {
+  drawnForm, drawnMarkdownAgrees, drawnTags, drawsEmphasis, editShownTags, holdsWhole, isMarkdown, markdownCheck, labelText, markdownSource, populateFromDrawing, populateLabel, readLabel, readsDrawnMarkdown, visibleText, withoutTags,
+  type LabelMode,
+} from './label-content'
+import { transplantGeometry } from './live-layout'
+import { dropTrailingSpace, hangTrailingSpace, HeldCaret, isCompositionKey, PendingLabel, QueuedLabel } from './pending-label'
+import { LabelHistory } from './label-history'
+import { boundary, caretPoint, endPoint, placeSelection, readSelection, type CaretSelection } from './caret'
+import { PressHistory } from './press-history'
+import { hostScale, screenMatrix } from './screen-matrix'
+import { hasInlineCaption } from './inline-caption'
+import { CanvasWrites, type FlushMode, type PickedSelection, type WriteOptions } from './canvas-writes'
+import { LIVE_COMMIT_MS } from './live-commit'
+import { longestBlock, previewPace } from './preview-pace'
+import { ownFill, WaitingLabel } from './waiting-label'
+import { alreadyApplied, applyEdit, remapSelection, type CanvasEdit } from './canvas-edit'
+
+interface RowTarget {
+  line: number
+  read(result: ParseResult, line: number): string | null
+}
 
 /** default swatches offered in the color panels (works on light and dark themes) */
 export const COLOR_PALETTE = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#6366f1', '#d946ef', '#64748b']
@@ -78,13 +103,14 @@ function strokeSvg(line: EdgeLine): string {
   </svg>`
 }
 
-/** SVG preview of one of the mermaid curve shapes. */
 function curveSvg(curve: FlowCurve): string {
-  const path = curve === 'linear'
-    ? 'M4,14 L14,4 L28,14'
-    : curve === 'natural'
-      ? 'M4,14 Q16,-2 28,14'
-      : 'M4,14 C4,4 28,4 28,14'
+  const path = {
+    linear: 'M3,16 L29,4',
+    rounded: 'M3,16 H12 Q16,16 16,12 V8 Q16,4 20,4 H29',
+    step: 'M3,16 H16 V4 H29',
+    natural: 'M3,16 Q16,-7 29,16',
+    basis: 'M3,16 C16,16 16,4 29,4',
+  }[curve]
   return `<svg viewBox="0 0 32 20" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="${path}" />
   </svg>`
@@ -104,33 +130,19 @@ function animSvg(v: EdgeAnimation): string {
   </svg>`
 }
 
-/** Read the current diagram-wide curve from the init directive (or 'basis' default). */
-function readFlowCurve(code: string): FlowCurve {
-  const m = /%%\{\s*init[\s\S]*?curve\s*:\s*['"]?(basis|natural|linear)['"]?/i.exec(code)
-  return (m?.[1] as FlowCurve | undefined) ?? 'basis'
+function readFlowCurve(value: unknown, modern: boolean): FlowCurve | null {
+  if (value === 'linear' || value === 'step' || value === 'rounded') return value
+  if (value === 'stepBefore' || value === 'stepAfter') return 'step'
+  if (modern) {
+    if (typeof value !== 'string' || !/^(basis|natural|bumpX|bumpY|cardinal|catmullRom|monotoneX|monotoneY)$/.test(value)) return 'rounded'
+    return 'basis'
+  }
+  if (value === 'natural') return 'natural'
+  return value == null || value === 'basis' ? 'basis' : null
 }
 
-/** Read the animation speed for an edge's linkStyle line (or 'none'). */
-function readEdgeAnimation(code: string, edgeOrder: number): EdgeAnimation {
-  const re = new RegExp(`linkStyle\\s+${edgeOrder}\\b[^\\n]*animation-duration\\s*:\\s*([0-9.]+)s`, 'i')
-  const m = re.exec(code)
-  if (!m) return 'none'
-  return Number(m[1]) <= 1 ? 'fast' : 'slow'
-}
-
-/**
- * Inject the `@keyframes vsmr-flow` rule that the `linkStyle` animation emitter
- * references. Called once per render so a re-render replacing the SVG picks
- * the rule back up; idempotent within a single SVG.
- *
- * The offset per cycle MUST be an integer multiple of the visual dash period
- * (`stroke-dasharray: 8` → dash + gap = 16). Anything else and the pattern
- * snaps back at the loop boundary because the ending position doesn't line
- * up with the starting one — the old `-20` end-value snapped by 4 units
- * (`-20 mod 16 = -4`) every cycle. `-16` completes exactly one dash cycle
- * per animation loop, so the transition from 100% → 0% is invisible.
- */
 function injectAnimationKeyframes(svg: SVGElement): void {
+  if ((renderedMermaidMajor(svg) ?? 0) >= 13 || !svg.querySelector('[style*="vsmr-flow"]')) return
   if (svg.querySelector('style[data-vsmr-flow]')) return
   const doc = svg.ownerDocument
   const style = doc.createElementNS('http://www.w3.org/2000/svg', 'style')
@@ -147,18 +159,27 @@ export interface MermaidLike {
 
 export type Tool = 'select' | 'connect'
 
+type RenderedDiagram = Awaited<ReturnType<MermaidLike['render']>>
+
+function insertDiagram(host: HTMLElement, diagram: RenderedDiagram, renderer: RendererAdapter) {
+  const parsed = host.ownerDocument.createElement('div')
+  parsed.innerHTML = diagram.svg
+  const svg = parsed.querySelector('svg')
+  if (!svg) return null
+  host.replaceChildren(...parsed.childNodes)
+  if (renderer.id === 'mermaid' && (renderedMermaidMajor(svg) ?? 0) >= 13) diagram.bindFunctions?.(host)
+  return svg
+}
+
 export interface ViewHooks {
   /** return true to suppress the built-in inline label editor */
   onEntityDoubleClick?: (entityId: string) => boolean | void
   onEntityClick?: (entityId: string, event: MouseEvent) => void
 }
 
-export interface ViewOptions {
+interface ViewSettings {
   editor: MermaidWysiwygEditor
   container: HTMLElement
-  mermaid: MermaidLike
-  /** merged into mermaid.initialize; e.g. { theme: 'dark' } */
-  mermaidConfig?: Record<string, unknown>
   debounceMs?: number
   readOnly?: boolean
   /**
@@ -173,7 +194,62 @@ export interface ViewOptions {
   hooks?: ViewHooks
 }
 
+export interface ViewOptions extends ViewSettings {
+  mermaid: MermaidLike
+  /** merged into mermaid.initialize; e.g. { theme: 'dark' } */
+  mermaidConfig?: Record<string, unknown>
+  renderer?: never
+}
+
+export interface RendererViewOptions extends ViewSettings {
+  renderer: RendererAdapter
+  mermaid?: never
+  mermaidConfig?: never
+}
+
 type InPlaceOutcome = 'commit' | 'revert' | 'stop'
+
+type LabelSubmission = {
+  input: HTMLElement
+  refused: boolean
+  since?: number
+  cancels?: number
+}
+
+const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
+
+type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean }
+
+interface Tap {
+  target?: Element
+  receiver?: QueuedLabel
+  down: Pick<PointerEvent, 'timeStamp' | 'pointerType' | 'clientX' | 'clientY'>
+  pick: AnchorPick
+  redrawn: boolean
+  drawing?: SVGSVGElement | null
+}
+
+const DOUBLE_PRESS_MS = 400
+const REDRAWN_DOUBLE_PRESS_MS = 500
+const REDOUBLED_CLICK_MS = 2000
+
+function nearTap(previous: Tap | null, down: Pick<PointerEvent, 'timeStamp' | 'pointerType' | 'clientX' | 'clientY'>, limit = DOUBLE_PRESS_MS): previous is Tap {
+  return !!previous && previous.down.pointerType === down.pointerType && down.timeStamp - previous.down.timeStamp < limit &&
+    Math.hypot(down.clientX - previous.down.clientX, down.clientY - previous.down.clientY) <= 8
+}
+
+function followsTap(previous: Tap | null, down: PointerEvent, pick: AnchorPick, limit = DOUBLE_PRESS_MS) {
+  return nearTap(previous, down, limit) && previous.pick.entityId === pick.entityId && previous.pick.index === pick.index
+}
+
+interface CanvasPress extends Tap {
+  down: PointerEvent
+  continued?: boolean
+  previousTarget?: Element
+  editing?: { input: QueuedLabel; hit: LabelHit | null; anchor?: number; native?: Element }
+  button?: { title: string; panel: boolean; toolbar: Element }
+  moved: boolean
+}
 
 type ViewEventMap = {
   render: { ok: boolean; error?: string }
@@ -184,39 +260,48 @@ type ViewEventMap = {
 const BASE_CSS = `
 .mw-canvas { position: relative; overflow: auto; outline: none; }
 .mw-canvas .mw-svg-host { user-select: none; -webkit-user-select: none; }
+.mw-canvas .mw-svg-host [data-mw-selecting] { user-select: text; -webkit-user-select: text; }
 .mw-canvas .mw-svg-host { min-height: 100%; display: flex; align-items: flex-start; justify-content: center; padding: 16px; box-sizing: border-box; }
 .mw-canvas svg { max-width: 100%; height: auto; }
 /* the selection glow is a drop-shadow that extends past the diagram's edges;
    svg defaults to overflow hidden and slices it flat at the viewBox bounds */
 .mw-canvas .mw-svg-host svg { overflow: visible; }
 .mw-canvas .mw-svg-host foreignObject p { margin: 0; padding: 0; font-size: inherit; font-family: inherit; font-weight: inherit; line-height: inherit; letter-spacing: inherit; text-align: inherit; color: inherit; }
-.mw-canvas.mw-panzoom { overflow: hidden; touch-action: none; }
-.mw-canvas.mw-panzoom .mw-svg-host { position: absolute; inset: 0; display: block; padding: 0; min-height: 0; overflow: hidden; }
+.mw-canvas.mw-panzoom { overflow: clip; touch-action: none; }
+.mw-canvas.mw-panzoom .mw-svg-host { position: absolute; inset: 0; display: block; padding: 0; min-height: 0; overflow: clip; }
 .mw-canvas.mw-panzoom .mw-svg-host svg { position: absolute; left: 0; top: 0; max-width: none; height: auto; transform-origin: 0 0; }
 .mw-canvas.mw-panzoom .mw-svg-host { cursor: grab; }
 .mw-canvas.mw-panzoom.mw-panning .mw-svg-host { cursor: grabbing; }
-.mw-canvas.mw-panzoom [data-mw-entity] { cursor: pointer; }
+.mw-canvas.mw-panzoom :is([data-mw-entity], [data-mw-line-of]) { cursor: pointer; }
 .mw-zoom-controls { position: absolute; right: 10px; bottom: 10px; display: flex; gap: 4px; z-index: 6; }
 .mw-zoom-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 7px; border: 1px solid var(--mw-chrome-border, rgba(128,128,128,.35)); background: var(--mw-chrome-bg, rgba(24,24,27,.92)); color: var(--mw-chrome-fg, #e4e4e7); cursor: pointer; }
 .mw-zoom-btn:hover { background: var(--mw-chrome-hover, rgba(63,63,70,.9)); }
 .mw-zoom-btn svg { width: 14px; height: 14px; }
-.mw-canvas [data-mw-entity] { cursor: pointer; touch-action: manipulation; }
-.mw-canvas.mw-readonly [data-mw-entity] { cursor: default; }
+.mw-canvas :is([data-mw-entity], [data-mw-line-of]) { cursor: pointer; touch-action: manipulation; }
+.mw-canvas.mw-readonly :is([data-mw-entity], [data-mw-line-of]) { cursor: default; }
 .mw-canvas.mw-tool-connect [data-mw-entity^="node:"] { cursor: crosshair; }
-.mw-canvas [data-mw-entity]:hover { filter: drop-shadow(0 0 3px var(--mw-accent, #6366f1)); }
+.mw-canvas [data-mw-entity]:not(foreignObject *, [data-mw-hatched]):hover, .mw-canvas [data-mw-hatched]:hover [data-mw-outline], .mw-canvas foreignObject:has([data-mw-entity]:hover) { filter: drop-shadow(0 0 3px var(--mw-accent, #6366f1)); }
 /* The transparent hit overlay eats the hover on visible edge paths — restore
  * the drop-shadow on the sibling visible path when the overlay is hovered.
  * Overlay is placed BEFORE the visible path (insertBefore), so `+` matches. */
 .mw-canvas [data-mw-hit-overlay]:hover + [data-mw-entity] { filter: drop-shadow(0 0 3px var(--mw-accent, #6366f1)); }
-.mw-canvas .mw-selected { filter: drop-shadow(0 0 2px var(--mw-accent, #6366f1)) drop-shadow(0 0 5px var(--mw-accent, #6366f1)) !important; }
+.mw-canvas .mw-selected:not(foreignObject *, [data-mw-hatched]), .mw-canvas [data-mw-hatched].mw-selected [data-mw-outline], .mw-canvas foreignObject:has(.mw-selected) { filter: drop-shadow(0 0 2px var(--mw-accent, #6366f1)) drop-shadow(0 0 5px var(--mw-accent, #6366f1)) !important; }
 .mw-canvas .mw-ghost-edge { stroke: var(--mw-accent, #6366f1); stroke-width: 2; stroke-dasharray: 6 4; fill: none; pointer-events: none; }
-.mw-canvas .mw-connect-source { filter: drop-shadow(0 0 5px var(--mw-accent, #6366f1)) !important; }
+.mw-canvas .mw-connect-source:not(foreignObject *, [data-mw-hatched]), .mw-canvas [data-mw-hatched].mw-connect-source [data-mw-outline], .mw-canvas foreignObject:has(.mw-connect-source) { filter: drop-shadow(0 0 5px var(--mw-accent, #6366f1)) !important; }
 .mw-inplace-editor {
   position: absolute; z-index: 10; white-space: pre; outline: none;
-  padding: 1px 3px; margin: -1px -3px; border-radius: 3px;
+  min-width: 1px; padding: 0; margin: 0; border-radius: 3px;
   caret-color: var(--mw-accent, #6366f1);
   box-shadow: 0 1.5px 0 0 var(--mw-accent, #6366f1);
   background: color-mix(in srgb, var(--mw-editor-bg, #fff) 35%, transparent);
+}
+.mw-inplace-editor.mw-full-caption {
+  padding: 4px; box-sizing: border-box; width: min(320px, 100%); max-height: 100%; overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; font: 16px/1.4 sans-serif;
+  background: var(--mw-editor-bg, Canvas); color: CanvasText;
+}
+.mw-canvas .mw-inplace-editor.mw-source-caption {
+  width: max-content; text-align: center; white-space: break-spaces; overflow-wrap: anywhere;
 }
 .mw-error-badge {
   position: absolute; top: 8px; right: 8px; z-index: 5;
@@ -224,15 +309,22 @@ const BASE_CSS = `
   background: #dc2626; color: #fff; border-radius: 6px; padding: 3px 8px;
   max-width: 60%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.mw-action-status:not(:empty) {
+  position: absolute; bottom: 8px; left: 8px; z-index: 21; pointer-events: none;
+  font: 500 13px/1.4 ui-sans-serif, system-ui, sans-serif;
+  background: var(--mw-chrome-bg, #0a0a0a); color: var(--mw-chrome-fg, #fff);
+  border-radius: 6px; padding: 6px 10px; max-width: 75%;
+}
 .mw-drop-indicator {
   position: absolute; left: 6%; right: 6%; height: 2.5px; z-index: 14;
   background: var(--mw-accent, #6366f1); border-radius: 2px; pointer-events: none;
   box-shadow: 0 0 6px var(--mw-accent, #6366f1);
 }
 .mw-canvas [contenteditable="true"] {
-  outline: none; cursor: text; white-space: pre-wrap; min-width: 8px;
+  outline: none; cursor: text; white-space: pre-wrap;
   caret-color: var(--mw-accent, #6366f1);
 }
+.mw-canvas [style*="--mw-trailing-space"]::after { content: ''; margin-left: var(--mw-trailing-space); }
 @media (pointer: coarse) {
   .mw-zoom-controls { gap: 6px; right: 12px; bottom: 12px; }
   .mw-zoom-btn { width: 38px; height: 38px; border-radius: 9px; }
@@ -241,53 +333,16 @@ const BASE_CSS = `
 `
 
 let styleInjected = false
-/** global counter so concurrent views never collide on mermaid's DOM ids */
-let renderIdCounter = 0
+const canvasEditors = new WeakMap<EventTarget, MermaidWysiwygEditor>()
 
-/**
- * Read the in-place editor's label back to the string form the mermaid source
- * carries. `textContent` alone drops `<br>` DOM elements to nothing, so a
- * source label like `"3. Layout<br/>dagre computes coordinates"` round-trips
- * to `"3. Layoutdagre computes coordinates"` on a no-op blur — the browser's
- * innerHTML preserves the break, and normalising the two forms mermaid emits
- * (`<br>` on Chromium, occasional `<br/>` on serializers) to the canonical
- * source form `<br/>` keeps the strict equality check in the caller
- * meaningful. Trims outer whitespace to match the prior `.textContent.trim()`
- * contract. Kept small and reversible — any richer HTML the user paste-injects
- * flows through untouched (mermaid accepts a small allowlist of inline tags
- * inside labels; the parser rejects anything it doesn't know).
- */
-function readLabelHtml(label: HTMLElement): string {
-  return (label.innerHTML ?? '')
-    .replace(/<br\s*\/?>/gi, '<br/>')
-    // Chromium's contenteditable substitutes `&nbsp;` for a trailing (or
-    // adjacent) space so the character stays visible. As raw HTML that's
-    // the six-character sequence `&nbsp;` — the `&` matches NEEDS_QUOTE,
-    // so an intermediate typing state ("WYSIWYG editor" + SPACE →
-    // "WYSIWYG editor&nbsp;") gets wrapped in quotes on the live commit
-    // and `renameNode`'s `ref.quoted` branch then preserves the quotes
-    // forever, even after the trailing space is followed by more
-    // characters. Canonicalising the entity to a real space lets the
-    // trim below strip it so the label reads cleanly and the source
-    // rewriter never sees the transient `&`.
-    .replace(/&nbsp;/gi, ' ')
-    .trim()
-}
-
-interface LiveView {
-  width: number
-  anchor: Element | null
-  at: { x: number; y: number } | null
-}
-
-function centerOf(el: Element): { x: number; y: number } {
-  const rect = el.getBoundingClientRect()
-  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
-}
-
-function labelWraps(label: HTMLElement): boolean {
-  const mode = getComputedStyle(label).whiteSpace
-  return mode !== 'nowrap' && mode !== 'pre'
+interface OpeningLayout {
+  code: string
+  followFit: boolean
+  scroll: { element: Element; top: number; left: number }[]
+  svg: SVGSVGElement
+  tx: number
+  ty: number
+  scale: number
 }
 
 function readLabelSnapshot(label: HTMLElement): string {
@@ -297,7 +352,451 @@ function readLabelSnapshot(label: HTMLElement): string {
 interface LiveEdit {
   value: string
   nodes: Node[]
-  caret: number
+  selection: CaretSelection | null
+}
+
+function attributeCell(target: Element): ErAttributeCell | null {
+  if (target.closest('.attribute-type, .pele-er-type')) return 'type'
+  if (target.closest('.attribute-name, .pele-er-name')) return 'name'
+  if (target.closest('.attribute-keys, .pele-er-keys')) return 'key'
+  if (target.closest('.attribute-comment, .pele-er-comment')) return 'comment'
+  return null
+}
+
+const CELL_TEXT = 'text, p, .html-label, .nodeLabel, foreignObject > div:not(:has(p, .nodeLabel))'
+
+function liveLabelTarget(target: Element, owner?: Element, editedSibling = false) {
+  if (target.isConnected) return target
+  const member = target.closest('[data-mw-member-line], [data-mw-desc-line]')
+  const row = member ?? target.closest('[data-mw-attr-line]')
+  if (!row) return target
+  if (!owner) return null
+  const key = !member ? 'data-mw-attr-line' : member.matches('[data-mw-desc-line]') ? 'data-mw-desc-line' : 'data-mw-member-line'
+  const rows = owner.querySelectorAll(`[${key}="${row.getAttribute(key)}"]`)
+  const cell = attributeCell(target)
+  for (const current of rows) {
+    if (!editedSibling && current.textContent !== row.textContent) continue
+    if (member) return current
+    const cells = [current, ...current.querySelectorAll(CELL_TEXT)].filter(el => el.matches(CELL_TEXT))
+    const same = cells.find(el => attributeCell(el) === cell &&
+      (!editedSibling || el.textContent === target.closest(CELL_TEXT)?.textContent))
+    if (same) return same
+  }
+  return null
+}
+
+const DRAWN_DIFFERENTLY = 'This label is drawn differently from its source. Edit it in the diagram source instead.'
+
+function drawnLabel(anchor: Element) {
+  if (anchor instanceof HTMLElement || anchor.matches('text')) return wholeLabel(anchor)
+  return wholeLabel(anchor.querySelector('foreignObject p, .html-label')) ?? anchor.querySelector('foreignObject .nodeLabel, foreignObject .edgeLabel, text')
+}
+
+function labelMode(id?: string): LabelMode {
+  if (id?.startsWith('node:') || id?.startsWith('edge:')) return 'flow'
+  return id?.startsWith('subgraph:') ? 'markdown' : 'plain'
+}
+
+function collapsesSpaces(label: HTMLElement) {
+  const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT)
+  let text = ''
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node instanceof Text) text += node.data
+    else if (node instanceof Element && node.localName === 'br') text += '\n'
+  }
+  return /(^|[ \n]) | (\n|$)/.test(text)
+}
+
+function keepSpaces(label: HTMLElement, selection: Selection) {
+  const { whiteSpace } = getComputedStyle(label)
+  if (/^(pre|pre-wrap|break-spaces)$/.test(whiteSpace) || !collapsesSpaces(label)) return () => {}
+  const inline = label.style.whiteSpace
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+  label.style.whiteSpace = whiteSpace === 'nowrap' ? 'pre' : 'pre-wrap'
+  if (anchorNode && focusNode) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+  return () => { label.style.whiteSpace = inline }
+}
+
+function keepSpacesUntil(event: 'beforeinput' | 'input', label: HTMLElement) {
+  const selection = label.ownerDocument.getSelection()
+  if (!selection) return
+  const restore = () => {
+    label.removeEventListener(event, restore, true)
+    cancelAnimationFrame(frame)
+    release()
+  }
+  const release = keepSpaces(label, selection)
+  const frame = requestAnimationFrame(restore)
+  label.addEventListener(event, restore, true)
+}
+
+function normalizeSpaces(label: HTMLElement) {
+  if (!/\u00a0[ \u00a0]*\S/.test(label.textContent)) return
+  const selection = window.getSelection()
+  const range = selection?.rangeCount && selection.getRangeAt(0)
+  if (!range || !label.contains(range.commonAncestorContainer)) return
+  const { startContainer, startOffset, endContainer, endOffset } = range
+  const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!(node instanceof Text)) continue
+    const text = node.data.replace(/[ \u00a0]+(?=\S)/g, spaces => ' '.repeat(spaces.length))
+    if (text !== node.data) node.data = text
+  }
+  range.setStart(startContainer, startOffset)
+  range.setEnd(endContainer, endOffset)
+}
+
+type Granularity = 'character' | 'word' | 'line' | 'paragraph' | 'lineboundary' | 'paragraphboundary' | 'paragraphstep' | 'label'
+type Movement = [direction: 'forward' | 'backward' | 'left' | 'right', granularity: Granularity]
+
+let movingCaret = false
+
+function isMac() {
+  return /Mac|iPhone|iPad/.test(navigator.platform)
+}
+
+function engine() {
+  const agent = navigator.userAgent
+  return /Firefox\//.test(agent) ? 'gecko' : /Chrom(e|ium)\//.test(agent) ? 'blink' : 'webkit'
+}
+
+function movementFor(e: KeyboardEvent): Movement | null {
+  const mac = isMac()
+  if (mac && e.ctrlKey && !e.metaKey && !e.altKey) {
+    const key = e.key.toLowerCase()
+    if (key === 'f') return ['forward', 'character']
+    if (key === 'b') return ['backward', 'character']
+    if (key === 'n') return ['forward', 'line']
+    if (key === 'p') return ['backward', 'line']
+    if (key === 'e') return ['forward', 'paragraphboundary']
+    if (key === 'a') return ['backward', 'paragraphboundary']
+  }
+  if (!mac && e.altKey && e.key.startsWith('Arrow')) return null
+  const side = e.key === 'ArrowLeft' ? 'left' : 'right'
+  const way = e.key === 'ArrowUp' ? 'backward' : 'forward'
+  switch (e.key) {
+    case 'ArrowLeft':
+    case 'ArrowRight':
+      if (mac) return [side, e.metaKey ? 'lineboundary' : e.altKey ? 'word' : 'character']
+      return [side, e.ctrlKey ? 'word' : 'character']
+    case 'ArrowUp':
+    case 'ArrowDown':
+      if (mac) return [way, e.metaKey ? 'label' : e.altKey ? 'paragraphstep' : 'line']
+      if (!e.ctrlKey) return [way, 'line']
+      if (engine() === 'webkit') return null
+      return [way, engine() === 'blink' ? 'paragraph' : 'line']
+    case 'Home': return ['backward', e.ctrlKey || e.metaKey ? 'label' : 'lineboundary']
+    case 'End': return ['forward', e.ctrlKey || e.metaKey ? 'label' : 'lineboundary']
+    case 'PageUp': return ['backward', 'label']
+    case 'PageDown': return ['forward', 'label']
+    default: return null
+  }
+}
+
+function caretBox(root: Node, node: Node, offset: number) {
+  const range = document.createRange()
+  range.setStart(node, offset)
+  const box = range.getClientRects()[0]
+  if (box?.height) return { left: box.left, top: box.top }
+  const [text, at] = boundary(root, caretPoint(root, node, offset))
+  if (!(text instanceof Text) || !text.length) return null
+  const glyph = document.createRange()
+  glyph.setStart(text, at < text.length ? at : at - 1)
+  glyph.setEnd(text, at < text.length ? at + 1 : at)
+  const rect = glyph.getClientRects()[0]
+  if (!rect?.height) return null
+  return { left: at < text.length ? rect.left : rect.right, top: rect.top }
+}
+
+type Jump = 'paragraphboundary' | 'paragraphstep' | 'label'
+
+function jumpCaret(label: HTMLElement, selection: Selection, granularity: Jump, forward: boolean, extend: boolean) {
+  let target = boundary(label, forward ? endPoint(label) : { line: 0, column: 0 })
+  const { anchorNode, focusNode, focusOffset } = selection
+  const range = extend && isMac() && engine() !== 'gecko' && !selection.isCollapsed ? selection.getRangeAt(0) : null
+  const grow = range && label.contains(range.startContainer) && label.contains(range.endContainer) ? range : null
+  const from: [Node, number] | null = grow ? (forward ? [grow.endContainer, grow.endOffset] : [grow.startContainer, grow.startOffset])
+    : focusNode && label.contains(focusNode) ? [focusNode, focusOffset] : null
+  if (granularity !== 'label' && from) {
+    const at = caretPoint(label, ...from)
+    const edge = (line: number) => caretPoint(label, ...boundary(label, { line, column: forward ? Infinity : 0 }))
+    const here = edge(at.line)
+    const last = endPoint(label).line
+    const done = here.line === at.line && here.column === at.column
+    const line = granularity === 'paragraphstep' && done ? Math.min(Math.max(at.line + (forward ? 1 : -1), 0), last) : at.line
+    target = boundary(label, { line, column: forward ? Infinity : 0 })
+  }
+  if (grow) selection.setBaseAndExtent(...(forward ? [grow.startContainer, grow.startOffset] as const : [grow.endContainer, grow.endOffset] as const), ...target)
+  else if (extend && anchorNode && label.contains(anchorNode)) selection.extend(...target)
+  else selection.collapse(...target)
+}
+
+function onOuterLine(label: HTMLElement, selection: Selection, forward: boolean) {
+  const { focusNode, focusOffset } = selection
+  const box = focusNode && label.contains(focusNode) ? caretBox(label, focusNode, focusOffset) : null
+  const range = document.createRange()
+  range.selectNodeContents(label)
+  const tops: number[] = []
+  for (const rect of range.getClientRects()) {
+    if (rect.height && !tops.some(top => Math.abs(top - rect.top) < 2)) tops.push(rect.top)
+  }
+  if (!box && focusNode && label.contains(focusNode)) {
+    const { line } = caretPoint(label, focusNode, focusOffset)
+    return forward ? line >= endPoint(label).line : line === 0
+  }
+  if (!box || tops.length < 2) return true
+  tops.sort((a, b) => a - b)
+  const distance = (top: number) => Math.abs(top - box.top)
+  const line = tops.reduce((best, top, index) => distance(top) < distance(tops[best]) ? index : best, 0)
+  return forward ? line === tops.length - 1 : line === 0
+}
+
+function moveCaret(e: KeyboardEvent, label: HTMLElement, selection: Selection, [direction, granularity]: Movement) {
+  if (granularity === 'line' && engine() === 'gecko' && !onOuterLine(label, selection, direction === 'forward')) return
+  e.preventDefault()
+  const horizontal = direction === 'left' || direction === 'right'
+  const extend = e.shiftKey
+  const rtl = getComputedStyle(label).direction === 'rtl'
+  const forward = horizontal ? (direction === 'right') !== rtl : direction === 'forward'
+  if (granularity === 'label' || granularity === 'paragraphboundary' || granularity === 'paragraphstep') {
+    return jumpCaret(label, selection, granularity, forward, extend)
+  }
+  const gecko = engine() === 'gecko'
+  const collapses = granularity === 'character' || (gecko && granularity === 'word')
+  if (horizontal && !extend && !selection.isCollapsed && (collapses || isMac())) {
+    const range = selection.getRangeAt(0)
+    const start = caretBox(label, range.startContainer, range.startOffset)
+    const end = caretBox(label, range.endContainer, range.endOffset)
+    const startIsLeft = !start || !end || start.top < end.top - 1 || (Math.abs(start.top - end.top) <= 1 && start.left <= end.left)
+    const toStart = (direction === 'left') === startIsLeft
+    if (toStart) selection.collapse(range.startContainer, range.startOffset)
+    else selection.collapse(range.endContainer, range.endOffset)
+    if (collapses) return
+  }
+  const { anchorNode: priorAnchor, anchorOffset: priorAnchorOffset, focusNode: fromNode, focusOffset: fromOffset } = selection
+  const end = endPoint(label)
+  const edgeAt = (node: Node | null, offset: number) => {
+    if (!node || !label.contains(node)) return null
+    const point = caretPoint(label, node, offset)
+    if (point.line === 0 && point.column === 0) return 'start'
+    return point.line > end.line || (point.line === end.line && point.column >= end.column) ? 'end' : null
+  }
+  const from = edgeAt(fromNode, fromOffset)
+  const logical = horizontal && extend && !(gecko && granularity === 'word')
+  if (logical && from === (forward ? 'end' : 'start')) return
+  movingCaret = true
+  try {
+    selection.modify(extend ? 'extend' : 'move', logical ? (forward ? 'forward' : 'backward') : direction, granularity)
+  } finally {
+    movingCaret = false
+  }
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+  const inside = (node: Node | null): node is Node => !!node && label.contains(node)
+  const wrapped = horizontal && from === (forward ? 'end' : 'start') && edgeAt(focusNode, focusOffset) === (forward ? 'start' : 'end')
+  if (document.activeElement !== label) label.focus({ preventScroll: true })
+  if (inside(anchorNode) && inside(focusNode) && !wrapped) return
+  const target: [Node, number] = horizontal && inside(fromNode) ? [fromNode, fromOffset]
+    : forward ? [label, label.childNodes.length] : [label, 0]
+  const anchor: [Node, number] | null = inside(anchorNode) ? [anchorNode, anchorOffset]
+    : inside(priorAnchor) ? [priorAnchor, priorAnchorOffset] : null
+  if (extend && anchor) selection.setBaseAndExtent(...anchor, ...target)
+  else selection.collapse(...target)
+}
+
+function stopsAtEdge(e: KeyboardEvent, label: HTMLElement, selection: Selection) {
+  if ((e.key !== 'Backspace' && e.key !== 'Delete') || !selection.isCollapsed) return false
+  if (!selection.focusNode || !label.contains(selection.focusNode)) return false
+  const focus = caretPoint(label, selection.focusNode, selection.focusOffset)
+  const end = endPoint(label)
+  const atEdge = e.key === 'Backspace' ? focus.line === 0 && focus.column === 0
+    : focus.line > end.line || (focus.line === end.line && focus.column >= end.column)
+  if (atEdge) e.preventDefault()
+  return atEdge
+}
+
+function sealLabel(label: HTMLElement) {
+  const leaves = (range: StaticRange) => !label.contains(range.startContainer) || !label.contains(range.endContainer)
+  const beforeInput = (event: InputEvent) => {
+    if (event.inputType === 'insertFromDrop' || event.inputType === 'deleteByDrag') event.preventDefault()
+    else if (event.inputType.startsWith('delete') && event.getTargetRanges().some(leaves)) event.preventDefault()
+  }
+  const dragStart = (event: DragEvent) => event.preventDefault()
+  const cut = () => keepSpacesUntil('beforeinput', label)
+  const clamp = () => {
+    const selection = document.getSelection()
+    const { anchorNode, focusNode } = selection ?? {}
+    if (!selection || !anchorNode || !focusNode || !label.contains(anchorNode) || label.contains(focusNode)) return
+    const after = focusNode.compareDocumentPosition(label) & Node.DOCUMENT_POSITION_PRECEDING
+    selection.extend(label, after ? label.childNodes.length : 0)
+  }
+  label.addEventListener('beforeinput', beforeInput)
+  label.addEventListener('dragstart', dragStart)
+  label.addEventListener('cut', cut)
+  document.addEventListener('selectionchange', clamp)
+  return () => {
+    label.removeEventListener('beforeinput', beforeInput)
+    label.removeEventListener('dragstart', dragStart)
+    label.removeEventListener('cut', cut)
+    document.removeEventListener('selectionchange', clamp)
+  }
+}
+
+function navigateLabel(e: KeyboardEvent, label: HTMLElement) {
+  const selection = label.ownerDocument.getSelection()
+  if (!selection) return
+  const mod = e.ctrlKey || e.metaKey
+  if (mod && e.key.toLowerCase() === 'a' && !(isMac() && e.ctrlKey && !e.metaKey)) {
+    e.preventDefault()
+    selection.selectAllChildren(label)
+    return
+  }
+  if (isMac() && e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'o') {
+    e.preventDefault()
+    return
+  }
+  if (stopsAtEdge(e, label, selection)) return
+  const movement = movementFor(e)
+  if (!movement) {
+    if (e.key === 'Backspace' || e.key === 'Delete' || (mod && e.key.length === 1)) keepSpacesUntil('beforeinput', label)
+    return
+  }
+  const jumps = movement[1] === 'label' || movement[1] === 'paragraphboundary' || movement[1] === 'paragraphstep'
+  if (!jumps && typeof selection.modify !== 'function') return
+  const release = keepSpaces(label, selection)
+  const { lineBreak } = label.style
+  if (label.matches('.mw-inplace-editor')) label.style.lineBreak = ''
+  try {
+    moveCaret(e, label, selection, movement)
+  } finally {
+    label.style.lineBreak = lineBreak
+    release()
+  }
+}
+
+function lineTop(line: Element) {
+  if (line.localName !== 'tspan') return line.getBoundingClientRect().top
+  const range = document.createRange()
+  range.selectNodeContents(line)
+  return range.getBoundingClientRect().top
+}
+
+function glyphSpan(text: Element) {
+  const range = document.createRange()
+  const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT)
+  const runs: DOMRect[] = []
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    range.selectNodeContents(node)
+    runs.push(...range.getClientRects())
+  }
+  const left = Math.min(...runs.map(run => run.left))
+  return { left, width: Math.max(...runs.map(run => run.right)) - left }
+}
+
+interface LabelHit {
+  offset: number
+  offsetAt: (point: MouseEvent) => number
+  word: () => [number, number]
+}
+
+const OPTIONAL_LABELS = new Set(['setEdgeLabel', 'st.setTransitionLabel', 'cl.setRelationLabel', 'er.setRelationLabel', 'seq.setEventText'])
+const EMPTY_LABEL = "This label can't be empty. Type some text or press Escape to cancel."
+
+const LIVE_OVERLAY_OPS = new Set(['renameNode', 'setEdgeLabel', 'st.setStateLabel', 'st.setTransitionLabel'])
+
+const DRAWN_PARTS = 'text, foreignObject, g[role="math"], g[transform^="scale("]'
+
+function drawnParts(root: Element) {
+  if (root.matches('text, foreignObject, .html-label')) return [root]
+  if (root.matches('g.cluster, g.pele-cluster')) return [...root.querySelectorAll('.cluster-label, .pele-cluster-label, :scope > text')]
+  return [...root.querySelectorAll(DRAWN_PARTS)].filter(part => !part.closest(ROW))
+}
+
+function drawnLines(parts: Element[]) {
+  const rects: DOMRect[] = []
+  for (const part of parts) {
+    if (part.matches('g[role="math"], g[transform^="scale("]')) rects.push(part.getBoundingClientRect())
+    else {
+      const range = document.createRange()
+      range.selectNodeContents(part)
+      rects.push(...range.getClientRects())
+    }
+  }
+  const boxes = rects.filter(rect => rect.width && rect.height).sort((a, b) => a.top - b.top)
+  let lines = 0
+  let bottom = -Infinity
+  for (const box of boxes) {
+    if (box.top + box.height / 2 > bottom) lines++
+    bottom = Math.max(bottom, box.bottom)
+  }
+  const left = Math.min(...boxes.map(box => box.left))
+  const right = Math.max(...boxes.map(box => box.right))
+  return { lines, width: boxes.length ? right - left : 0 }
+}
+
+function diagramScale(svg: SVGSVGElement) {
+  const matrix = screenMatrix(svg)
+  return matrix ? Math.hypot(matrix.a, matrix.b) : 1
+}
+
+function drawnWrapWidth(parts: Element[], svg: SVGSVGElement) {
+  const fit = drawnLines(parts)
+  return fit.lines > 1 ? fit.width / diagramScale(svg) : null
+}
+
+function labelHitAt(target: EventTarget | null, event: MouseEvent, written = ''): LabelHit | null {
+  const label = target instanceof Element && target.closest('[contenteditable="true"], text, foreignObject')
+  if (!label) return null
+  const { clientX: x, clientY: y } = event
+  const caret = label.localName === 'text' ? null : document.caretPositionFromPoint?.(x, y)
+  const range = document.createRange()
+  const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT)
+  const boxes: DOMRect[] = []
+  let text = ''
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (!(node instanceof Text)) continue
+    if (text && node.parentElement?.matches('tspan[x]') && /\s/.test(written.charAt(text.length))) {
+      text += ' '
+      boxes.push(new DOMRect())
+    }
+    text += node.data
+    range.selectNodeContents(node)
+    const line = range.getBoundingClientRect()
+    for (let i = 0; i < node.length; i++) {
+      range.setStart(node, i)
+      range.setEnd(node, i + 1)
+      const box = range.getBoundingClientRect()
+      const displaced = box.top < line.top - 1 || box.bottom > line.bottom + 1
+      boxes.push(displaced ? new DOMRect(box.left, line.top, box.width, line.height) : box)
+    }
+  }
+  const offsetAt = ({ clientX, clientY }: MouseEvent) => {
+    let bottom: number | undefined
+    let end = boxes.length
+    for (const [index, box] of boxes.entries()) {
+      if (!box.width || clientY > box.bottom) continue
+      if (bottom !== undefined && (box.top + box.bottom) / 2 >= bottom) break
+      if (clientX < (box.left + box.right) / 2) return index
+      bottom ??= box.bottom
+      end = index + 1
+    }
+    return end
+  }
+  let offset = offsetAt(event)
+  if (caret && label.contains(caret.offsetNode)) {
+    range.selectNodeContents(label)
+    range.setEnd(caret.offsetNode, caret.offset)
+    offset = range.toString().length
+  }
+  return {
+    offset,
+    offsetAt,
+    word() {
+      const index = boxes.findIndex(box => box.left <= x && x < box.right && box.top <= y && y <= box.bottom)
+      const words = new Intl.Segmenter(undefined, { granularity: 'word' }).segment(text)
+      const word = words.containing(index < 0 ? Math.min(offset, text.length - 1) : index)
+      return word ? [word.index, word.index + word.segment.length] : [offset, offset]
+    },
+  }
 }
 
 /**
@@ -306,17 +805,19 @@ interface LiveEdit {
  * the browser split into several text nodes (or that contains `<br>`) would
  * restore the caret into the wrong word.
  */
-function caretOffsetWithin(root: HTMLElement): number {
+function caretOffsetWithin(root: Element, focus = false): number {
   const sel = window.getSelection()
-  if (!sel?.anchorNode || !root.contains(sel.anchorNode)) return -1
+  if (!sel) return -1
+  const node = focus ? sel.focusNode : sel.anchorNode
+  if (!node || !root.contains(node)) return -1
   const range = document.createRange()
   range.selectNodeContents(root)
-  range.setEnd(sel.anchorNode, sel.anchorOffset)
+  range.setEnd(node, focus ? sel.focusOffset : sel.anchorOffset)
   return range.toString().length
 }
 
 /** place a collapsed caret at an absolute text offset within `root` */
-function placeCaretAt(root: HTMLElement, offset: number) {
+function placeCaretAt(root: Element, offset: number, extend = false) {
   const sel = window.getSelection()
   if (!sel) return
   const range = document.createRange()
@@ -326,6 +827,7 @@ function placeCaretAt(root: HTMLElement, offset: number) {
   while (node) {
     const len = node.textContent?.length ?? 0
     if (remaining <= len) {
+      if (extend) return sel.extend(node, remaining)
       range.setStart(node, remaining)
       range.collapse(true)
       sel.removeAllRanges()
@@ -349,13 +851,16 @@ function placeCaretAt(root: HTMLElement, offset: number) {
 export class MermaidCanvasView {
   readonly editor: MermaidWysiwygEditor
   readonly container: HTMLElement
-  private mermaid: MermaidLike
+  private readonly mermaid?: MermaidLike
+  private renderer: RendererAdapter
   private mermaidConfig: Record<string, unknown>
   private svgHost: HTMLElement
   private overlayHost: HTMLElement
   private errorBadge: HTMLElement
-  private correlation: Correlation | null = null
-  private seqCorrelation: SequenceCorrelation | null = null
+  private actionStatus = document.createElement('div')
+  private deletionPreview: { result: ParseResult; id: string; allowed: boolean } | null = null
+  private correlation: Correlation<Element> | null = null
+  private seqCorrelation: SequenceCorrelation<SVGGeometryElement> | null = null
   private popover: Popover
   private plusButtons: HTMLElement[] = []
   private plusMenu: HTMLElement | null = null
@@ -376,62 +881,121 @@ export class MermaidCanvasView {
   /** our own pan/zoom writes must not trip the external-transform observer */
   private applyingOwnTransform = false
   /** which of an entity's twin elements the user clicked (popover anchor) */
-  private popoverAnchorPick: { entityId: string; index: number } | null = null
+  private popoverAnchorPick: AnchorPick | null = null
   private tool: Tool = 'select'
   private readOnly: boolean
   private debounceMs: number
   private defaultEdge: { line?: EdgeLine; arrowEnd?: EdgeArrow }
   private hooks: ViewHooks
   private renderTimer: ReturnType<typeof setTimeout> | null = null
+  private rendering: Promise<void> | null = null
+  private readonly drawingWaiters = new Set<() => void>()
   private lastRenderedCode = ''
   private disposers: Array<() => void> = []
   private listeners = new Map<keyof ViewEventMap, Set<(p: never) => void>>()
   private connectSource: string | null = null
   private suppressNextClick = false
-  // touch double-tap → double-click fallback (mobile Safari doesn't reliably
-  // synthesize dblclick from taps)
-  private lastPointerWasTouch = false
-  private tapTracker: { entity: string; time: number } | null = null
-  private suppressDblClickUntil = 0
+  private readonly pressHistory = new PressHistory()
+  private backgroundPress?: PointerEvent
+  private press: CanvasPress | null = null
+  private lastTap: Tap | null = null
+  private earlierTap: Tap | null = null
+  private handledPress = false
+  private handledDouble = false
+  private pressedEntity?: string
+  private pressedButton = false
   private ghostPath: SVGLineElement | null = null
   private dragEvent: string | null = null
   private dragStartY = 0
   private dragging = false
   private dropIndicator: HTMLElement | null = null
   private dropSlots: Array<{ y: number; afterEvent: string | null }> = []
+  private overlayEntity: string | null = null
+  private readonly changingIds = new Set<string>()
+  private drawingReplaced = false
+  private removingEntities = false
+  private commitOverlay: (() => void) | null = null
+  private overlayDraft: {
+    original: string
+    row: boolean
+    follow: RowTarget | null
+    edit: () => CanvasEdit | null
+    cancel: (escape: boolean) => void
+    line: boolean
+    known: ((text: string) => boolean) | null
+    written: () => boolean
+    rebase: () => void
+  } | null = null
+  private overlayHeld = false
+  private noticeTimer: ReturnType<typeof setTimeout> | null = null
+  private submission: LabelSubmission | null = null
+  private pendingPick: AnchorPick | null = null
+  private pendingInput: QueuedLabel | null = null
+  private readonly heldCaret: HeldCaret
   private inlineInput: HTMLElement | null = null
-  private inlineHidden: { el: HTMLElement | SVGElement; prevVisibility: string } | null = null
+  private positionOverlay: (() => void) | null = null
+  private revealOverlay: (() => void) | null = null
+  private overlayPreview = false
+  private chartPreviewCode: string | null = null
+  private inlineHidden: { el: HTMLElement | SVGElement; prevVisibility: string }[] = []
   private pendingEditEntity: string | null = null
+  private pendingEditLine = false
+  private readonly writes: CanvasWrites
+  private pendingReveal: { id: string; code: string; camera: number; created?: boolean } | null = null
   private inPlaceSession: {
     entityId: string
     labelSelector: string
+    mode: LabelMode
     original: string
+    originalText: string
     originalNodes: Node[]
     openedOn: HTMLElement
     lastCommitted: string
-    caretOffset: number
-    commitValue: (v: string) => void
+    opened: string
+    written: Set<string>
+    caret: CaretSelection | null
+    operation: (text: string) => EditorOp
+    history: EditSession | null
+    ownedCode: string
     liveTimer: ReturnType<typeof setTimeout> | null
     /** the label element the session is currently attached to */
     label: HTMLElement | null
     /** finish the session from outside the attach closure (commit or revert) */
     finish: ((outcome: InPlaceOutcome) => void) | null
-    layout: LiveLayout | null
-    calibration: { x: number; y: number } | null
+    write: (() => void) | null
+    rebase: (() => void) | null
+    layout: OpeningLayout | null
     layoutTouched: boolean
+    pending: PendingLabel | null
+    undo: LabelHistory | null
+    row: RowTarget | null
   } | null = null
   private liveLayoutSeq = 0
-  private pendingViewAnchor: { entityId: string; at: { x: number; y: number } } | null = null
+  private pendingPreview: (() => Promise<void>) | null = null
+  private previewRunning = false
+  private previewCost = 0
+  private tearingDown = false
+  private composing = false
+  private previewPause: ReturnType<typeof setTimeout> | null = null
+  private waiting: WaitingLabel | null = null
+  private codeSeen = ''
   private lastError: string | null = null
   /** a render was requested while an in-place edit was typing; applied on finish */
   private renderHeldByEdit = false
+  private overlayLive: { history: EditSession | null; stop: () => void; write: () => void } | null = null
+  private disposeOverlaySeal: (() => void) | null = null
   // pan/zoom state (only used when options.panZoom is set)
   private panZoomEnabled: boolean
   private zoomScale = 1
   private zoomTx = 0
   private zoomTy = 0
-  /** the user panned/zoomed — keep their viewport across re-renders */
-  private hasUserView = false
+  private needsFit = true
+  private checkVisibilityAfterChange = false
+  private followFit = true
+  private refitAfterEdit = false
+  private cameraRevision = 0
+  private waitingPan = { x: 0, y: 0, camera: 0 }
+  private preserveFitAt: number | null = null
   private svgSize: { width: number; height: number } | null = null
   private panSession: { pointerId: number; x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
   private zoomControls: HTMLElement | null = null
@@ -441,7 +1005,13 @@ export class MermaidCanvasView {
   private awaitingFonts = false
   private destroyed = false
 
-  constructor(options: ViewOptions) {
+  constructor(options: ViewOptions | RendererViewOptions) {
+    if (Boolean(options.mermaid) === Boolean(options.renderer)) {
+      throw new Error('MermaidCanvasView: pass exactly one of `mermaid` or `renderer`')
+    }
+    if (options.renderer && options.mermaidConfig) {
+      throw new Error('MermaidCanvasView: pass `mermaidConfig` to the renderer when you create it')
+    }
     this.editor = options.editor
     this.container = options.container
     this.mermaid = options.mermaid
@@ -450,7 +1020,6 @@ export class MermaidCanvasView {
     this.debounceMs = options.debounceMs ?? 200
     this.defaultEdge = options.defaultEdge ?? {}
     this.hooks = options.hooks ?? {}
-    this.mermaidConfig = { startOnLoad: false, ...options.mermaidConfig }
 
     if (!styleInjected) {
       const style = document.createElement('style')
@@ -468,39 +1037,240 @@ export class MermaidCanvasView {
     this.svgHost = document.createElement('div')
     this.svgHost.className = 'mw-svg-host'
     this.overlayHost = document.createElement('div')
+    this.overlayHost.addEventListener('click', event => {
+      if (handledClicks.has(event)) return
+      if (event.target instanceof Element && event.target.closest('.mw-popover')) this.clearLifelineUi()
+      if (event.target instanceof Element && event.target.closest('button:enabled:not(.has-panel)')) this.focusCanvas()
+    }, true)
+    this.actionStatus.className = 'mw-action-status'
+    this.actionStatus.setAttribute('role', 'status')
+    this.overlayHost.append(this.actionStatus)
     this.errorBadge = document.createElement('div')
     this.errorBadge.className = 'mw-error-badge'
     this.errorBadge.style.display = 'none'
     this.container.append(this.svgHost, this.overlayHost, this.errorBadge)
-    this.popover = new Popover(this.overlayHost)
+    this.popover = new Popover(this.overlayHost, (id, title, panel) => this.chooseAction(id, title, panel))
+    this.heldCaret = new HeldCaret(this.container)
 
-    this.mermaid.initialize(this.mermaidConfig)
+    this.renderer = options.renderer ?? mermaidAdapter(options.mermaid, options.mermaidConfig)
+    this.writes = CanvasWrites.for(this.editor)
+    this.mountWrites()
+    this.disposers.push(() => this.writes.unmount(this))
+    this.mermaidConfig = this.renderer.mermaidConfig ?? {}
 
+    let ownedFocus = false
+    const trackFocus = (event: FocusEvent) => {
+      ownedFocus = event.composedPath().includes(this.container)
+      if (ownedFocus) this.clearOutsideSelection()
+    }
+    document.addEventListener('focusin', trackFocus, true)
+    this.codeSeen = this.editor.code
     this.disposers.push(
-      this.editor.on('change', () => this.scheduleRender()),
-      this.editor.on('selectionChange', () => this.applySelectionStyles()),
+      () => document.removeEventListener('focusin', trackFocus, true),
+      this.editor.on('external', code => {
+        const queuedTyping = this.pendingInput?.typed
+        this.pendingInput?.release()
+        if (queuedTyping) this.announce(`Discarded "${queuedTyping}": the diagram was replaced while it was waiting.`)
+        this.pendingEditEntity = null
+        this.pendingPick = null
+        if (this.press || this.lastTap) this.cancelPress()
+        if (code === this.editor.code) {
+          if (this.keepsLabel(new Map())) return this.rebaseLabel()
+          const lost = this.externalLoss()
+          const focused = this.container.contains(document.activeElement)
+          this.inPlaceSession?.finish?.('stop')
+          this.closeInlineEditor(focused)
+          if (focused) this.focusCanvas()
+          if (lost) this.announceDiscard(lost)
+        }
+      }),
+      this.editor.on('change', ({ origin, code, edits, idRemap, sourceReplaced }) => {
+        const before = this.codeSeen
+        this.codeSeen = code
+        const outside = !this.writes.causedBy(this)
+        const kept = outside && !sourceReplaced && this.keepsLabel(idRemap, edits, before)
+        const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
+        const focus = document.activeElement
+        const returnFocus = discarded && (focus === document.body || this.container.contains(focus) ||
+          (origin === 'history' && focus instanceof HTMLButtonElement))
+        const size = this.svgSize
+        this.preserveFitAt = origin === 'canvas' && size && this.lastRenderedCode && !this.inlineInput && !this.inPlaceSession &&
+          this.zoomTx >= 0 && this.zoomTy >= 0 &&
+          this.zoomTx + size.width * this.zoomScale <= this.container.clientWidth &&
+          this.zoomTy + size.height * this.zoomScale <= this.container.clientHeight ? this.cameraRevision : null
+        if (sourceReplaced) this.drawingReplaced = true
+        this.pressHistory.change(idRemap, this.drawingReplaced)
+        this.removingEntities = this.remapTargets(idRemap, sourceReplaced, kept) && origin === 'canvas'
+        if (kept) this.rebaseLabel()
+        this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
+        const [id] = this.editor.selection
+        if (this.panZoomEnabled && origin === 'canvas' && this.editor.selection.length === 1 &&
+          id.startsWith('node:') && this.correlation && !this.correlation.nodes.has(id)) {
+          this.pendingReveal = { id, code, camera: this.cameraRevision, created: true }
+        }
+        this.scheduleRender(origin === 'canvas' || origin === 'history')
+        if (origin === 'history' && ownedFocus && id && document.activeElement === document.body) this.focusCanvas()
+        if (discarded) {
+          if (returnFocus) this.focusCanvas()
+          this.announceDiscard(discarded)
+        }
+      }),
+      this.editor.on('selectionChange', ({ entityIds }) => {
+        if (entityIds.length && this.submission?.refused && !entityIds.includes(this.draftOwner())) this.discardDraft()
+        this.applySelectionStyles()
+      }),
     )
 
     const keydown = (e: KeyboardEvent) => this.onKeyDown(e)
     this.container.addEventListener('keydown', keydown)
     this.disposers.push(() => this.container.removeEventListener('keydown', keydown))
 
-    // interacting anywhere outside the canvas deselects: the popover, the
-    // lifeline plus-menu, and any open editing session must not linger while
-    // the user works elsewhere (e.g. a host app's own pan controls)
+    canvasEditors.set(this.container, this.editor)
+    this.disposers.push(() => canvasEditors.delete(this.container))
     const docPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node | null
-      if (!target || this.container.contains(target)) return
-      this.inPlaceSession?.finish?.('commit')
-      // the overlay editor commits itself via its own blur handler
+      if (!this.submission?.refused) this.setActionStatus('')
+      const path = e.composedPath()
+      const own = path.includes(this.container)
+      const shared = path.some(el => canvasEditors.get(el) === this.editor)
+      if (this.submission?.refused && !path.includes(this.submission.input)) {
+        const entity = this.entityHitFromEvent(e)
+        const action = path.some(el => el instanceof Element && el.matches('.mw-popover, .mw-plus-menu, .mw-lifeline-plus'))
+        if (shared && !entity && !action) {
+          e.preventDefault()
+          this.submission.input.focus({ preventScroll: true })
+          return
+        }
+        if (shared && (!own || action)) this.discardDraft()
+      }
+      if (own) {
+        this.clearOutsideSelection()
+        if (!path.some(el => el instanceof Element && el.matches('.mw-plus-menu, .mw-lifeline-plus'))) this.clearLifelineUi()
+        if (!this.panZoomEnabled && (e.target === this.svgHost || e.target === this.container)) {
+          this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+        }
+        return
+      }
+      const opening = this.editor.code
+      if (shared) {
+        if (!this.submission?.refused) this.inPlaceSession?.finish?.('commit')
+      } else this.flushEdits('leave')
       this.clearLifelineUi()
       this.popover.hide()
-      if (this.editor.selection.length) this.editor.clearSelection('canvas')
+      if (!this.editor.selection.length || shared) return
+      if (this.editor.code === opening) this.clearSelection()
+      else this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
     }
     // capture phase: other widgets on the page (e.g. CodeMirror) stop the
     // bubbling pointerdown before it would reach the document
     document.addEventListener('pointerdown', docPointerDown, true)
     this.disposers.push(() => document.removeEventListener('pointerdown', docPointerDown, true))
+    const windowBlur = (event: FocusEvent) => {
+      if (event.target === window) this.flushEdits('leave', false)
+    }
+    const pageHide = () => this.flushEdits('leave', false)
+    window.addEventListener('blur', windowBlur)
+    window.addEventListener('pagehide', pageHide)
+    this.disposers.push(() => {
+      window.removeEventListener('blur', windowBlur)
+      window.removeEventListener('pagehide', pageHide)
+    })
+
+    const claimClick = (event: MouseEvent) => {
+      if (!event.detail || !this.handledPress) return
+      handledClicks.add(event)
+      const entityId = this.pressedEntity
+      this.pressedEntity = undefined
+      if (this.pressedButton) event.stopPropagation()
+      else if (entityId) this.hooks.onEntityClick?.(entityId, event)
+    }
+    let selecting: HTMLElement | null = null
+    let pressedOutside = false
+    const holdSelection = (event: Event) => {
+      if (pressedOutside) event.preventDefault()
+    }
+    const startTextSelection = (event: MouseEvent) => {
+      selecting = null
+      pressedOutside = false
+      if (event.button !== 0 || !(event.target instanceof Node)) return
+      if (event.detail >= 2 && this.press?.button && this.continueToolbarTap(this.press.down, true)) {
+        event.preventDefault()
+        return
+      }
+      const label = this.inlineInput ?? this.inPlaceSession?.label
+      if (!label || label !== document.activeElement) return
+      if (!label.contains(event.target)) {
+        if (this.handledDouble) event.preventDefault()
+        else {
+          pressedOutside = true
+          const selection = document.getSelection()
+          if (selection && (label.contains(selection.anchorNode) || label.contains(selection.focusNode))) selection.removeAllRanges()
+        }
+        return
+      }
+      if (event.detail >= 3) {
+        event.preventDefault()
+        label.ownerDocument.getSelection()?.selectAllChildren(label)
+        return
+      }
+      if (event.detail !== 1 || event.shiftKey) return
+      selecting = label
+      const selection = document.getSelection()
+      if (selection && !selection.isCollapsed && label.contains(selection.anchorNode) && label.contains(selection.focusNode)) {
+        selection.removeAllRanges()
+      }
+    }
+    const finishTextSelection = (event: MouseEvent) => {
+      pressedOutside = false
+      const label = selecting
+      selecting = null
+      if (!label || document.activeElement !== label || !label.isConnected) return
+      const box = label.getBoundingClientRect()
+      if (event.clientX >= box.left && event.clientX <= box.right &&
+        event.clientY >= box.top && event.clientY <= box.bottom) return
+      const hit = labelHitAt(label, event)
+      if (hit && caretOffsetWithin(label) >= 0) placeCaretAt(label, hit.offsetAt(event), true)
+    }
+    document.addEventListener('mouseup', finishTextSelection, true)
+    document.addEventListener('selectstart', holdSelection, true)
+    this.container.addEventListener('mousedown', startTextSelection, true)
+    const backgroundDouble = (e: MouseEvent) => {
+      const svg = this.svg
+      const target = e.target instanceof Element ? e.target : null
+      if (!svg || !target || svg.contains(target) || this.readOnly) return
+      if (this.overlayHost.contains(target) && (!target.closest('.mw-popover') || target.closest('button, input, textarea, [contenteditable=true]'))) return
+      this.redirectDouble(e, svg, null)
+    }
+    this.container.addEventListener('dblclick', backgroundDouble)
+    this.disposers.push(() => this.container.removeEventListener('dblclick', backgroundDouble))
+    this.container.addEventListener('pointerdown', this.startPress, true)
+    this.container.addEventListener('click', claimClick, true)
+    const holdLinks = (event: MouseEvent) => {
+      const svg = this.svg
+      const target = event.target instanceof Element ? event.target : null
+      if (this.readOnly || !svg || !target || !svg.contains(target)) return
+      const link = target.closest('a')
+      const bound = !link && target.closest('.clickable')
+      if (!link && !bound) return
+      event.preventDefault()
+      if (!bound) return
+      event.stopPropagation()
+      if (!handledClicks.has(event)) this.onSvgClick(event)
+    }
+    this.svgHost.addEventListener('click', holdLinks, true)
+    this.disposers.push(() => this.svgHost.removeEventListener('click', holdLinks, true))
+    document.addEventListener('pointermove', this.movePress, true)
+    document.addEventListener('pointerup', this.finishPress, true)
+    document.addEventListener('pointercancel', this.finishPress, true)
+    this.disposers.push(() => {
+      document.removeEventListener('mouseup', finishTextSelection, true)
+      document.removeEventListener('selectstart', holdSelection, true)
+      this.container.removeEventListener('mousedown', startTextSelection, true)
+      this.container.removeEventListener('pointerdown', this.startPress, true)
+      this.container.removeEventListener('click', claimClick, true)
+      document.removeEventListener('pointermove', this.movePress, true)
+      document.removeEventListener('pointerup', this.finishPress, true)
+      document.removeEventListener('pointercancel', this.finishPress, true)
+    })
 
     if (this.panZoomEnabled) this.setupPanZoom()
 
@@ -532,14 +1302,101 @@ export class MermaidCanvasView {
     this.emit('toolChange', tool)
   }
 
+  private mountWrites() {
+    this.writes.mount(this, {
+      renderer: this.renderer,
+      drawing: this.settledDrawing,
+      shown: () => this.svg && this.lastRenderedCode && !this.chartPreviewCode && !this.overlayPreview && !this.drawingReplaced
+        ? { code: this.lastRenderedCode, svg: this.svg } : null,
+      writable: () => !this.destroyed && !this.readOnly,
+      discardDraft: () => this.discardDraft(),
+      lost: name => this.announceDiscard(name),
+      undrawable: name => this.announce('Kept the edit to ' + name + ', but it cannot be applied safely. Fix it in the diagram source.'),
+      warn: () => this.setActionStatus('Saved. The renderer hides part of this label. Edit again to see the full text.'),
+    })
+  }
+
+  private readonly settledDrawing = (source: string) =>
+    !this.inlineInput && !this.inPlaceSession && source === this.lastRenderedCode ? this.svg : null
+
+  commitEdit(): Promise<boolean> {
+    const mark = this.writes.refusalMark
+    this.inPlaceSession?.finish?.('commit')
+    this.commitOverlay?.()
+    return this.writes.settled(mark)
+  }
+
+  private flushEdits(mode: FlushMode, close = true) {
+    if (this.submission?.refused) {
+      if (mode === 'destroy' && close) this.discardDraft()
+      return
+    }
+    try {
+      if (close) {
+        this.inPlaceSession?.finish?.('commit')
+        this.commitOverlay?.()
+      } else {
+        this.inPlaceSession?.write?.()
+        if (this.overlayLive) this.overlayLive.write()
+        else this.commitOverlay?.()
+      }
+      this.writes.flush(this, mode)
+    } catch (error) {
+      if (close) {
+        this.inPlaceSession?.finish?.('stop')
+        this.closeInlineEditor(false)
+      }
+      throw error
+    }
+  }
+
+  private sharesEditor(node: Node | null) {
+    for (let el = node; el; el = el.parentNode) if (canvasEditors.get(el) === this.editor) return true
+    return false
+  }
+
+  private openInput() {
+    return this.inPlaceSession?.label ?? this.inlineInput
+  }
+
+  private leavesCanvas(event: FocusEvent) {
+    const next = event.relatedTarget
+    return next instanceof Node ? !this.sharesEditor(next) : !document.hasFocus()
+  }
+
+  private reopenDraft(entityId: string, draft: Node[]) {
+    void this.render().then(() => {
+      if (this.destroyed || this.inlineInput || this.inPlaceSession || !this.editor.entityExists(entityId)) return
+      const elsewhere = document.activeElement
+      this.editEntityLabel(entityId)
+      const input = this.openInput()
+      if (!input) return
+      input.replaceChildren(...draft)
+      this.keepDraft(input)
+      if (elsewhere instanceof HTMLElement && elsewhere !== document.body && !this.container.contains(elsewhere)) {
+        elsewhere.focus({ preventScroll: true })
+      }
+    })
+  }
+
+  whenWritesSettle(): Promise<boolean> {
+    return this.writes.settled()
+  }
+
   setReadOnly(readOnly: boolean) {
+    const lost = readOnly ? this.externalLoss() : null
     this.readOnly = readOnly
     this.container.classList.toggle('mw-readonly', readOnly)
-    if (readOnly) this.inPlaceSession?.finish?.('stop')
+    if (readOnly) {
+      this.cancelPress()
+      this.plusDragCleanup?.()
+      this.inPlaceSession?.finish?.('stop')
+    }
     this.closeInlineEditor(false)
     this.cancelConnect()
     this.clearLifelineUi()
     this.updatePopover()
+    if (lost) this.announceDiscard(lost)
   }
 
   /** Replace the interaction hooks (bindings re-apply this when props change). */
@@ -553,8 +1410,10 @@ export class MermaidCanvasView {
 
   /** Re-initialize mermaid with new config (e.g. theme) and re-render. */
   setMermaidConfig(config: Record<string, unknown>) {
+    if (!this.mermaid) return
     this.mermaidConfig = { ...this.mermaidConfig, ...config }
-    this.mermaid.initialize(this.mermaidConfig)
+    this.renderer = mermaidAdapter(this.mermaid, this.mermaidConfig)
+    this.mountWrites()
     this.lastRenderedCode = ''
     void this.render()
   }
@@ -562,12 +1421,113 @@ export class MermaidCanvasView {
   /** Add a node and immediately open its inline label editor. */
   addNode(shape: ShapeId = 'rect', label = 'New node') {
     if (this.readOnly) return
-    const res = this.editor.dispatch({ type: 'addNode', shape, label })
-    const created = res?.created?.[0]
-    if (created) this.pendingEditEntity = created
+    this.addAndEdit({ type: 'addNode', shape, label })
   }
 
-  private scheduleRender() {
+  private addAndEdit(op: EditorOp) {
+    this.discardDraft()
+    this.dispatch(op, 'add this item', result => {
+      this.pendingEditEntity = result.created?.[0] ?? null
+      this.pendingEditLine = false
+    })
+  }
+
+  private keepsLabel(ids: IdRemap, edits: TextEdit[] = [], before = this.editor.code) {
+    const session = this.inPlaceSession
+    const entityId = session ? session.entityId : this.overlayEntity
+    const typing = !!session?.label && session.label.contains(document.activeElement)
+    const known = session ? (text: string) => typing ? session.written.has(text) : text === session.lastCommitted : this.overlayDraft?.known
+    const row = session ? session.row : this.overlayDraft?.follow
+    if (row) {
+      const line = this.followLine(row.line, edits, before)
+      const text = line === null ? null : row.read(this.editor.result, line)
+      if (line === null || text === null || !known?.(text)) return false
+      row.line = line
+      return true
+    }
+    if (!entityId || !known || (ids.has(entityId) && ids.get(entityId) !== entityId)) return false
+    const label = this.labelTarget(entityId, null, !session && !!this.overlayDraft?.line)?.current
+    return this.editor.entityExists(entityId) && label !== undefined && known(label)
+  }
+
+  private resubmit(input: HTMLElement, submit: () => void) {
+    const prior = this.submission
+    if (prior?.input !== input || prior.refused) return false
+    this.resetSubmission(input)
+    submit()
+    const cancels = (prior.cancels ?? 0) + 1
+    const since = prior.since ?? performance.now()
+    if (this.submission?.input === input) Object.assign(this.submission, { since, cancels })
+    if (cancels >= RESUBMIT_LIMIT.cancels || performance.now() - since > RESUBMIT_LIMIT.ms) {
+      queueMicrotask(() => {
+        if (!this.destroyed) this.writes.flush(this, 'leave')
+      })
+    }
+    return true
+  }
+
+  private rebaseLabel() {
+    if (this.inPlaceSession) this.inPlaceSession.rebase?.()
+    else this.overlayDraft?.rebase()
+  }
+
+  private remapTargets(ids: IdRemap, replaced: boolean, kept = false) {
+    if (replaced || (this.pendingPick && ids.get(this.pendingPick.entityId) === null)) this.pendingInput?.release()
+    let removed = false
+    for (const [id, next] of ids) {
+      if (next === null) removed = true
+      if (id === next && !replaced) continue
+      this.changingIds.add(id)
+      if (next) this.changingIds.add(next)
+    }
+    for (const press of [this.lastTap, this.press]) {
+      if (!press) continue
+      const next = remapSelection([press.pick.entityId], ids)?.[0]
+      if (!next || replaced) {
+        if (press === this.press) {
+          if (!this.press.button && !replaced) this.clearSelection()
+          this.cancelPress()
+        } else this.lastTap = null
+      } else {
+        press.pick.entityId = next
+        if (press === this.press) {
+          if (this.connectSource) this.connectSource = next
+          if (this.dragEvent) this.dragEvent = next
+        }
+      }
+    }
+    const pick = this.popoverAnchorPick
+    if (pick) {
+      const next = ids.get(pick.entityId)
+      this.popoverAnchorPick = next && !replaced ? { ...pick, entityId: next } : null
+    }
+    if (this.pendingEditEntity) this.pendingEditEntity = ids.get(this.pendingEditEntity) ?? null
+    const session = this.inPlaceSession
+    if (session && !kept && (replaced || !session.history?.previewResult(null) ||
+      (ids.has(session.entityId) && ids.get(session.entityId) !== session.entityId))) session.finish?.('stop')
+    const entity = this.overlayEntity
+    const typing = !replaced && !!this.overlayLive?.history?.previewResult(null) &&
+      !(entity && ids.has(entity) && ids.get(entity) !== entity)
+    if (this.inlineInput && !typing && !kept) this.closeInlineEditor(false)
+    return removed
+  }
+
+  private get stalePeleDiagram() {
+    return this.renderer.id === 'pele' && this.editor.code !== this.lastRenderedCode
+  }
+
+  private scheduleRender(immediate = false) {
+    if (!this.submission?.refused) this.setActionStatus('')
+    if (this.stalePeleDiagram) {
+      this.updatePopover()
+      this.clearLifelineUi()
+      if (!this.press && (this.connectSource || this.dragEvent)) this.cancelPress()
+    }
+    if (immediate && !this.inPlaceSession) {
+      this.updatePopover()
+      void this.render()
+      return
+    }
     if (this.renderTimer) clearTimeout(this.renderTimer)
     this.renderTimer = setTimeout(() => void this.render(), this.debounceMs)
   }
@@ -611,15 +1571,10 @@ export class MermaidCanvasView {
       }
       if (e.button !== 0) return
       if (this.tool === 'connect' || e.altKey) return
-      if (this.inlineInput || this.inPlaceSession) return
       const target = e.target as Element | null
-      if (!target || !this.svgHost.contains(target)) return
-      // background only — entity presses belong to select/drag gestures
-      let el: Element | null = target
-      while (el && el !== this.container) {
-        if (el.getAttribute?.('data-mw-entity')) return
-        el = el.parentElement
-      }
+      if (this.press || !target) return
+      if (this.backgroundPress !== e && (!this.svgHost.contains(target) || this.entityHitFromEvent(e))) return
+      if (this.inlineInput || this.inPlaceSession) e.preventDefault()
       this.panSession = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, tx: this.zoomTx, ty: this.zoomTy, moved: false }
     }
     const onMove = (e: PointerEvent) => {
@@ -651,9 +1606,12 @@ export class MermaidCanvasView {
         this.popover.hide()
       }
       if (pan.moved) {
-        this.zoomTx = pan.tx + dx
-        this.zoomTy = pan.ty + dy
-        this.hasUserView = true
+        this.pressHistory.moved()
+        this.followFit = false
+        const scale = hostScale(this.container)
+        this.zoomTx = pan.tx + dx / scale
+        this.zoomTy = pan.ty + dy / scale
+        this.cameraRevision++
         this.applyViewTransform()
       }
     }
@@ -669,7 +1627,9 @@ export class MermaidCanvasView {
       if (pan.moved) {
         this.suppressNextClick = true
         this.updatePopover()
-      } else if (this.editor.selection.length) {
+      } else if (e.type === 'pointerup') {
+        if (this.submission?.refused) return
+        this.commitEdit()
         // Background tap that never became a pan — treat as "tap outside" and
         // dismiss the current selection + popover. The SVG's own click handler
         // does this too, but only when the tap lands ON the SVG. In panzoom
@@ -677,7 +1637,7 @@ export class MermaidCanvasView {
         // padding), so taps on the empty margin only reach the host — the
         // click never bubbles to the SVG and the popover would otherwise
         // stay pinned to the selected node.
-        this.editor.clearSelection('canvas')
+        this.clearSelection()
       }
     }
     this.container.addEventListener('pointerdown', onDown)
@@ -693,28 +1653,47 @@ export class MermaidCanvasView {
 
     const controls = document.createElement('div')
     controls.className = 'mw-zoom-controls'
-    const btn = (title: string, iconMarkup: string, fn: () => void) => {
+    const btn = (title: string, iconMarkup: string, fn: () => void, fit = false) => {
       const b = document.createElement('button')
       b.type = 'button'
       b.className = 'mw-zoom-btn'
       b.title = title
       b.innerHTML = iconMarkup
-      b.addEventListener('pointerdown', (e) => e.stopPropagation())
+      b.addEventListener('pointerdown', (e) => {
+        e.stopPropagation()
+        if (this.inlineInput || this.inPlaceSession || this.pendingInput) e.preventDefault()
+      })
       b.addEventListener('click', (e) => {
         e.stopPropagation()
-        fn()
+        if ((!fit && !this.writes.pending) ||
+          ((this.inlineInput || this.inPlaceSession) && !this.submission)) fn()
+        else this.gesture(fn, undefined, 'camera')
       })
       controls.appendChild(b)
     }
     btn('Zoom out', ICONS.minus, () => this.zoomBy(1 / 1.25))
     btn('Zoom in', ICONS.plus, () => this.zoomBy(1.25))
-    btn('Fit diagram', ICONS.maximize, () => this.fitView())
+    btn('Fit diagram', ICONS.maximize, () => this.fitView(), true)
     this.container.appendChild(controls)
     this.zoomControls = controls
 
     if (typeof ResizeObserver !== 'undefined') {
+      let { clientWidth: width, clientHeight: height } = this.container
       const ro = new ResizeObserver(() => {
-        if (!this.hasUserView) this.fitView()
+        const { clientWidth, clientHeight } = this.container
+        const resized = clientWidth !== width || clientHeight !== height
+        width = clientWidth
+        height = clientHeight
+        if (!resized && !this.needsFit) return
+        const label = this.inPlaceSession?.label
+        if (!this.inPlaceSession && !this.inlineInput) {
+          if (this.needsFit || this.followFit) this.fitView()
+          return
+        }
+        this.refitAfterEdit ||= this.followFit
+        this.positionOverlay?.()
+        this.revealOverlay?.()
+        if (label) this.revealEdit(label, label)
       })
       ro.observe(this.container)
       this.disposers.push(() => ro.disconnect())
@@ -730,17 +1709,28 @@ export class MermaidCanvasView {
   private zoomAt(clientX: number, clientY: number, factor: number) {
     if (!this.panZoomEnabled) return
     const rect = this.container.getBoundingClientRect()
-    const px = clientX - rect.left
-    const py = clientY - rect.top
-    const next = Math.min(Math.max(this.zoomScale * factor, 0.1), 4)
+    const scale = hostScale(this.container)
+    const px = (clientX - rect.left) / scale
+    const py = (clientY - rect.top) / scale
+    const minimum = this.svgSize ? Math.min(0.1, this.fitScale(this.svgSize)) : 0.1
+    const next = Math.min(Math.max(this.zoomScale * factor, minimum), 4)
     const k = next / this.zoomScale
     if (k === 1) return
+    this.pressHistory.moved()
+    this.followFit = false
     this.zoomTx = px - (px - this.zoomTx) * k
     this.zoomTy = py - (py - this.zoomTy) * k
     this.zoomScale = next
-    this.hasUserView = true
+    this.cameraRevision++
     this.applyViewTransform()
     this.updatePopover()
+  }
+
+  private fitScale({ width, height }: { width: number; height: number }) {
+    const cw = this.container.clientWidth
+    const ch = this.container.clientHeight
+    const pad = Math.min(28, cw / 4, ch / 4)
+    return Math.min((cw - pad * 2) / width, (ch - pad * 2) / height, 2)
   }
 
   /** scale + center the diagram to the canvas (the default view) */
@@ -749,21 +1739,33 @@ export class MermaidCanvasView {
     const cw = this.container.clientWidth
     const ch = this.container.clientHeight
     if (!cw || !ch) return
-    const pad = 28
     const { width, height } = this.svgSize
-    const s = Math.min((cw - pad * 2) / width, (ch - pad * 2) / height)
-    this.zoomScale = Math.min(Math.max(s, 0.1), 2)
+    this.zoomScale = this.fitScale(this.svgSize)
     this.zoomTx = (cw - width * this.zoomScale) / 2
     this.zoomTy = (ch - height * this.zoomScale) / 2
-    this.hasUserView = false
+    this.needsFit = false
+    this.refitAfterEdit = false
+    this.followFit = true
+    this.cameraRevision++
     this.applyViewTransform()
     this.updatePopover()
   }
 
+  private refitClosedEdit() {
+    if (!this.refitAfterEdit) return
+    queueMicrotask(() => {
+      if (!this.refitAfterEdit || this.destroyed || this.inPlaceSession || this.inlineInput) return
+      if (!this.followFit) this.refitAfterEdit = false
+      else if (!this.renderTimer && !this.rendering) this.fitView()
+    })
+  }
+
   private applyViewTransform() {
     if (!this.svg) return
+    this.clearLifelineUi()
     this.applyingOwnTransform = true
     this.svg.style.transform = `translate(${this.zoomTx}px, ${this.zoomTy}px) scale(${this.zoomScale})`
+    this.positionOverlay?.()
     // mutation records for this write are delivered in a microtask queued at
     // mutation time — before this one — so the observer still sees the flag
     queueMicrotask(() => {
@@ -792,12 +1794,47 @@ export class MermaidCanvasView {
     svg.style.width = `${width}px`
     svg.style.height = `${height}px`
     svg.style.maxWidth = 'none'
-    if (this.hasUserView) this.applyViewTransform()
-    else this.fitView()
+    svg.style.maxHeight = 'none'
+    const outside = (offset: number, size: number, viewport: number) =>
+      offset >= viewport || offset + size * this.zoomScale <= 0
+    const refit = this.checkVisibilityAfterChange && !this.inPlaceSession && !this.inlineInput &&
+      (this.followFit || outside(this.zoomTx, width, this.container.clientWidth) || outside(this.zoomTy, height, this.container.clientHeight))
+    this.checkVisibilityAfterChange = false
+    if (this.needsFit || refit) this.fitView()
+    else {
+      if (this.preserveFitAt === this.cameraRevision && !this.inlineInput && !this.pendingReveal) {
+        const right = this.container.clientWidth - width * this.zoomScale
+        const bottom = this.container.clientHeight - height * this.zoomScale
+        if (right >= 0 && bottom >= 0) {
+          this.zoomTx = Math.min(this.zoomTx, right)
+          this.zoomTy = Math.min(this.zoomTy, bottom)
+        }
+      }
+      this.applyViewTransform()
+    }
+    this.preserveFitAt = null
   }
 
-  async render(): Promise<void> {
-    if (this.destroyed) return
+  private releaseDrawingWaiters() {
+    for (const resolve of this.drawingWaiters) resolve()
+    this.drawingWaiters.clear()
+  }
+
+  render(): Promise<void> {
+    this.releaseDrawingWaiters()
+    const work = this.draw()
+    this.rendering = work
+    const clear = () => {
+      if (this.rendering !== work) return
+      this.rendering = null
+      this.refitClosedEdit()
+    }
+    void work.then(clear, clear)
+    return work
+  }
+
+  private async draw(): Promise<void> {
+    if (this.destroyed || this.tearingDown) return
     if (this.renderTimer) {
       clearTimeout(this.renderTimer)
       this.renderTimer = null
@@ -805,29 +1842,48 @@ export class MermaidCanvasView {
     // typing in place must feel like a plain textbox: never swap the SVG out
     // from under an active session. Live commits keep the code surfaces in
     // sync; the canvas catches up the moment the session ends.
-    if (this.inPlaceSession) {
+    if (this.inPlaceSession || this.overlayLive?.history || this.overlayHeld) {
       this.renderHeldByEdit = true
-      void this.relayoutBehindSession()
       return
     }
     const code = this.editor.code
     const seq = ++this.renderSeq
+    if (!this.inlineInput && this.chartPreviewCode === code && this.svg) {
+      this.chartPreviewCode = null
+      this.removingEntities = false
+      this.pressHistory.unchanged()
+      this.lastRenderedCode = code
+      this.drawingReplaced = false
+      this.changingIds.clear()
+      this.applySelectionStyles()
+      this.editor.isolateListeners(() => this.editor.setDiagnostics([]))
+      this.emit('render', { ok: true })
+      return
+    }
     if (code === this.lastRenderedCode) {
+      this.removingEntities = false
+      this.pressHistory.unchanged()
+      if (this.drawingReplaced || this.changingIds.size) {
+        this.drawingReplaced = false
+        this.changingIds.clear()
+        this.applySelectionStyles()
+      }
       // an intervening failed parse can leave a stale error badge even though
       // the document is back to the last successfully rendered text (e.g. undo
       // right after a broken keystroke)
       if (this.lastError) {
         this.lastError = null
         this.errorBadge.style.display = 'none'
-        this.editor.setDiagnostics([])
+        this.editor.isolateListeners(() => this.editor.setDiagnostics([]))
         this.emit('render', { ok: true })
       }
       return
     }
-    const id = `mw-render-${++renderIdCounter}`
     try {
-      const svg = await this.renderMarkup(id, code)
-      if (seq !== this.renderSeq) return // stale
+      const [diagram, block] = await longestBlock(() => this.renderer.render(code))
+      this.previewCost = block
+      if (seq !== this.renderSeq || this.destroyed) return
+      if (code !== this.editor.code) return
       // an in-place edit may have kept typing since the live commit this render
       // came from — snapshot the label's real text and caret before the swap
       // destroys them, then reinject below so no keystroke is lost
@@ -840,7 +1896,7 @@ export class MermaidCanvasView {
         liveEdit = {
           value: readLabelSnapshot(editingLabel),
           nodes: [...editingLabel.childNodes],
-          caret: caretOffsetWithin(editingLabel),
+          selection: readSelection(editingLabel),
         }
         // a pending live-commit timer closes over the label we are about to
         // detach; the reinjection below reschedules it against the new one
@@ -849,19 +1905,47 @@ export class MermaidCanvasView {
           midFlightSession.liveTimer = null
         }
       }
+      this.chartPreviewCode = null
+      this.removingEntities = false
+      this.releaseWaiting()
+      if (!this.drawingReplaced) this.pressHistory.capture(this.svg, code, this.overlayHost, this.popover.activeOwner)
+      const inserted = insertDiagram(this.svgHost, diagram, this.renderer)
+      if (!inserted) throw new Error('The renderer returned no SVG')
+      this.svg = inserted
       this.lastRenderedCode = code
+      this.drawingReplaced = false
+      this.changingIds.clear()
       this.lastError = null
       this.errorBadge.style.display = 'none'
-      this.svgHost.innerHTML = svg
-      this.svg = this.svgHost.querySelector('svg')
       if (this.svg) {
+        if (!midFlightSession && !this.inlineInput) this.takeBackPan()
         if (this.panZoomEnabled) this.prepareSvgForPanZoom()
         else this.svg.style.maxWidth = '100%'
-        injectAnimationKeyframes(this.svg)
+        if (this.renderer.id === 'mermaid') injectAnimationKeyframes(this.svg)
         this.bindSvg()
-        this.holdPendingViewAnchor()
+        this.writes.drew(this, code, this.svg)
+        const reveal = this.pendingReveal
+        this.pendingReveal = null
+        if (reveal && reveal.code === code && reveal.camera === this.cameraRevision && !midFlightSession) {
+          const anchor = this.selectionAnchor(reveal.id) ?? this.entityElement(reveal.id)
+          if (anchor && (!reveal.created || this.editor.selection.includes(reveal.id))) {
+            this.revealEdit(null, anchor, reveal.created)
+          }
+        } else if (this.panZoomEnabled && this.editor.selection.length === 1) {
+          const id = this.editor.selection[0]
+          const selected = this.selectionAnchor(id) ?? this.entityElement(id)
+          if (selected) {
+            const box = selected.getBoundingClientRect()
+            const viewport = this.container.getBoundingClientRect()
+            const x = box.left + box.width / 2
+            const y = box.top + box.height / 2
+            if (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom) {
+              this.revealEdit(null, selected)
+            }
+          }
+        }
       }
-      this.editor.setDiagnostics([])
+      this.editor.isolateListeners(() => this.editor.setDiagnostics([]))
       this.emit('render', { ok: true })
       this.remeasureWhenFontsSettle()
       if (this.activeInPlaceSession()) {
@@ -869,47 +1953,18 @@ export class MermaidCanvasView {
       } else if (this.pendingEditEntity) {
         const entity = this.pendingEditEntity
         this.pendingEditEntity = null
-        if (this.editor.entityExists(entity)) this.editEntityLabel(entity)
+        if (this.editor.entityExists(entity)) this.editEntity(entity, null, this.pendingEditLine)
       }
     } catch (err) {
-      if (seq !== this.renderSeq) return
-      this.pendingViewAnchor = null
+      if (seq !== this.renderSeq || this.destroyed) return
+      this.releaseWaiting()
       const message = err instanceof Error ? err.message.split('\n')[0] : String(err)
       this.lastError = message
       this.errorBadge.textContent = `render error: ${message}`
       this.errorBadge.style.display = 'block'
-      const diag: Diagnostic = { message, span: null, severity: 'error', source: 'mermaid' }
-      this.editor.setDiagnostics([diag])
+      const diag: Diagnostic = { message, span: null, severity: 'error', source: this.renderer.id }
+      this.editor.isolateListeners(() => this.editor.setDiagnostics([diag]))
       this.emit('render', { ok: false, error: message })
-    }
-  }
-
-  private async renderMarkup(id: string, code: string): Promise<string> {
-    // mermaid.initialize writes a module-global config, so with more than one
-    // canvas on a page the last one to mount owns it and every other canvas
-    // renders with the wrong theme and layout. Re-assert ours here rather than
-    // trusting whatever was initialized in the constructor.
-    this.mermaid.initialize(this.mermaidConfig)
-    let scratchOuter: HTMLDivElement | null = null
-    let scratchHost: HTMLDivElement | undefined
-    if (typeof document !== 'undefined' && document.body) {
-      scratchOuter = document.createElement('div')
-      scratchOuter.className = 'mw-canvas'
-      scratchOuter.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none;'
-      scratchHost = document.createElement('div')
-      scratchHost.className = 'mw-svg-host'
-      scratchOuter.appendChild(scratchHost)
-      document.body.appendChild(scratchOuter)
-    }
-    try {
-      return (await this.mermaid.render(id, code, scratchHost)).svg
-    } catch (err) {
-      // mermaid can leave a temp error element behind
-      document.getElementById(`d${id}`)?.remove()
-      document.getElementById(id)?.remove()
-      throw err
-    } finally {
-      scratchOuter?.remove()
     }
   }
 
@@ -950,39 +2005,37 @@ export class MermaidCanvasView {
     void Promise.resolve(fonts.ready).then(remeasure, remeasure)
   }
 
-  private bindSvg() {
+  private bindSvg(parsed = this.editor.result) {
     const svg = this.svg
     if (!svg) return
-    const { flowchart, sequence, state, classGraph, er } = this.editor.result
-    this.correlation = flowchart
-      ? correlateFlowchart(svg, flowchart)
-      : state
-        ? correlateState(svg, state)
-        : classGraph
-          ? correlateClass(svg, classGraph)
-          : er
-            ? correlateEr(svg, er)
-            : this.editor.result.pie
-              ? correlatePie(svg, this.editor.result.pie)
-              : this.editor.result.gantt
-                ? correlateGantt(svg, this.editor.result.gantt)
-                : this.editor.result.lineItems
-                  ? correlateLineItems(svg, this.editor.result.lineItems)
-                  : null
-    this.seqCorrelation = sequence ? correlateSequence(svg, sequence) : null
+    const { sequence } = parsed
+    this.correlation = correlateDiagram(svg, parsed, this.renderer)
+    markHatching(svg)
+    this.seqCorrelation = sequence ? correlateEvents(svg, sequence, this.renderer) : null
     this.clearLifelineUi()
     this.armVisibilityRetry(svg, sequence)
 
-    svg.addEventListener('click', (e) => this.onSvgClick(e))
-    svg.addEventListener('dblclick', (e) => this.onSvgDblClick(e))
-    svg.addEventListener('pointerdown', (e) => this.onSvgPointerDown(e))
-    svg.addEventListener('pointermove', (e) => this.onSvgPointerMove(e))
-    svg.addEventListener('pointerup', (e) => this.onSvgPointerUp(e))
+    svg.addEventListener('click', (e) => {
+      if (!handledClicks.has(e)) this.onSvgClick(e)
+    })
+    svg.addEventListener('dblclick', (e) => {
+      const hit = this.entityHitFromEvent(e)
+      if (!this.redirectDouble(e, svg, hit)) this.onSvgDblClick(e, hit)
+    })
+    if (this.lastTap) this.lastTap.redrawn = true
+    if (this.press) this.press.redrawn = true
+    if (this.dragging) this.computeDropSlots()
+    if (this.ghostPath) svg.append(this.ghostPath)
     if (this.seqCorrelation) {
       svg.addEventListener('pointermove', (e) => this.onLifelineHover(e))
       svg.addEventListener('pointerleave', () => this.scheduleLifelineClear())
     }
 
+    this.observeTransform(svg)
+    this.applySelectionStyles()
+  }
+
+  private observeTransform(svg: SVGSVGElement) {
     // host apps may pan/zoom the svg from their own toolbars (transform on
     // the svg or an inner group) — the popover must follow its entity instead
     // of floating where the diagram used to be
@@ -1006,19 +2059,17 @@ export class MermaidCanvasView {
         subtree: true,
       })
     }
-
-    this.applySelectionStyles()
   }
 
-  private armVisibilityRetry(svg: SVGSVGElement, sequence: SequenceGraph | null): void {
+  private armVisibilityRetry(
+    svg: SVGSVGElement,
+    sequence: SequenceGraph | null,
+  ): void {
     this.visibilityRetryObserver?.disconnect()
     this.visibilityRetryObserver = null
     if (!sequence) return
-    // Key retry off the correlation result: an empty lifelines map is the
-    // hidden-mount case (the same predicate the guard in correlate.ts
-    // enforces). Avoids re-checking bbox with inverted polarity in two
-    // files.
-    if (this.seqCorrelation && this.seqCorrelation.lifelines.size > 0) return
+    const measured = svg.getBoundingClientRect().width !== 0
+    if (measured && this.seqCorrelation && this.seqCorrelation.lifelines.size > 0) return
     if (typeof IntersectionObserver === 'undefined') return
     this.visibilityRetryObserver = new IntersectionObserver((entries) => {
       if (!entries.some((e) => e.intersectionRatio > 0)) return
@@ -1030,21 +2081,35 @@ export class MermaidCanvasView {
       this.visibilityRetryObserver = null
       // Re-run correlation only; bindSvg's addEventListener block would
       // double-register every pointer/click handler.
-      if (this.svg === svg) this.seqCorrelation = correlateSequence(svg, sequence)
+      if (this.svg === svg) this.seqCorrelation = correlateEvents(svg, sequence, this.renderer)
     })
     this.visibilityRetryObserver.observe(svg)
   }
 
-  private entityFromEvent(e: Event): string | null {
-    return this.entityHitFromEvent(e)?.id ?? null
-  }
-
   /** entity id plus the concrete element that was hit (a participant has several) */
   private entityHitFromEvent(e: Event): { id: string; el: Element } | null {
-    let el = e.target as Element | null
+    const target = e.target instanceof Element ? e.target : null
+    const hit = this.entityHit(target)
+    if (!hit || !target?.matches('path, line, polyline') || !(e instanceof MouseEvent) || !e.isTrusted) return hit
+    return this.labelBeneath(e, hit.id) ?? hit
+  }
+
+  private labelBeneath(e: MouseEvent, stroke: string) {
+    for (const el of document.elementsFromPoint(e.clientX, e.clientY)) {
+      if (!this.svg?.contains(el) || !el.matches('text, tspan, foreignObject *')) continue
+      const label = this.entityHit(el)
+      if (label && label.id !== stroke) return label
+    }
+    return null
+  }
+
+  private entityHit(el: Element | null) {
+    if (el?.localName === 'foreignObject' && el.childElementCount === 1 &&
+      el.firstElementChild?.hasAttribute('data-mw-entity')) el = el.firstElementChild
     while (el && el !== this.svg) {
-      const entity = el.getAttribute?.('data-mw-entity')
+      const entity = el.getAttribute('data-mw-entity') ?? el.getAttribute('data-mw-line-of')
       if (entity) return { id: entity, el }
+      if (el.matches('.pele-card')) return null
       el = el.parentElement as Element | null
     }
     return null
@@ -1055,6 +2120,7 @@ export class MermaidCanvasView {
     let best: Element | null = null
     let bestTop = Infinity
     this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`).forEach((el) => {
+      if (el.matches('g.edgeLabel') && !el.textContent?.trim()) return
       const top = el.getBoundingClientRect().top
       if (top < bestTop) {
         bestTop = top
@@ -1064,70 +2130,401 @@ export class MermaidCanvasView {
     return best
   }
 
-  private onSvgClick(e: MouseEvent) {
+  private redirectDouble(e: MouseEvent, svg: SVGSVGElement, hit: { id: string } | null) {
+    const at = { pointerType: 'mouse', timeStamp: e.timeStamp, clientX: e.clientX, clientY: e.clientY }
+    const first = this.earlierTap?.drawing && this.earlierTap.drawing !== svg && nearTap(this.earlierTap, at, REDOUBLED_CLICK_MS)
+      ? this.earlierTap : null
+    const tap = first ?? (this.lastTap && nearTap(this.lastTap, at, REDOUBLED_CLICK_MS) ? this.lastTap : null)
+    if (!tap || tap.receiver || tap.pick.entityId === hit?.id) return false
+    const el = svg.querySelectorAll(`[data-mw-entity="${CSS.escape(tap.pick.entityId)}"]`)[tap.pick.index]
+    if (el) this.onSvgDblClick(e, { id: tap.pick.entityId, el }, tap.target, { ...tap.pick })
+    return true
+  }
+
+  private pickAnchor(hit: { id: string; el: Element }, e: MouseEvent, svg = this.svg, target: EventTarget | null = e.target): AnchorPick {
+    const pick: AnchorPick = { entityId: hit.id, index: this.lowerWaiting(() => this.entityElementIndex(hit.id, hit.el, svg)) }
+    if (hit.id.startsWith('item:') && target instanceof Element && pressedValue(target, e.clientY)) pick.value = true
+    if (hit.el.matches('path, line') && !hit.id.startsWith('slice:') && (e.detail || e.type === 'pointerdown')) {
+      const box = hit.el.getBoundingClientRect()
+      const x = box.width ? (e.clientX - box.left) / box.width : 0
+      const y = box.height ? (e.clientY - box.top) / box.height : 0
+      pick.point = { x, y }
+    }
+    return pick
+  }
+
+  private continueToolbarTap(down: PointerEvent, nativeDouble = false) {
+    const previous = this.lastTap
+    if (!previous || previous.receiver || previous.pick.entityId !== this.popover.activeOwner) return false
+    const limit = previous.drawing && previous.drawing !== this.svg ? REDRAWN_DOUBLE_PRESS_MS : DOUBLE_PRESS_MS
+    if (!nativeDouble && down.detail < 2 && !followsTap(previous, down, previous.pick, limit)) return false
+    down.preventDefault()
+    this.press = {
+      down, pick: { ...previous.pick }, redrawn: previous.redrawn, moved: false,
+      previousTarget: previous.target, continued: true,
+    }
+    return true
+  }
+
+  private startPress = (down: PointerEvent) => {
+    this.earlierTap = this.lastTap
+    this.handledPress = false
+    this.handledDouble = false
+    this.pressedEntity = undefined
+    this.pressedButton = false
+    this.backgroundPress = undefined
+    const svg = this.svg
+    const target = down.target
+    if (this.press || !down.isPrimary || down.button !== 0 || !svg || !(target instanceof Element)) {
+      this.cancelPress()
+      return
+    }
+    const inEditor = this.inPlaceSession?.label?.contains(target) || this.inlineInput?.contains(target)
+    const submitted = this.submission && !this.submission.refused
+    const owner = submitted && inEditor ? this.draftOwner() : null
+    const editorPick = owner && (this.popoverAnchorPick?.entityId === owner
+      ? { ...this.popoverAnchorPick } : { entityId: owner, index: 0 })
+    if (editorPick && this.pendingInput && owner === this.writes.selected?.[0]) {
+      return this.beginEntityPress(down, editorPick, undefined, labelHitAt(target, down, this.pendingInput.original))
+    }
+    const popover = target.closest('.mw-popover')
+    if (popover && this.continueToolbarTap(down)) return
+    const tap = this.lastTap
+    if (!inEditor && !popover && (this.svgHost.contains(target) || target === this.container) && !tap?.receiver && tap?.drawing && tap.drawing !== svg && nearTap(tap, down, REDRAWN_DOUBLE_PRESS_MS)) {
+      const { entityId, index } = tap.pick
+      if (this.changingIds.has(entityId) || !svg.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)[index]) {
+        down.preventDefault()
+        this.lastTap = null
+        this.handledPress = true
+        this.handledDouble = true
+        return
+      }
+      return this.beginEntityPress(down, { ...tap.pick }, tap.target)
+    }
+    const button = target.closest<HTMLButtonElement>('.mw-popover button:enabled')
+    if ((submitted || (!this.inlineInput && !this.inPlaceSession)) && (inEditor || popover || this.svgHost.contains(target))) {
+      let textHit: LabelHit | null = null
+      const prior = this.pressHistory.resolve(down, this.svgHost, (el, old) => {
+        if (this.pendingInput) textHit = labelHitAt(el, down, this.pendingInput.original)
+        const hit = this.entityHit(el)
+        return hit && this.pickAnchor(hit, down, old, el)
+      })
+      if (prior?.button) {
+        const { owner, title, panel } = prior.button
+        const id = prior.map(owner)
+        const toolbar = this.overlayHost.querySelector('.mw-popover')
+        const sameButton = button?.title === title && !!button.closest('.mw-popover-panel') === panel
+        if (!id || !toolbar || id !== this.popover.activeOwner || (toolbar !== prior.toolbar && !sameButton)) {
+          return this.cancelPress()
+        }
+        this.press = { down, redrawn: true, moved: false, pick: { entityId: id, index: 0 }, button: { title, panel, toolbar } }
+        return
+      }
+      if (prior) {
+        if (inEditor) down.preventDefault()
+        this.popover.closePanel()
+        const { target: previousTarget, pick } = prior
+        if (!pick) {
+          const live = this.pendingInput && this.entityHitFromEvent(down)
+          if (live && live.id === this.writes.selected?.[0] && labelHitAt(target, down)) {
+            return this.beginEntityPress(down, this.pickAnchor(live, down))
+          }
+          this.backgroundPress = down
+          this.handledDouble = true
+          this.handledPress = true
+          if (!this.panZoomEnabled) this.clearSelection()
+          return
+        }
+        const entityId = prior.map(pick.entityId)
+        if (!entityId || this.changingIds.has(entityId)) {
+          this.cancelPress()
+          this.handledDouble = true
+          this.clearSelection()
+          return
+        }
+        return this.beginEntityPress(down, { ...pick, entityId }, previousTarget, textHit)
+      }
+    }
+    if (editorPick) {
+      down.preventDefault()
+      return this.beginEntityPress(down, editorPick)
+    }
+    if (inEditor) return
+    if (!popover) this.popover.closePanel()
+    const entityId = this.popover.activeOwner
+    const toolbar = popover
+    if (button && toolbar && entityId && !this.changingIds.has(entityId)) {
+      const behind = this.obstructedHit(down)
+      if (behind) this.press = { down, redrawn: false, pick: this.pickAnchor(behind, down), moved: false }
+      else this.press = {
+        down, redrawn: false, pick: { entityId, index: 0 }, moved: false,
+        button: { title: button.title, panel: !!button.closest('.mw-popover-panel'), toolbar },
+      }
+      return
+    }
+    const hit = svg.contains(target) && this.entityHitFromEvent(down)
+    if (!hit || this.changingIds.has(hit.id)) {
+      if (hit) {
+        this.handledPress = true
+        this.clearSelection()
+      }
+      this.lastTap = null
+      return
+    }
+    this.beginEntityPress(down, this.pickAnchor(hit, down))
+  }
+
+  private beginEntityPress(down: PointerEvent, pick: AnchorPick, previousTarget?: Element, textHit?: LabelHit | null) {
+    this.press = { down, redrawn: !!previousTarget, pick, previousTarget, moved: false, drawing: this.svg }
+    if (this.pendingInput && pick.entityId === this.writes.selected?.[0]) {
+      const current = this.entityHitFromEvent(down)
+      const liveHit = current?.id === pick.entityId && (!textHit || previousTarget)
+        ? labelHitAt(down.target, down, this.pendingInput.original) : null
+      const input = this.pendingInput
+      const hit = liveHit ?? textHit ?? null
+      this.press.editing = { input, hit, anchor: down.shiftKey ? input.anchor : undefined }
+      const repeat = this.lastTap?.receiver === input && followsTap(this.lastTap, down, pick)
+      const extendWord = down.shiftKey && repeat
+      const label = this.submission?.input ?? (extendWord && current?.id === pick.entityId &&
+        down.target instanceof Element && down.target.closest('text, foreignObject'))
+      if (label && hit && down.target instanceof Element && label.contains(down.target) && (down.metaKey || extendWord)) {
+        this.press.editing.native = label
+        if (label !== this.submission?.input) {
+          const line = down.target.closest('tspan') ?? label
+          line.setAttribute('data-mw-selecting', '')
+        }
+        input.focusLabel(this.submission?.input ?? this.container)
+        placeCaretAt(label, input.anchor)
+        if (input.anchor !== input.focusOffset) placeCaretAt(label, input.focusOffset, true)
+      } else down.preventDefault()
+      return
+    }
+    this.onSvgPointerDown(down, pick.entityId)
+  }
+
+  private movePress = (e: PointerEvent) => {
+    const press = this.press
+    if (!press || press.down.pointerId !== e.pointerId) return
+    if (Math.hypot(e.clientX - press.down.clientX, e.clientY - press.down.clientY) > 8) press.moved = true
+    if (!press.button) this.onSvgPointerMove(e)
+  }
+
+  private cancelPress() {
+    const editing = this.press?.editing
+    if (editing?.native) this.resumeSelection(editing.input, editing.native)
+    this.press = null
+    this.lastTap = null
+    this.earlierTap = null
+    this.handledPress = true
+    if (this.connectSource) this.cancelConnect()
+    this.dragEvent = null
+    this.dragging = false
+    this.dropIndicator?.remove()
+    this.dropIndicator = null
+  }
+
+  private resumeSelection(input: QueuedLabel, label: Element) {
+    const line = label.querySelector('[data-mw-selecting]') ?? label
+    line.removeAttribute('data-mw-selecting')
+    input.resume(label instanceof HTMLElement ? label : this.container)
+  }
+
+  private finishPress = (e: PointerEvent) => {
+    const press = this.press
+    if (!press || press.down.pointerId !== e.pointerId) return
+    if (e.type === 'pointercancel') return this.cancelPress()
+    this.press = null
+    this.handledPress = true
+    const { down, pick, button } = press
+    this.pressedButton = !!button
+    const previous = this.lastTap
+    this.earlierTap = previous
+    this.lastTap = null
+    const drag = this.dragging || this.connectSource
+    if (!button) this.onSvgPointerUp(e)
+    const moved = press.moved || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 8
+    if (drag || (!press.editing && (moved || e.timeStamp - down.timeStamp > 750))) return
+    const { timeStamp, pointerType, clientX, clientY } = down
+    const repeated = previous && followsTap(previous, down, pick, press.redrawn ? REDRAWN_DOUBLE_PRESS_MS : DOUBLE_PRESS_MS)
+    if (press.editing) {
+      const { input, hit, anchor, native } = press.editing
+      this.handledDouble = !!hit
+      if (native) {
+        const start = caretOffsetWithin(native)
+        const end = caretOffsetWithin(native, true)
+        this.resumeSelection(input, native)
+        if (input === this.pendingInput && start >= 0 && end >= 0 && (start !== end || !down.shiftKey)) {
+          return input.press([start, end])
+        }
+        if (input === this.pendingInput && !down.shiftKey) {
+          input.press(null)
+          this.focusCanvas()
+          this.clearSelection()
+          return this.announce('Cannot select outside the label. Select the text again.')
+        }
+      }
+      const dragText = moved || clientX !== e.clientX || clientY !== e.clientY
+      const word = hit && !down.shiftKey && !dragText && repeated && previous.receiver === input
+      const selection = word ? hit.word() : hit && [anchor ?? hit.offset, dragText ? hit.offsetAt(e) : hit.offset] as const
+      if (input === this.pendingInput) input.press(selection)
+      else {
+        const label = this.inlineInput ?? this.inPlaceSession?.label
+        if (!label || this.draftOwner() !== pick.entityId) return
+        if (!selection) this.commitEdit()
+        else {
+          const [start, end] = selection
+          placeCaretAt(label, start)
+          if (start !== end) placeCaretAt(label, end, true)
+        }
+      }
+      if (!hit && moved) {
+        this.focusCanvas()
+        this.clearSelection()
+        return this.announce('Could not select the label. Drag again and start on the text.')
+      }
+      if (hit) {
+        if (!word && !dragText) this.lastTap = {
+          pick, redrawn: press.redrawn, down: { timeStamp, pointerType, clientX, clientY }, receiver: input,
+        }
+        return
+      }
+    }
+    if (button) {
+      if (!button.toolbar.isConnected || this.popover.activeOwner !== pick.entityId ||
+        this.editor.selection.length !== 1 || this.editor.selection[0] !== pick.entityId ||
+        this.changingIds.has(pick.entityId)) return
+      const selector = button.panel ? '.mw-popover-panel button' : '.mw-popover > button'
+      const action = [...this.overlayHost.querySelectorAll<HTMLButtonElement>(selector)]
+        .find(el => el.title === button.title && !el.disabled && !el.closest('[inert]'))
+      action?.click()
+      return
+    }
+    const el = this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(pick.entityId)}"]`)[pick.index]
+    if (!el) return this.clearSelection()
+    const hit = { id: pick.entityId, el }
+    this.onSvgClick(down, hit, pick)
+    if (press.continued || (repeated && !previous.receiver && (pointerType === 'touch' || previous.redrawn || press.redrawn))) {
+      if (pointerType === 'touch' && !this.readOnly) this.pressedEntity = undefined
+      this.onSvgDblClick(down, hit, press.previousTarget, pick)
+      this.handledDouble = true
+    } else {
+      const target = press.previousTarget ?? (down.target instanceof Element ? down.target : el)
+      this.lastTap = { pick, target, redrawn: press.redrawn, down: { timeStamp, pointerType, clientX, clientY }, drawing: press.drawing }
+    }
+  }
+
+  private obstructedHit(event: MouseEvent) {
+    const target = event.target
+    if (!(target instanceof Element) || !target.closest('[data-mw-obstructed]') || target.closest('.mw-popover-panel')) return null
+    for (const candidate of document.elementsFromPoint(event.clientX, event.clientY)) {
+      const el = candidate.closest('[data-mw-entity]')
+      const id = el?.getAttribute('data-mw-entity')
+      if (el && id && this.svg?.contains(el) && !this.editor.selection.includes(id)) return { id, el }
+    }
+    return null
+  }
+
+  private onSvgClick(e: MouseEvent, hit = this.entityHitFromEvent(e), pressed?: AnchorPick) {
     // pointer capture during a connect gesture retargets the click to the svg
     // root; the pointerup handler has already decided what the gesture meant
     if (this.suppressNextClick) {
       this.suppressNextClick = false
       return
     }
-    // while an in-place editor is open, clicks must not re-select or steal
-    // focus — blurring the editor already commits the edit
-    if (this.inlineInput || this.inPlaceSession) return
-    const hit = this.entityHitFromEvent(e)
-    if (hit) {
-      // two quick taps on the same entity are a double-click: route through
-      // the dblclick handler (label edit, class members, ER attributes) and
-      // eat the native dblclick if this browser also synthesizes one
-      if (this.lastPointerWasTouch && !this.readOnly) {
-        const now = Date.now()
-        const prev = this.tapTracker
-        this.tapTracker = { entity: hit.id, time: now }
-        if (prev && prev.entity === hit.id && now - prev.time < 400) {
-          this.tapTracker = null
-          this.onSvgDblClick(e)
-          this.suppressDblClickUntil = now + 500
-          return
-        }
+    if (this.submission?.refused && hit && e.target instanceof Element && !this.submission.input.contains(e.target)) {
+      const row = this.overlayDraft?.row || this.inPlaceSession?.entityId.startsWith('member:')
+      if (!row && hit.id === this.draftOwner() && !e.target.closest(ROW)) {
+        this.submission.input.focus({ preventScroll: true })
+        return
       }
-      const entity = hit.id
-      this.hooks.onEntityClick?.(entity, e)
-      // several elements can share one entity id (a sequence participant is
-      // rendered as a top AND a bottom box) — remember which one was clicked
-      // so the popover opens where the user pointed, not at the topmost twin
-      this.popoverAnchorPick = { entityId: entity, index: this.entityElementIndex(entity, hit.el) }
-      if (e.shiftKey || e.metaKey || e.ctrlKey) {
-        const sel = this.editor.selection.includes(entity)
-          ? this.editor.selection.filter((s) => s !== entity)
-          : [...this.editor.selection, entity]
-        this.editor.setSelection(sel, 'canvas')
-      } else {
-        this.editor.setSelection([entity], 'canvas')
-        // clicking the other twin of an already-selected entity changes the
-        // anchor pick but not the selection — no selectionChange fires, so
-        // re-anchor explicitly
+      this.discardDraft()
+    }
+    const pending = this.submission
+    if ((this.inlineInput || this.inPlaceSession) && (!pending || pending.refused || !hit ||
+      (!pressed && e.target instanceof Node && pending.input.contains(e.target)))) return
+    if (hit && this.changingIds.has(hit.id)) return this.clearSelection()
+    if (hit) {
+      const pick = pressed ? { ...pressed } : this.pickAnchor(hit, e)
+      const id = pick.entityId
+      const prior = this.writes.selected
+      const next = e.shiftKey || e.metaKey || e.ctrlKey
+        ? prior && (prior.includes(id) ? prior.filter(item => item !== id) : [...prior, id])
+        : [id]
+      if (pressed) this.pressedEntity = id
+      else this.hooks.onEntityClick?.(id, e)
+      const select = (ids: readonly string[]) => {
+        this.popoverAnchorPick = pick
+        this.editor.isolateListeners(() => this.editor.setSelection([...ids], 'canvas'))
         this.updatePopover()
       }
-      this.container.focus({ preventScroll: true })
+      if (this.writes.pending || this.removingEntities) {
+        this.pendingPick = pick
+        this.popover.hide()
+        this.gesture(select, pick, 'pick', { ids: next })
+      } else if (next) select(next)
+      this.focusCanvas()
     } else {
-      this.editor.clearSelection('canvas')
+      this.clearSelection()
     }
   }
 
   /** position of `el` among all elements carrying this entity id (DOM order) */
-  private entityElementIndex(entityId: string, el: Element): number {
-    if (!this.svg) return 0
-    const els = [...this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)]
+  private entityElementIndex(entityId: string, el: Element, svg = this.svg): number {
+    if (!svg) return 0
+    const els = [...svg.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)]
     const index = els.indexOf(el)
     return index >= 0 ? index : 0
   }
 
-  private onSvgDblClick(e: MouseEvent) {
-    if (this.readOnly) return
-    // the touch double-tap fallback already handled this gesture
-    if (Date.now() < this.suppressDblClickUntil) return
-    // class members are editable rows inside the class box
-    const memberEl = (e.target as Element).closest?.('[data-mw-member-line]')
+  private siblingCommit(target?: Element) {
+    if (!target || !this.submission) return null
+    const row = target.closest('[data-mw-attr-line]')
+    const cell = attributeCell(target)
+    if (!row || !cell) return null
+    const draft = this.overlayDraft?.edit()
+    if (!draft || !('op' in draft) || draft.op.type !== 'er.setAttributeCell') return null
+    const { op } = draft
+    if (op.cell === cell || op.id !== row.getAttribute('data-mw-attr-entity') ||
+      op.attrLine !== Number(row.getAttribute('data-mw-attr-line'))) return null
+    return this.editor.preview(op)
+  }
+
+  private onSvgDblClick(e: MouseEvent, hit = this.entityHitFromEvent(e), previousTarget?: Element, pressed = hit && this.pickAnchor(hit, e)) {
+    if (this.readOnly || this.handledDouble) return
+    this.lastTap = null
+    if (this.submission?.refused) {
+      const { input } = this.submission
+      if (hit?.id === (this.inPlaceSession?.entityId ?? this.overlayEntity) && e.target instanceof Node && !input.contains(e.target)) {
+        input.focus({ preventScroll: true })
+        window.getSelection()?.selectAllChildren(input)
+      }
+      return
+    }
+    if (!previousTarget && e.target instanceof Node &&
+      (this.inPlaceSession?.label?.contains(e.target) || this.inlineInput?.contains(e.target))) return
+    if (!this.submission && (this.inlineInput || this.inPlaceSession)) void this.commitEdit()
+    if (this.writes.pending || this.editor.code !== this.lastRenderedCode) {
+      if (!pressed || !hit || this.changingIds.has(hit.id) || this.lastError) return this.explainRefusal('edit a replaced item')
+      const pick = { ...pressed }
+      const sibling = this.siblingCommit(previousTarget)
+      this.startEdit(() => {
+        const id = pick.entityId
+        const el = this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`)[pick.index]
+        if (!el || this.editor.code !== this.lastRenderedCode) return this.explainRefusal('edit a replaced item')
+        this.editDoubleClick(e, { id, el }, pick.value, previousTarget, sibling === this.editor.code)
+      }, pick, pick.value)
+      return
+    }
+    this.editDoubleClick(e, hit, pressed?.value, previousTarget)
+  }
+
+  private editDoubleClick(
+    e: MouseEvent, hit: { id: string; el: Element } | null, value = false, previousTarget?: Element, editedSibling = false,
+  ) {
+    if (this.readOnly || !(e.target instanceof Element)) return
+    const target = liveLabelTarget(previousTarget ?? e.target, hit?.el, editedSibling)
+    if (!target) return this.explainRefusal('edit a changed row')
+    const memberEl = target.closest('[data-mw-member-line]')
     if (memberEl && this.editor.result.classGraph) {
       const clsId = memberEl.getAttribute('data-mw-member-class')!
       const lineIndex = Number(memberEl.getAttribute('data-mw-member-line'))
@@ -1136,60 +2533,106 @@ export class MermaidCanvasView {
       if (member) {
         e.preventDefault()
         this.popover.hide()
-        this.editInPlace(
-          `member:${clsId}:${lineIndex}`,
-          memberEl,
-          '.nodeLabel',
-          member.text,
-          (v) => this.editor.dispatch({ type: 'cl.setMemberText', id: clsId, memberLine: lineIndex, text: v }, 'canvas'),
-          { live: false },
-        )
+        this.selectEdited(`class:${clsId}`)
+        const id = `member:${clsId}:${lineIndex}`
+        const row: RowTarget = {
+          line: lineIndex,
+          read: (result, line) => result.classGraph?.classById.get(clsId)?.members.find(m => m.lineIndex === line)?.displayText ?? null,
+        }
+        const emphasis = drawsEmphasis(member.displayText, memberEl)
+        const current = emphasis ? '`' + member.displayText + '`' : member.displayText
+        const mode = emphasis ? 'markdown' : undefined
+        const operation = (text: string): EditorOp =>
+          ({ type: 'cl.setMemberText', id: clsId, memberLine: row.line, text: emphasis ? text.slice(1, -1) : text })
+        if (hasInlineCaption(current) || !this.editInPlace(id, memberEl, '.nodeLabel', current, operation, { live: false, row, mode })) {
+          this.openOverlayEditor(memberEl, current, { entityId: id, operation, row, mode })
+        }
         return
       }
     }
-    // ER attribute rows edit the whole source line (type name keys "comment")
-    const attrEl = (e.target as Element).closest?.('[data-mw-attr-line]')
+    const descEl = target.closest('[data-mw-desc-line]')
+    if (descEl && hit && this.editor.result.state) {
+      const id = hit.id.slice(6)
+      const descLine = Number(descEl.getAttribute('data-mw-desc-line'))
+      const description = this.editor.result.state.stateById.get(id)?.descriptions.slice(1).find(d => d.lineIndex === descLine)
+      if (!description) return
+      e.preventDefault()
+      this.popover.hide()
+      this.selectEdited(hit.id)
+      const row: RowTarget = {
+        line: descLine,
+        read: (result, line) => result.state?.stateById.get(id)?.descriptions.slice(1).find(d => d.lineIndex === line)?.text ?? null,
+      }
+      const emphasis = drawsEmphasis(description.text, descEl)
+      this.openOverlayEditor(descEl, emphasis ? '`' + description.text + '`' : description.text, {
+        operation: text => ({ type: 'st.setDescriptionText', id, descLine: row.line, text: emphasis ? text.slice(1, -1) : text }),
+        row,
+        mode: emphasis ? 'markdown' : undefined,
+      })
+      return
+    }
+    const attrEl = target.closest('[data-mw-attr-line]')
     if (attrEl && this.editor.result.er) {
       const entityId = attrEl.getAttribute('data-mw-attr-entity')!
       const attrLine = Number(attrEl.getAttribute('data-mw-attr-line'))
       const entity = this.editor.result.er.entityById.get(entityId)
       const attr = entity?.attributes.find((a) => a.lineIndex === attrLine)
-      if (attr) {
-        e.preventDefault()
-        this.popover.hide()
-        this.openOverlayEditor(attrEl, attr.text, (v) =>
-          this.editor.dispatch({ type: 'er.setAttributeText', id: entityId, attrLine, text: v }, 'canvas'),
-        )
-        return
+      if (!attr?.cells) return
+      const cell = attributeCell(target)
+      const anchor = target.closest(CELL_TEXT)
+      if (!cell || !anchor) return
+      e.preventDefault()
+      this.popover.hide()
+      this.selectEdited(`entity:${entityId}`)
+      const quoted = cell === 'name' && /^`.*`$/.test(attr.cells.name)
+      const unquoted = (value?: string) => quoted ? value?.replace(/^`(.*)`$/, '$1') : value
+      const row: RowTarget = {
+        line: attrLine,
+        read: (result, line) => unquoted(result.er?.entityById.get(entityId)?.attributes.find(a => a.lineIndex === line)?.cells?.[cell]) ?? null,
       }
+      const source = unquoted(attr.cells[cell]) ?? ''
+      const emphasis = drawsEmphasis(source, anchor)
+      const operation = (text: string): EditorOp => {
+        const value = emphasis ? text.slice(1, -1) : text
+        return { type: 'er.setAttributeCell', id: entityId, attrLine: row.line, cell, value: quoted ? '`' + value + '`' : value }
+      }
+      this.openOverlayEditor(anchor, emphasis ? '`' + source + '`' : source, { operation, row, mode: emphasis ? 'markdown' : undefined })
+      return
     }
-    const hit = this.entityHitFromEvent(e)
     if (!hit) return
+    const peleTitle = this.renderer.id === 'pele' && target.closest('text.pele-label')
+    if (hit.id.startsWith('class:') && target.closest('text, foreignObject, .member, .members-group, .methods-group')
+      && !peleTitle && !target.closest('.title, .label-group')) return
+    if (hit.id.startsWith('entity:') && !peleTitle && !target.closest('.name')) {
+      if (target.closest('.row-rect-even, .row-rect-odd')) return
+      const entity = this.editor.result.er?.entityById.get(hit.id.slice(7))
+      if (target.closest('text, foreignObject') && (entity?.attributes.length !== 0 || !target.closest('g.label'))) return
+    }
     e.preventDefault()
     if (this.hooks.onEntityDoubleClick?.(hit.id)) return
     // edit at the element the user actually double-clicked (a participant is
     // rendered twice — top and bottom box — and either should be editable)
-    this.editEntityLabel(hit.id, hit.el)
+    this.editEntity(hit.id, hit.el, value)
   }
 
   // ----- drag to connect -----
 
-  private onSvgPointerDown(e: PointerEvent) {
+  private onSvgPointerDown(e: PointerEvent, entity: string) {
+    this.suppressNextClick = false
     if (this.readOnly) return
-    const entity = this.entityFromEvent(e)
     // participants are NOT alt-drag connectable: a sequence message is an
     // ordered insertion, so connects go through the lifeline plus buttons,
     // which carry the insertion position (see showLifelinePlus)
     const connectable =
-      entity?.startsWith('node:') ||
-      entity?.startsWith('state:') ||
-      entity?.startsWith('class:') ||
-      entity?.startsWith('entity:')
+      entity.startsWith('node:') ||
+      entity.startsWith('state:') ||
+      entity.startsWith('class:') ||
+      entity.startsWith('entity:')
     const wantConnect = this.tool === 'connect' || e.altKey
-    if (connectable && wantConnect && entity) {
+    if (connectable && wantConnect) {
       e.preventDefault()
       this.connectSource = entity
-      this.svg?.setPointerCapture?.(e.pointerId)
+      if (e.isTrusted) this.svgHost.setPointerCapture?.(e.pointerId)
       this.entityElement(entity)?.classList.add('mw-connect-source')
       this.emit('connectPreview', { source: entity })
       return
@@ -1198,7 +2641,7 @@ export class MermaidCanvasView {
     // (skip on a double-click's second press — that gesture is text editing).
     // Pointer capture waits until the drag threshold: capturing on press
     // retargets the click to the svg and breaks double-click detection.
-    if (entity?.startsWith('event:') && this.editor.result.sequence && e.detail <= 1) {
+    if (entity.startsWith('event:') && this.editor.result.sequence && e.detail <= 1) {
       this.dragEvent = entity
       this.dragStartY = e.clientY
       this.dragging = false
@@ -1209,17 +2652,36 @@ export class MermaidCanvasView {
     return this.svg?.querySelector(`[data-mw-entity="${CSS.escape(entityId)}"]`) ?? null
   }
 
+  private selectionAnchor(id: string) {
+    return this.seqCorrelation?.eventTexts.get(id) ?? this.pickedElement(id)
+  }
+
+  private pickedElement(entityId: string): Element | null {
+    const pick = this.popoverAnchorPick
+    if (pick?.entityId !== entityId) return null
+    return this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)[pick.index] ?? null
+  }
+
+  private sourceCaption(text: string) {
+    return this.editor.result.lineItems?.typeId === 'sankey'
+      ? this.svg?.querySelector(`[data-mw-source="${CSS.escape(text)}"]`) : null
+  }
+
+  private pieLabel(entityId: string): Element | null {
+    return this.svg?.querySelector(`:is(.legend, .pele-legend-item)[data-mw-entity="${CSS.escape(entityId)}"]`) ?? null
+  }
+
   private onSvgPointerMove(e: PointerEvent) {
     if (this.dragEvent && this.svg) {
       if (!this.dragging && Math.abs(e.clientY - this.dragStartY) > 8) {
         this.dragging = true
-        this.svg.setPointerCapture?.(e.pointerId)
+        if (e.isTrusted) this.svgHost.setPointerCapture?.(e.pointerId)
         this.computeDropSlots()
         this.popover.hide()
       }
       if (this.dragging) {
         const host = this.container.getBoundingClientRect()
-        const y = e.clientY - host.top + this.container.scrollTop
+        const y = (e.clientY - host.top) / hostScale(this.container) + this.container.scrollTop
         const slot = this.nearestSlot(y)
         if (slot) this.showDropIndicator(slot.y)
       }
@@ -1241,9 +2703,6 @@ export class MermaidCanvasView {
   }
 
   private onSvgPointerUp(e: PointerEvent) {
-    // clicks fire after pointerup and (on Safari <16.4) carry no pointerType,
-    // so remember what kind of pointer produced the upcoming click
-    this.lastPointerWasTouch = e.pointerType === 'touch'
     if (this.dragEvent) {
       const dragged = this.dragEvent
       const wasDragging = this.dragging
@@ -1252,10 +2711,12 @@ export class MermaidCanvasView {
       this.dropIndicator?.remove()
       this.dropIndicator = null
       if (wasDragging) {
+        this.focusCanvas()
         this.suppressNextClick = true
+        if (this.stalePeleDiagram || this.changingIds.size) return this.explainRefusal('move while the diagram updates')
         const host = this.container.getBoundingClientRect()
-        const slot = this.nearestSlot(e.clientY - host.top + this.container.scrollTop)
-        if (slot) this.editor.dispatch({ type: 'seq.moveEvent', eventId: dragged, afterEvent: slot.afterEvent })
+        const slot = this.nearestSlot((e.clientY - host.top) / hostScale(this.container) + this.container.scrollTop)
+        if (slot) this.dispatch({ type: 'seq.moveEvent', eventId: dragged, afterEvent: slot.afterEvent }, 'move this event')
       }
       return
     }
@@ -1271,7 +2732,7 @@ export class MermaidCanvasView {
           : 'entity:'
     const hit = document.elementFromPoint(e.clientX, e.clientY)
     let target: string | null = null
-    let el = hit as Element | null
+    let el = this.container.contains(hit) ? hit : null
     while (el && el !== this.container) {
       const entity = el.getAttribute?.('data-mw-entity')
       if (entity?.startsWith(kind)) {
@@ -1282,8 +2743,10 @@ export class MermaidCanvasView {
     }
     this.cancelConnect()
     this.suppressNextClick = true
+    this.focusCanvas()
+    if (this.stalePeleDiagram || (target && this.changingIds.has(target))) return this.explainRefusal('connect while the diagram updates')
     if (target && target !== source && kind === 'node:') {
-      this.editor.dispatch({
+      this.dispatch({
         type: 'connect',
         source: source.slice(5),
         target: target.slice(5),
@@ -1291,15 +2754,14 @@ export class MermaidCanvasView {
         arrowEnd: this.defaultEdge.arrowEnd,
       })
     } else if (target && target !== source && kind === 'state:') {
-      this.editor.dispatch({ type: 'st.connect', source: source.slice(6), target: target.slice(6) })
+      this.dispatch({ type: 'st.connect', source: source.slice(6), target: target.slice(6) })
     } else if (target && target !== source && kind === 'class:') {
-      this.editor.dispatch({ type: 'cl.connect', source: source.slice(6), target: target.slice(6) })
+      this.dispatch({ type: 'cl.connect', source: source.slice(6), target: target.slice(6) })
     } else if (target && target !== source && kind === 'entity:') {
-      this.editor.dispatch({ type: 'er.connect', source: source.slice(7), target: target.slice(7) })
+      this.dispatch({ type: 'er.connect', source: source.slice(7), target: target.slice(7) })
     } else {
       // no drag happened — treat as a plain click-select on the source node
-      this.editor.setSelection([source], 'canvas')
-      this.container.focus({ preventScroll: true })
+      this.editor.isolateListeners(() => this.editor.setSelection([source], 'canvas'))
     }
   }
 
@@ -1316,125 +2778,205 @@ export class MermaidCanvasView {
   // ----- inline label editing -----
 
   editEntityLabel(entityId: string, anchorHint?: Element | null) {
-    if (this.readOnly) return
-    const { flowchart, sequence } = this.editor.result
-    this.closeInlineEditor(false)
-    // moving to a different entity must settle the open session first — its
-    // deferred blur handler would see a replaced session and bail, stranding
-    // the old label contenteditable with uncommitted text
-    if (this.inPlaceSession && this.inPlaceSession.entityId !== entityId) {
-      this.inPlaceSession.finish?.('commit')
+    this.editEntity(entityId, anchorHint, false)
+  }
+
+  private editEntity(entityId: string, anchorHint: Element | null | undefined, line: boolean) {
+    if (this.readOnly || this.stalePeleDiagram) return
+    if (this.submission?.refused && entityId !== this.draftOwner()) this.discardDraft()
+    if (this.inlineInput || (this.inPlaceSession && this.inPlaceSession.entityId !== entityId)) {
+      const settled = this.commitEdit()
+      if (this.inlineInput || this.inPlaceSession) {
+        void settled.then(() => {
+          if (this.destroyed || this.inlineInput || this.inPlaceSession || !this.editor.entityExists(entityId)) return
+          if (this.stalePeleDiagram) {
+            this.pendingEditEntity = entityId
+            this.pendingEditLine = line
+          } else this.editEntity(entityId, anchorHint?.isConnected ? anchorHint : null, line)
+        })
+        return
+      }
+    }
+    this.releaseWaiting()
+    const target = this.labelTarget(entityId, anchorHint, line)
+    if (!target) return
+    const showsSource = this.drawsSource()
+    const owners = target.anchor && this.svg ? [...this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)] : []
+    if (!target.line && target.anchor && showsSource && !showsLabel(owners.length ? owners : [target.anchor], target.anchor, target.current)) {
+      this.announce(DRAWN_DIFFERENTLY)
+      return
     }
     this.popover.hide()
+    this.selectEdited(entityId)
+    const { anchor, current, operation, selector } = target
+    if (selector && !hasInlineCaption(current) && this.editInPlace(entityId, anchor, selector, current, operation, { mode: target.mode })) return
+    this.openOverlayEditor(anchor, current, { entityId, operation, line: target.line, mode: target.mode })
+  }
 
+  private drawsSource() {
+    return this.lastRenderedCode === this.editor.code && !this.chartPreviewCode && !this.overlayPreview && !this.drawingReplaced
+  }
+
+  private selectEdited(entityId: string) {
+    if (!this.editor.entityExists(entityId)) return
+    if (this.popoverAnchorPick?.entityId !== entityId) this.popoverAnchorPick = { entityId, index: 0 }
+    if (this.editor.selection.length !== 1 || this.editor.selection[0] !== entityId) this.editor.isolateListeners(() => this.editor.setSelection([entityId], 'canvas'))
+  }
+
+  private labelTarget(entityId: string, anchorHint?: Element | null, line = false) {
+    const { flowchart, sequence } = this.editor.result
+    let selector: string | undefined
+    let mode: LabelMode | undefined
     // only honor a hint that actually belongs to this entity
     const hint =
-      anchorHint && anchorHint.getAttribute('data-mw-entity') === entityId ? anchorHint : null
+      anchorHint && (anchorHint.getAttribute('data-mw-entity') ?? anchorHint.getAttribute('data-mw-line-of')) === entityId ? anchorHint : this.pickedElement(entityId)
     let anchor: Element | null = null
     let current = ''
-    let commitValue: (value: string) => void = () => {}
+    let operation: ((text: string) => EditorOp) | undefined
+    let written: string | null = null
 
     if (flowchart && entityId.startsWith('node:')) {
       const node = flowchart.nodeById.get(entityId.slice(5))
-      if (!node) return
+      if (!node || node.embedded || node.attrLabel?.text === null || flowchart.unparsedMetadata.has(node.id)) return
       current = node.label
+      written = current
       anchor = this.correlation?.nodes.get(entityId) ?? null
-      commitValue = (v) => this.editor.dispatch({ type: 'renameNode', id: node.id, label: v }, 'canvas')
-      // natural in-node editing when mermaid rendered an HTML label
-      if (anchor && this.editInPlace(entityId, anchor, '.nodeLabel', current, commitValue)) return
+      if (node.attrLabel && isMarkdown(current) && anchor?.textContent?.includes('`')) return
+      operation = v => ({ type: 'renameNode', id: node.id, label: v })
+      selector = '.nodeLabel'
     } else if (flowchart && entityId.startsWith('edge:')) {
       const edge = flowchart.edges.find((ed) => ed.entityId === entityId)
       if (!edge) return
       current = edge.label ?? ''
-      commitValue = (v) => this.editor.dispatch({ type: 'setEdgeLabel', edgeId: entityId, label: v }, 'canvas')
+      written = current
+      operation = v => ({ type: 'setEdgeLabel', edgeId: entityId, label: v })
       anchor = this.edgeAnchor(entityId, Boolean(edge.label))
-      if (edge.label && anchor && this.editInPlace(entityId, anchor, '.edgeLabel', current, commitValue)) return
+      if (edge.label) selector = '.edgeLabel'
     } else if (flowchart && entityId.startsWith('subgraph:')) {
       const sg = flowchart.subgraphs.find((s) => s.entityId === entityId)
       if (!sg) return
-      current = sg.title ?? sg.id
+      const written = sg.titleSpan ? this.editor.code.slice(sg.titleSpan.start, sg.titleSpan.end) : ''
+      current = isMarkdown(written) ? written : sg.title ?? sg.id
       anchor =
         this.correlation?.nodes.get(entityId)?.querySelector('.cluster-label') ??
         hint ??
         this.correlation?.nodes.get(entityId) ??
         this.svg?.querySelector(`#${CSS.escape(sg.id)}`) ??
         null
-      commitValue = (v) => this.editor.dispatch({ type: 'renameSubgraph', id: sg.id, title: v }, 'canvas')
+      operation = v => ({ type: 'renameSubgraph', id: sg.id, title: v })
+    } else if (this.editor.result.state && entityId.startsWith('note:')) {
+      const note = this.editor.result.state.notes.find(n => n.entityId === entityId)
+      if (!note) return
+      current = note.text
+      anchor = this.correlation?.nodes.get(entityId) ?? null
+      operation = text => ({ type: 'st.setNoteText', noteId: entityId, text })
+      const markdown = /^"(`[\s\S]*`)"$/.exec(current)?.[1]
+      if (markdown && !anchor?.textContent?.includes('`')) {
+        current = markdown
+        mode = 'markdown'
+        operation = text => ({ type: 'st.setNoteText', noteId: entityId, text: '"' + text + '"' })
+      }
     } else if (this.editor.result.state && entityId.startsWith('state:')) {
       const s = this.editor.result.state.stateById.get(entityId.slice(6))
-      if (!s) return
+      if (!s || s.embedded) return
       current = s.label
       anchor = this.correlation?.nodes.get(entityId) ?? null
-      commitValue = (v) => this.editor.dispatch({ type: 'st.setStateLabel', id: s.id, label: v }, 'canvas')
-      if (anchor && this.editInPlace(entityId, anchor, '.nodeLabel', current, commitValue)) return
+      operation = v => ({ type: 'st.setStateLabel', id: s.id, label: v })
+      selector = '.nodeLabel'
     } else if (this.editor.result.state && entityId.startsWith('trans:')) {
       const t = this.editor.result.state.transitions.find((tr) => tr.entityId === entityId)
       if (!t) return
       current = t.label ?? ''
       anchor = this.edgeAnchor(entityId, Boolean(t.label))
-      commitValue = (v) => this.editor.dispatch({ type: 'st.setTransitionLabel', transId: entityId, label: v }, 'canvas')
-      if (t.label && anchor && this.editInPlace(entityId, anchor, '.edgeLabel', current, commitValue)) return
+      operation = v => ({ type: 'st.setTransitionLabel', transId: entityId, label: v })
+      if (t.label) selector = '.edgeLabel'
     } else if (this.editor.result.classGraph && entityId.startsWith('class:')) {
       const c = this.editor.result.classGraph.classById.get(entityId.slice(6))
       if (!c) return
-      current = c.id
+      current = c.label
       anchor = hint ?? this.correlation?.nodes.get(entityId) ?? null
-      commitValue = (v) => this.editor.dispatch({ type: 'cl.renameClass', id: c.id, name: v }, 'canvas')
+      operation = v => ({ type: 'cl.renameClass', id: c.id, name: v })
     } else if (this.editor.result.classGraph && entityId.startsWith('rel:')) {
       const r = this.editor.result.classGraph.relations.find((rr) => rr.entityId === entityId)
       if (!r) return
       current = r.label ?? ''
       anchor = this.edgeAnchor(entityId, Boolean(r.label))
-      commitValue = (v) => this.editor.dispatch({ type: 'cl.setRelationLabel', relId: entityId, label: v }, 'canvas')
+      operation = v => ({ type: 'cl.setRelationLabel', relId: entityId, label: v })
     } else if (this.editor.result.er && entityId.startsWith('entity:')) {
       const e = this.editor.result.er.entityById.get(entityId.slice(7))
       if (!e) return
-      current = e.id
+      current = e.label
       anchor = hint ?? this.correlation?.nodes.get(entityId) ?? null
-      commitValue = (v) => this.editor.dispatch({ type: 'er.renameEntity', id: e.id, name: v }, 'canvas')
+      operation = v => ({ type: 'er.renameEntity', id: e.id, name: v })
     } else if (this.editor.result.er && entityId.startsWith('erel:')) {
       const r = this.editor.result.er.relations.find((rr) => rr.entityId === entityId)
       if (!r) return
       current = r.label
       anchor = this.edgeAnchor(entityId, Boolean(r.label))
-      commitValue = (v) => this.editor.dispatch({ type: 'er.setRelationLabel', relId: entityId, label: v }, 'canvas')
+      operation = label => ({ type: 'er.setRelationLabel', relId: entityId, label })
     } else if (this.editor.result.pie && entityId.startsWith('slice:')) {
       const s = this.editor.result.pie.slices.find((sl) => sl.entityId === entityId)
       if (!s) return
       current = String(s.value)
-      anchor = hint ?? this.entityElement(entityId)
-      commitValue = (v) => {
-        const value = Number(v)
-        if (Number.isFinite(value)) this.editor.dispatch({ type: 'pie.setValue', sliceId: entityId, value }, 'canvas')
-      }
+      anchor = this.pieLabel(entityId) ?? hint ?? this.entityElement(entityId)
+      operation = v => ({ type: 'pie.setValue', sliceId: entityId, value: Number(v) })
     } else if (this.editor.result.gantt && entityId.startsWith('task:')) {
       const t = this.editor.result.gantt.tasks.find((tk) => tk.entityId === entityId)
       if (!t) return
-      current = t.name
       anchor = hint ?? this.entityElement(entityId)
-      commitValue = (v) => this.editor.dispatch({ type: 'gantt.setTaskName', taskId: entityId, name: v }, 'canvas')
+      current = t.name
+      operation = v => ({ type: 'gantt.setTaskName', taskId: entityId, name: v })
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
-      current = item.text
-      anchor = hint ?? this.entityElement(entityId)
-      commitValue = (v) => this.editor.dispatch({ type: 'li.setLine', itemId: entityId, text: v }, 'canvas')
+      anchor = (item.label && this.sourceCaption(item.label)) || (hint ?? this.entityElement(entityId))
+      const tag = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? '')?.[0]
+      const form = item.label === null || !anchor || (tag && item.text.includes(tag)) ? 'other' : drawnForm(item.label, anchor)
+      line ||= form === 'other'
+      if (form === 'markdown') mode = 'markdown'
+      current = line || item.label === null ? item.text : item.label
+      operation = line ? text => ({ type: 'li.setLine', itemId: entityId, text })
+        : label => ({ type: 'li.setLabel', itemId: entityId, label })
     } else if (sequence && entityId.startsWith('participant:')) {
       const p = sequence.participantById.get(entityId.slice(12))
       if (!p) return
       current = p.label
+      written = p.decl?.alias ?? null
       // edit in whichever box was double-clicked; default to the top one
       anchor = hint ?? this.topmostEntityElement(entityId)
-      commitValue = (v) => this.editor.dispatch({ type: 'seq.renameParticipant', id: p.id, name: v }, 'canvas')
+      operation = v => ({ type: 'seq.renameParticipant', id: p.id, name: v })
     } else if (sequence && entityId.startsWith('event:')) {
       const ev = sequence.events.find((e) => e.entityId === entityId)
       if (!ev) return
       current = ev.stmt.text
+      written = this.editor.code.slice(ev.stmt.textSpan.start, ev.stmt.textSpan.end).trim()
       anchor = this.seqCorrelation?.eventTexts.get(entityId) ?? hint ?? this.entityElement(entityId)
-      commitValue = (v) => this.editor.dispatch({ type: 'seq.setEventText', eventId: entityId, text: v }, 'canvas')
+      operation = v => ({ type: 'seq.setEventText', eventId: entityId, text: v })
     }
-    if (!anchor) return
-    this.openOverlayEditor(anchor, current, commitValue)
+    if (!anchor || !operation) return
+    const pieces = [anchor, ...this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`) ?? []]
+    const drawn = pieces.map(el => el.textContent ?? '').join('')
+    const source = line ? null : written
+    const tagged = source === null ? null : drawnTags(source, drawn)
+    if (source !== null && tagged !== null) {
+      const write = operation
+      operation = labelMode(entityId) === 'flow'
+        ? text => write(editShownTags(source, text))
+        : text => write(withoutTags(text))
+      current = tagged
+      mode = 'plain'
+    }
+    if (!line && current.includes('\\n') && drawn && !drawn.includes('\\n')) {
+      const write = operation
+      current = current.replaceAll('\\n', '\n')
+      operation = text => write(text.replaceAll('\n', '\\n'))
+    }
+    const named = anchor.querySelector('.name') ?? anchor
+    if (/^(?:state|note|trans|class|rel|entity|erel):/.test(entityId) && drawsEmphasis(current, drawnLabel(named))) {
+      const write = operation
+      return { anchor: named, current: '`' + current + '`', operation: (text: string) => write(text.slice(1, -1)), selector, line, mode: 'markdown' as const }
+    }
+    return { anchor, current, operation, selector, line, mode }
   }
 
   /**
@@ -1449,53 +2991,82 @@ export class MermaidCanvasView {
     anchor: Element,
     labelSelector: string,
     current: string,
-    commitValue: (value: string) => void,
-    opts: { live?: boolean } = {},
+    operation: (value: string) => EditorOp,
+    opts: { live?: boolean; row?: RowTarget; mode?: LabelMode } = {},
   ): boolean {
-    const label = anchor.matches?.(labelSelector)
-      ? ((anchor.querySelector<HTMLElement>('p') ?? anchor) as HTMLElement)
-      : (anchor.querySelector<HTMLElement>(`${labelSelector} p`) ?? anchor.querySelector<HTMLElement>(labelSelector))
+    const mode = opts.mode ?? labelMode(entityId)
+    const carrier = anchor instanceof HTMLElement && anchor.matches(labelSelector)
+      ? anchor : anchor.querySelector(`foreignObject ${labelSelector}`)
+    const label = carrier?.querySelector('p') ?? carrier
     if (!label || !(label instanceof HTMLElement)) return false
+    if (carrier instanceof HTMLElement && carrier !== label && labelText(carrier).replace(/\s+/g, '') !== labelText(label).replace(/\s+/g, '')) return false
+    if (markdownSource(mode, current) && !drawnMarkdownAgrees(current, label)) readsDrawnMarkdown(label)
+    if (this.inPlaceSession?.entityId !== entityId && this.drawsSource() && !holdsWhole(label, current, mode)) return false
 
     const resuming = this.inPlaceSession?.entityId === entityId
     if (resuming && this.inPlaceSession!.label === label && label.isConnected) {
       // the session is already attached to this exact element (e.g. a second
       // double-click mid-session) — re-adding listeners would duplicate every
       // commit and let stale closures race the live ones
-      label.focus()
+      label.focus({ preventScroll: true })
       return true
     }
     if (!resuming) {
       this.inPlaceSession = {
         entityId,
         labelSelector,
+        mode,
         original: current,
+        originalText: labelText(label),
         originalNodes: [...label.childNodes].map((node) => node.cloneNode(true)),
         openedOn: label,
         lastCommitted: current,
-        caretOffset: -1,
-        commitValue,
+        opened: current,
+        written: new Set([current]),
+        caret: null,
+        operation,
+        history: this.writes.pending ? null : this.editor.beginEdit('canvas'),
+        ownedCode: this.editor.code,
         liveTimer: null,
         label: null,
         finish: null,
-        layout: null,
-        calibration: null,
+        write: null,
+        rebase: null,
+        layout: this.captureLayout(),
         layoutTouched: false,
+        pending: null,
+        undo: null,
+        row: opts.row ?? null,
       }
     }
     const session = this.inPlaceSession!
+    session.pending?.release()
+    session.pending = null
     session.label = label
 
-    const clipHost = label.closest('foreignObject') as SVGElement | null
+    const clipHost = label.closest<SVGForeignObjectElement>('foreignObject')
     const prevWhiteSpace = label.style.whiteSpace
+    const prevOverflowWrap = label.style.overflowWrap
+    const prevLineBreak = label.style.lineBreak
+    const prevMinWidth = label.style.minWidth
+    const prevWidth = label.style.width
+    const prevHeight = label.style.height
+    const prevLeft = label.style.marginLeft
+    const prevRight = label.style.marginRight
     const prevClipOverflow = clipHost?.style.overflow ?? ''
     // WARN: read white-space before contenteditable is set; `.mw-canvas [contenteditable="true"]` and host editor stylesheets (ProseMirror) restyle editable text to pre-wrap
-    label.style.whiteSpace = getComputedStyle(label).whiteSpace
+    const drawnWhiteSpace = getComputedStyle(label).whiteSpace
+    label.style.whiteSpace = drawnWhiteSpace
+    label.style.overflowWrap = getComputedStyle(label).overflowWrap
+    label.style.lineBreak = getComputedStyle(label).lineBreak
     label.setAttribute('contenteditable', 'true')
+    session.undo ??= new LabelHistory(() => session.label)
+    const detachUndo = session.undo.attach(label)
+    const unseal = sealLabel(label)
     if (clipHost) clipHost.style.overflow = 'visible'
-    label.focus()
-    if (resuming && session.caretOffset >= 0) {
-      placeCaretAt(label, session.caretOffset)
+    label.focus({ preventScroll: true })
+    if (resuming && session.caret) {
+      placeSelection(label, session.caret)
     } else {
       const selection = window.getSelection()
       const range = document.createRange()
@@ -1503,48 +3074,123 @@ export class MermaidCanvasView {
       selection?.removeAllRanges()
       selection?.addRange(range)
     }
-    if (opts.live !== false) this.attachLiveLayout(session, label)
+
+    if (!resuming) this.revealEdit(label, label)
 
     const rememberCaret = () => {
-      const offset = caretOffsetWithin(label)
-      if (offset >= 0) session.caretOffset = offset
+      session.caret = readSelection(label) ?? session.caret
     }
 
+    const readValue = () => readLabel(label, session.original, session.originalText, mode)
+    const update = (value: string, final = false) => {
+      const op = value === session.opened ? null : session.operation(value)
+      const reveal = final && value !== session.original && (this.previewRunning || !session.layoutTouched)
+      const camera = this.cameraRevision
+      const display = labelText(label)
+      const submission = final ? this.submission : null
+      const markdown = markdownCheck(label, mode, session.original)
+      let draft = [...label.childNodes].map(node => node.cloneNode(true))
+      this.write({ op: op ?? session.operation(value), label: { display, original: session.originalText, markdown } },
+        session.originalText || entityId, {
+          preview: () => {
+            session.history ??= this.editor.beginEdit('canvas')
+            const parsed = session.history.previewResult(op)
+            if (parsed?.code === this.editor.code) return null
+            if (!parsed || !op) return parsed?.code ?? null
+            return { parsed, op, display, original: session.originalText, markdown }
+          },
+          apply: () => {
+            const selection = this.editor.selection
+            const result = session.history?.update(op) ?? null
+            if (result) {
+              if (!selection.includes(entityId)) this.editor.setSelection(selection, 'canvas')
+              session.ownedCode = this.editor.code
+              session.lastCommitted = value
+              session.written.add(value)
+              if (reveal) this.pendingReveal = { id: entityId, code: this.editor.code, camera }
+              if (final) {
+                if (document.activeElement === label) this.focusCanvas()
+                finish('commit')
+              }
+            }
+            return result
+          },
+          current: () => this.inPlaceSession === session && this.submission === submission && readValue() === value,
+          cancel: () => {
+            finish('revert')
+            this.focusCanvas()
+          },
+          refused: () => {
+            if (!final) return
+            session.pending?.release()
+            this.heldCaret.hide()
+            this.keepDraft(label)
+          },
+          takingBack: () => {
+            if (this.inPlaceSession === session && label.isConnected) draft = [...label.childNodes].map(node => node.cloneNode(true))
+          },
+          reverted: () => this.reopenDraft(entityId, draft),
+          typed: true,
+        })
+    }
     const liveCommit = () => {
       if (this.inPlaceSession !== session) return
-      const value = readLabelHtml(label)
+      const value = readValue()
       if (!value || value === session.lastCommitted) return
       rememberCaret()
-      session.lastCommitted = value
-      session.commitValue(value)
+      update(value)
     }
 
     const finish = (outcome: InPlaceOutcome) => {
       if (this.inPlaceSession !== session) return
+      const value = readValue()
+      if (outcome === 'commit' && value !== session.lastCommitted) {
+        if (this.submission?.input === label && !this.submission.refused) return
+        if (session.liveTimer) clearTimeout(session.liveTimer)
+        if (value === null) return this.keepDraft(label)
+        if (!value && !this.canClear(session.operation(''))) return this.keepDraft(label, EMPTY_LABEL)
+        this.submission = { input: label, refused: false, since: performance.now() }
+        this.cancelPreviews()
+        update(value, true)
+        return
+      }
+      this.resetSubmission(label)
       this.inPlaceSession = null
       this.liveLayoutSeq++
+      this.cancelPreviews()
+      const waiting = outcome === 'commit' && value !== session.original && this.waiting?.label === label && this.waiting.shown
+        ? this.waiting : null
+      if (!waiting) this.releaseWaiting()
       if (session.liveTimer) clearTimeout(session.liveTimer)
-      if (session.layout) {
-        const anchor = session.layout.labelBox.el
-        if (outcome !== 'commit') {
-          const view = this.captureView(anchor)
-          applyLiveLayout(session.layout, 0, 0)
-          this.followLiveViewBox(view)
-        }
-        if (session.layoutTouched && anchor.isConnected) {
-          this.pendingViewAnchor = { entityId: session.entityId, at: centerOf(anchor) }
-        }
+      this.heldCaret.hide()
+      session.pending?.release(outcome === 'commit' && value !== session.original)
+      if (outcome === 'revert' && session.layout) {
+        if (session.layoutTouched) this.restoreLayout(session.layout, label)
+        else this.restoreCamera(session.layout)
       }
       label.removeAttribute('contenteditable')
+      if (outcome !== 'commit' || value === session.original) dropTrailingSpace(label)
       label.style.whiteSpace = prevWhiteSpace
-      if (clipHost) clipHost.style.overflow = prevClipOverflow
+      label.style.overflowWrap = prevOverflowWrap
+      label.style.lineBreak = prevLineBreak
+      label.style.minWidth = prevMinWidth
+      label.style.width = prevWidth
+      label.style.height = prevHeight
+      label.style.marginLeft = prevLeft
+      label.style.marginRight = prevRight
+      if (clipHost) clipHost.style.overflow = waiting ? 'visible' : prevClipOverflow
+      waiting?.show()
       label.removeEventListener('keydown', onKey)
       label.removeEventListener('blur', onBlur)
+      label.removeEventListener('beforeinput', holdBounds)
       label.removeEventListener('input', onInput)
-      const value = readLabelHtml(label)
+      detachUndo()
+      unseal()
+      label.removeEventListener('compositionstart', onComposition)
+      label.removeEventListener('compositionend', onComposition)
       if (outcome === 'commit') {
-        if (value && value !== session.lastCommitted) session.commitValue(value)
-        else if (!value) label.textContent = session.lastCommitted
+        if (value === session.original) label.replaceChildren(...session.originalNodes)
+        session.history?.commit()
         if (value !== session.original) {
           this.lastRenderedCode = ''
           this.renderHeldByEdit = true
@@ -1559,12 +3205,13 @@ export class MermaidCanvasView {
         // leave the typed text on screen.
         // STOP: never parse session.original as HTML; it is unsanitized diagram source.
         label.replaceChildren(...session.originalNodes)
-        if (session.lastCommitted !== session.original) session.commitValue(session.original)
+        this.editor.isolateListeners(() => session.history?.abort())
         if (label !== session.openedOn) {
           this.lastRenderedCode = ''
           this.scheduleRender()
         }
       }
+      if (outcome === 'stop') session.history?.commit()
       if (session.layoutTouched) {
         this.lastRenderedCode = ''
         this.renderHeldByEdit = true
@@ -1572,38 +3219,112 @@ export class MermaidCanvasView {
       // apply any canvas render held back while the session was typing
       if (this.renderHeldByEdit) {
         this.renderHeldByEdit = false
-        this.scheduleRender()
+        if (outcome === 'stop') this.scheduleRender()
+        else void this.render()
       }
+      this.refitClosedEdit()
       this.updatePopover()
     }
 
-    const onInput = () => {
-      this.updateLiveLayout()
+    let requested = session.lastCommitted
+    const holdBounds = (event: InputEvent) => {
+      if (!clipHost || !session.layout) return
+      const node = entityId.startsWith('node:')
+      if (!this.previewsPaced && (node || label.matches('p'))) {
+        session.pending ??= new PendingLabel(label, clipHost, node)
+        session.pending.capture()
+        this.heldCaret.capture(label)
+      }
+      this.boundInput(label, event)
+    }
+    const onInput = (event: Event) => {
+      this.resetSubmission(label)
+      if (!(event instanceof InputEvent && event.isComposing)) normalizeSpaces(label)
+      session.pending?.paint()
+      if (session.pending?.held) this.heldCaret.show()
+      else this.heldCaret.hide()
+      if (label.classList.contains('html-label')) label.style.whiteSpace = drawnWhiteSpace
+      if (label.classList.contains('html-label') && prevMinWidth) {
+        label.style.width = prevMinWidth
+        label.style.minWidth = 'min-content'
+      }
+      if (session.layout && this.editor.code === session.ownedCode) {
+        const value = readValue()
+        if (value !== null && value !== requested) {
+          requested = value
+          this.previewLabel(session.operation, value, code => this.relayoutBehindSession(code))
+        }
+      }
+      if (this.previewsPaced && clipHost) {
+        if (this.waiting?.label !== label) {
+          this.releaseWaiting()
+          this.waiting = new WaitingLabel(label, clipHost)
+        }
+        this.followWaiting(label, label, this.waiting.show())
+      }
+      scheduleLive()
+    }
+    let composing = false
+    const scheduleLive = () => {
       if (opts.live === false) return
       if (session.liveTimer) clearTimeout(session.liveTimer)
-      session.liveTimer = setTimeout(liveCommit, 450)
+      session.liveTimer = composing ? null : setTimeout(liveCommit, LIVE_COMMIT_MS)
+    }
+    const onComposition = (event: CompositionEvent) => {
+      composing = event.type === 'compositionstart'
+      this.composing = composing
+      scheduleLive()
     }
     const onKey = (e: KeyboardEvent) => {
       e.stopPropagation()
+      if (isCompositionKey(e) || session.undo?.key(e)) return
+      navigateLabel(e, label)
       if (e.key === 'Enter') {
         e.preventDefault()
+        if (!this.submission?.refused) this.focusCanvas()
         finish('commit')
       } else if (e.key === 'Escape') {
+        const written = session.opened !== session.original
         finish('revert')
+        if (written) this.writes.causing(this, () => this.editor.isolateListeners(() => this.editor.dispatch(session.operation(session.original))))
+        this.focusCanvas()
+        this.restoreScroll(session.layout?.scroll)
       }
     }
-    const onBlur = () => {
+    const onBlur = (event: FocusEvent) => {
+      if (label.isConnected && this.leavesCanvas(event)) this.flushEdits('leave', false)
+      if (this.submission?.input === label) return
       // a re-render removes the label mid-session — that is not a real blur
       setTimeout(() => {
-        if (this.inPlaceSession === session && label.isConnected && document.activeElement !== label) {
+        if (this.inPlaceSession === session && !this.submission && label.isConnected && document.activeElement !== label) {
           finish('commit')
         }
       }, 60)
     }
     session.finish = finish
+    session.write = () => {
+      if (this.submission?.input === label) return
+      if (session.liveTimer) clearTimeout(session.liveTimer)
+      session.liveTimer = null
+      liveCommit()
+    }
+    session.rebase = () => {
+      const source = (session.row ? session.row.read(this.editor.result, session.row.line) : this.labelTarget(entityId)?.current) ?? session.lastCommitted
+      const stale = source !== session.lastCommitted
+      session.history = this.editor.beginEdit('canvas')
+      session.ownedCode = this.editor.code
+      session.lastCommitted = source
+      session.opened = source
+      requested = source
+      if (this.resubmit(label, () => finish('commit'))) return
+      if (!stale && readValue() !== source) scheduleLive()
+    }
     label.addEventListener('keydown', onKey)
     label.addEventListener('blur', onBlur)
+    label.addEventListener('beforeinput', holdBounds)
     label.addEventListener('input', onInput)
+    label.addEventListener('compositionstart', onComposition)
+    label.addEventListener('compositionend', onComposition)
     return true
   }
 
@@ -1612,130 +3333,338 @@ export class MermaidCanvasView {
     return this.inPlaceSession
   }
 
-  private measureLabel(label: HTMLElement): { width: number; height: number } | null {
-    const ctm = this.svg?.getScreenCTM?.()
-    if (!ctm) return null
-    const scaleX = Math.hypot(ctm.a, ctm.b)
-    const scaleY = Math.hypot(ctm.c, ctm.d)
-    if (!scaleX || !scaleY) return null
-    const rect = label.getBoundingClientRect()
-    if (labelWraps(label)) return { width: rect.width / scaleX, height: rect.height / scaleY }
-    const text = document.createRange()
-    text.selectNodeContents(label)
-    return { width: text.getBoundingClientRect().width / scaleX, height: rect.height / scaleY }
+  private boundInput(input: HTMLElement, event: InputEvent) {
+    if (event.inputType.startsWith('deleteSoftLine')) return keepSpacesUntil('input', input)
+    const caret = document.getSelection()
+    const tail = caret?.anchorNode
+    const offset = caret?.anchorOffset ?? 0
+    const afterSpace = tail instanceof Text && input.contains(tail) && caret?.isCollapsed && tail.data[offset - 1] === ' '
+    const style = input.style.cssText
+    const { width, height } = getComputedStyle(input)
+    const scroll = this.captureScroll()
+    Object.assign(input.style, { width, height, display: 'block', overflow: 'hidden', whiteSpace: 'pre', contain: 'size' })
+    if (afterSpace) caret.collapse(tail, offset)
+    const restore = () => {
+      input.removeEventListener('input', restore, true)
+      cancelAnimationFrame(frame)
+      input.style.cssText = style
+      this.restoreScroll(scroll)
+    }
+    const frame = requestAnimationFrame(restore)
+    input.addEventListener('input', restore, true)
   }
 
-  private wrapLikeMermaid(label: HTMLElement): boolean {
-    const cell = label.closest<HTMLElement>('foreignObject > div')
-    if (!cell || labelWraps(label)) return false
-    const limit = Number.parseFloat(getComputedStyle(cell).maxWidth)
-    if (!Number.isFinite(limit) || label.scrollWidth <= limit) return false
-    cell.style.display = 'table'
-    cell.style.whiteSpace = 'break-spaces'
-    cell.style.width = `${limit}px`
-    label.style.whiteSpace = 'break-spaces'
+  private captureLayout(): OpeningLayout | null {
+    const svg = this.svg?.getScreenCTM && this.svg.cloneNode(true)
+    if (!(svg instanceof SVGSVGElement)) return null
+    return { svg, code: this.editor.code, scroll: this.captureScroll(), followFit: this.followFit, tx: this.zoomTx, ty: this.zoomTy, scale: this.zoomScale }
+  }
+
+  private captureScroll() {
+    const scroll: OpeningLayout['scroll'] = []
+    for (let el: Element | null = this.container; el; el = el.parentElement) {
+      if (el === document.scrollingElement || el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) {
+        scroll.push({ element: el, top: el.scrollTop, left: el.scrollLeft })
+      }
+    }
+    return scroll
+  }
+
+  private applyPreview(svg: SVGSVGElement, fresh: SVGSVGElement, target: Element, code: string) {
+    this.releaseWaiting()
+    const previous = svg.cloneNode(true)
+    if (!transplantGeometry(svg, fresh, target)) return false
+    if (previous instanceof SVGSVGElement) this.pressHistory.preview(previous, code)
     return true
   }
 
-  private attachLiveLayout(session: NonNullable<MermaidCanvasView['inPlaceSession']>, label: HTMLElement) {
-    session.layout = this.svg ? captureLiveLayout(this.svg, label) : null
-    if (!session.layout || session.calibration) return
-    const measured = this.measureLabel(label)
-    const reserved = session.layout.labelBox
-    const boxWidth = reserved.width * reserved.scaleX
-    const boxHeight = reserved.height * reserved.scaleY
-    if (!measured || !measured.width || !measured.height || !boxWidth || !boxHeight) {
-      session.layout = null
-      return
+  private restoreLayout(layout: OpeningLayout, target: Element) {
+    if (this.svg && this.applyPreview(this.svg, layout.svg, target, layout.code)) this.followLiveViewBox()
+    this.restoreCamera(layout)
+  }
+
+  private restoreCamera(layout: OpeningLayout) {
+    if (this.panZoomEnabled) {
+      this.followFit = layout.followFit
+      this.zoomScale = layout.scale
+      this.cameraRevision++
+      this.zoomTx = layout.tx
+      this.zoomTy = layout.ty
+      this.applyViewTransform()
     }
-    session.calibration = { x: measured.width / boxWidth, y: measured.height / boxHeight }
   }
 
-  private updateLiveLayout() {
-    const session = this.inPlaceSession
-    const label = session?.label
-    if (!session?.layout || !session.calibration || !label?.isConnected) return
-    if (this.wrapLikeMermaid(label)) session.layoutTouched = true
-    const measured = this.measureLabel(label)
-    if (!measured) return
-    const reserved = session.layout.labelBox
-    const widthScale = labelWraps(label) ? 1 : session.calibration.x
-    const dx = measured.width - reserved.width * reserved.scaleX * widthScale
-    const dy = measured.width ? measured.height - reserved.height * reserved.scaleY * session.calibration.y : 0
-    const growX = Math.abs(dx) < 0.5 ? 0 : dx
-    const growY = Math.abs(dy) < 0.5 ? 0 : dy
-    const view = this.captureView(session.layout.labelBox.el)
-    applyLiveLayout(session.layout, growX, growY)
-    if (growX || growY) session.layoutTouched = true
-    this.followLiveViewBox(view)
+  private restoreScroll(scroll?: OpeningLayout['scroll']) {
+    if (!scroll) return
+    for (const { element, top, left } of scroll) {
+      if (element.scrollTop !== top || element.scrollLeft !== left) element.scrollTo({ top, left, behavior: 'instant' })
+    }
   }
 
-  private async relayoutBehindSession() {
+  private previewLabel(
+    operation: (value: string) => EditorOp,
+    value: string,
+    draw: (code: string, parsed: ParseResult | null) => Promise<void>,
+    refused?: () => void,
+  ) {
+    const seq = ++this.liveLayoutSeq
+    this.pendingPreview = null
+    if (!value) return refused?.()
+    this.pendingPreview = async () => {
+      if (seq !== this.liveLayoutSeq || this.destroyed) return
+      const op = operation(value)
+      const history = this.inPlaceSession?.history
+      const parsed = history ? null : this.editor.previewResult(op)
+      const code = history ? history.preview(op) : parsed?.code
+      if (code != null) await draw(code, parsed)
+      else refused?.()
+    }
+    if (!this.previewRunning) this.schedulePreviews()
+  }
+
+  private get previewsPaced() {
+    return this.previewCost > previewPace.slowMs
+  }
+
+  private releaseWaiting() {
+    this.waiting?.clear()
+    this.waiting = null
+  }
+
+  private lowerWaiting<T>(read: () => T): T {
+    const look = this.waiting
+    if (!look?.shown) return read()
+    look.clear()
+    try {
+      return read()
+    } finally {
+      if (this.waiting === look) look.raise()
+    }
+  }
+
+  private cancelPreviews() {
+    if (this.previewPause) clearTimeout(this.previewPause)
+    this.previewPause = null
+    this.pendingPreview = null
+    this.composing = false
+  }
+
+  private schedulePreviews() {
+    if (this.previewPause) clearTimeout(this.previewPause)
+    this.previewPause = null
+    if (!this.previewsPaced) return void this.drawPreviews()
+    this.previewPause = setTimeout(() => {
+      this.previewPause = null
+      if (this.composing) return this.schedulePreviews()
+      if (!this.previewRunning && !this.destroyed) void this.drawPreviews()
+    }, previewPace.pauseMs)
+  }
+
+  private async drawPreviews() {
+    this.previewRunning = true
+    try {
+      while (this.pendingPreview) {
+        const draw = this.pendingPreview
+        this.pendingPreview = null
+        await draw()
+        if (this.previewsPaced) break
+      }
+    } finally {
+      this.previewRunning = false
+    }
+    if (this.pendingPreview && !this.destroyed) this.schedulePreviews()
+  }
+
+  private measureDrawnWrap(
+    fresh: SVGSVGElement,
+    parsed: ParseResult,
+    entityId: string,
+    drawn: Element[],
+  ) {
+    const scratch = document.createElement('div')
+    scratch.className = 'mw-canvas'
+    scratch.style.cssText = 'position:fixed;left:-99999px;top:0;visibility:hidden;pointer-events:none'
+    const host = document.createElement('div')
+    host.className = 'mw-svg-host'
+    scratch.append(host)
+    host.append(fresh)
+    document.body.append(scratch)
+    try {
+      const identity = drawn[0]?.closest('[data-ast]')?.getAttribute('data-ast')
+      let owner = identity
+        ? [...fresh.querySelectorAll(`[data-ast="${CSS.escape(identity)}"]`)].find(el => drawnParts(el).length) ?? null
+        : null
+      if (!owner) {
+        const correlation = correlateDiagram(fresh, parsed, this.renderer)
+        if (parsed.sequence) correlateEvents(fresh, parsed.sequence, this.renderer)
+        owner = correlation?.edgeLabels.get(entityId) ?? correlation?.nodes.get(entityId) ??
+          fresh.querySelector(`[data-mw-entity="${CSS.escape(entityId)}"]`)
+      }
+      const root = owner && (entityId.startsWith('event:') ? owner.closest('g.message') ?? owner
+        : entityId.startsWith('subgraph:') ? owner.closest('g.cluster, g.pele-cluster') ?? owner : owner)
+      const parts = root ? drawnParts(root) : []
+      return parts.length ? drawnWrapWidth(parts, fresh) : undefined
+    } finally {
+      scratch.remove()
+    }
+  }
+
+  private async previewDiagram(code: string, canAdvance?: () => boolean) {
+    const seq = this.liveLayoutSeq
+    try {
+      const [diagram, block] = await longestBlock(() => this.renderer.render(code))
+      this.previewCost = block
+      if (this.destroyed || (seq !== this.liveLayoutSeq && !canAdvance?.())) return null
+      return insertDiagram(document.createElement('div'), diagram, this.renderer)
+    } catch {
+      return null
+    }
+  }
+
+  private async relayoutBehindSession(code: string) {
     const session = this.inPlaceSession
     if (!session?.layout || !this.svg) return
-    const seq = ++this.liveLayoutSeq
-    let markup: string
-    try {
-      markup = await this.renderMarkup(`mw-live-${++renderIdCounter}`, this.editor.code)
-    } catch {
-      return
-    }
     const label = session.label
+    if (!label) return
+    const draft = labelText(label)
+    const revision = this.liveLayoutSeq
+    const fresh = await this.previewDiagram(code, () => {
+      const held = session.pending?.held
+      return !!held && this.inPlaceSession === session && labelText(label).startsWith(draft) &&
+        draft.startsWith(labelText(held))
+    })
     const svg = this.svg
-    if (seq !== this.liveLayoutSeq || this.inPlaceSession !== session || this.destroyed) return
+    if (this.inPlaceSession !== session || this.destroyed) return
     if (!svg || !label?.isConnected || !svg.contains(label)) return
-    const template = document.createElement('template')
-    template.innerHTML = markup
-    const fresh = template.content.querySelector('svg')
-    if (!fresh) return
-    const view = this.captureView(label.closest('foreignObject'))
-    const inherited = label.parentElement ? getComputedStyle(label.parentElement).whiteSpace : null
-    if (!transplantGeometry(svg, fresh, label)) return
+    if (!fresh || this.editor.code !== session.ownedCode) return
+    if (revision !== this.liveLayoutSeq) {
+      const held = session.pending?.held
+      if (held && this.applyPreview(svg, fresh, held, code)) {
+        session.layoutTouched = true
+        this.followLiveViewBox()
+        session.pending?.advance()
+        this.revealEdit(label, label)
+        if (session.pending?.held) this.heldCaret.advance(session.pending.held)
+        else this.heldCaret.hide()
+      }
+      return
+    }
+    session.pending?.release()
+    this.heldCaret.hide()
+    session.pending = null
+    if (!this.applyPreview(svg, fresh, label, code)) return
     session.layoutTouched = true
-    const reinherited = label.parentElement ? getComputedStyle(label.parentElement).whiteSpace : null
-    if (reinherited && reinherited !== inherited) label.style.whiteSpace = reinherited
-    session.layout = captureLiveLayout(svg, label)
-    this.followLiveViewBox(view)
-    this.updateLiveLayout()
-  }
-
-  private captureView(anchor: Element | null): LiveView | null {
-    if (!this.svg) return null
-    return { width: this.svg.viewBox.baseVal.width, anchor, at: anchor ? centerOf(anchor) : null }
-  }
-
-  private followLiveViewBox(view: LiveView | null) {
-    if (!this.svg || !view) return
-    const vb = this.svg.viewBox.baseVal
-    if (!this.panZoomEnabled) {
-      const pinned = /^([\d.]+)px$/.exec(this.svg.style.maxWidth)
-      if (pinned && view.width) this.svg.style.maxWidth = `${(Number(pinned[1]) * vb.width) / view.width}px`
-      return
+    this.takeBackPan()
+    if (label.matches('p') && label.parentElement) {
+      label.style.whiteSpace = getComputedStyle(label.parentElement).whiteSpace
+      label.style.width = ''
+      label.style.height = ''
+    } else if (label.classList.contains('html-label') && label.style.minWidth) {
+      label.style.width = label.style.minWidth
+      label.style.minWidth = 'min-content'
     }
-    this.svgSize = { width: vb.width, height: vb.height }
-    this.svg.style.width = `${vb.width}px`
-    this.svg.style.height = `${vb.height}px`
-    if (!this.hasUserView) {
-      this.fitView()
-      return
+    hangTrailingSpace(label)
+    this.followLiveViewBox()
+    const box = label.closest('foreignObject')
+    if (box) {
+      label.style.marginLeft = ''
+      label.style.marginRight = ''
+      const scale = screenMatrix(box)?.a
+      const rect = box.getBoundingClientRect()
+      const run = document.createRange()
+      run.selectNodeContents(label)
+      const last = label.lastChild
+      if (last instanceof Text) run.setEnd(last, last.data.trimEnd().length)
+      const [first, ...rest] = run.getClientRects()
+      if (scale && first?.width && rest.every(part => Math.abs(part.top - first.top) < 1)) {
+        const line = run.getBoundingClientRect()
+        const delta = rect.left + rect.width / 2 - line.left - line.width / 2
+        label.style.marginLeft = `${delta / scale}px`
+        label.style.marginRight = `${-delta / scale}px`
+      }
     }
-    if (view.anchor && view.at) this.holdOnScreen(view.anchor, view.at)
+    this.revealEdit(label, label)
   }
 
-  private holdOnScreen(anchor: Element, at: { x: number; y: number }) {
-    const now = centerOf(anchor)
-    this.zoomTx += at.x - now.x
-    this.zoomTy += at.y - now.y
+  private visibleCanvas() {
+    const host = this.svgHost.getBoundingClientRect()
+    let left = Math.max(0, host.left)
+    let top = Math.max(0, host.top)
+    let right = Math.min(window.innerWidth, host.right)
+    let bottom = Math.min(window.innerHeight, host.bottom)
+    for (let parent = this.container.parentElement; parent && parent !== document.scrollingElement; parent = parent.parentElement) {
+      const style = getComputedStyle(parent)
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
+      const box = parent.getBoundingClientRect()
+      if (style.overflowX !== 'visible') {
+        left = Math.max(left, box.left + parent.clientLeft)
+        right = Math.min(right, box.left + parent.clientLeft + parent.clientWidth)
+      }
+      if (style.overflowY !== 'visible') {
+        top = Math.max(top, box.top + parent.clientTop)
+        bottom = Math.min(bottom, box.top + parent.clientTop + parent.clientHeight)
+      }
+    }
+    return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+  }
+
+  private revealEdit(input: HTMLElement | null, anchor: Element, includeToolbar = false, overflow: DOMRect | null = null) {
+    if (!this.panZoomEnabled || !anchor.isConnected || !this.svg?.contains(anchor)) return false
+    const selection = window.getSelection()
+    const caret = input && selection?.rangeCount && selection.isCollapsed && input.contains(selection.anchorNode)
+      ? selection.getRangeAt(0).getBoundingClientRect() : null
+    const viewport = input ? this.visibleCanvas() : this.svgHost.getBoundingClientRect()
+    const node = anchor.closest('[data-mw-entity^="node:"], [data-mw-entity^="class:"], [data-mw-entity^="entity:"]')
+    const drawn = (node ?? anchor).getBoundingClientRect()
+    const left = Math.min(drawn.left, overflow?.left ?? drawn.left)
+    const top = Math.min(drawn.top, overflow?.top ?? drawn.top)
+    const bounds = new DOMRect(left, top, Math.max(drawn.right, overflow?.right ?? drawn.right) - left,
+      Math.max(drawn.bottom, overflow?.bottom ?? drawn.bottom) - top)
+    if ((!bounds.width && !bounds.height) || !viewport.width || !viewport.height) return false
+    const fallback = caret?.height ? caret : new DOMRect(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2, 0, 0)
+    const inset = node || bounds.width > viewport.width || bounds.height > viewport.height ? 4 : 0
+    const horizontal = bounds.width <= viewport.width - 2 * inset ? bounds : fallback
+    const vertical = bounds.height <= viewport.height - 2 * inset ? bounds : fallback
+    const dx = Math.max(0, viewport.left + inset - horizontal.left) - Math.max(0, horizontal.right + inset - viewport.right)
+    let dy = Math.max(0, viewport.top + inset - vertical.top) - Math.max(0, vertical.bottom + inset - viewport.bottom)
+    const toolbar = includeToolbar && this.overlayHost.querySelector<HTMLElement>('.mw-popover')
+    if (toolbar) {
+      const room = toolbar.offsetHeight + 12
+      const above = viewport.top + room - vertical.top
+      const below = viewport.bottom - room - vertical.bottom
+      if (dy < above && dy > below) dy = Math.abs(above) <= Math.abs(below) ? above : below
+    }
+    if (!dx && !dy) return false
+    const scale = hostScale(this.container)
+    this.zoomTx += dx / scale
+    this.zoomTy += dy / scale
+    this.applyViewTransform()
+    if (!input) this.updatePopover()
+    return true
+  }
+
+  private followWaiting(input: HTMLElement, anchor: Element, overflow: DOMRect | null) {
+    const { zoomTx, zoomTy, cameraRevision: camera } = this
+    if (!this.revealEdit(input, anchor, false, overflow)) return
+    const { x, y } = this.waitingPan.camera === camera ? this.waitingPan : { x: 0, y: 0 }
+    this.waitingPan = { x: x + this.zoomTx - zoomTx, y: y + this.zoomTy - zoomTy, camera }
+  }
+
+  private takeBackPan() {
+    const { x, y, camera } = this.waitingPan
+    this.waitingPan = { x: 0, y: 0, camera }
+    if ((!x && !y) || camera !== this.cameraRevision) return
+    this.zoomTx -= x
+    this.zoomTy -= y
     this.applyViewTransform()
   }
 
-  private holdPendingViewAnchor() {
-    const pending = this.pendingViewAnchor
-    this.pendingViewAnchor = null
-    if (!pending || !this.panZoomEnabled || !this.hasUserView) return
-    const entity = this.correlation?.edgeLabels.get(pending.entityId) ?? this.entityElement(pending.entityId)
-    const anchor = entity?.querySelector('foreignObject')
-    if (anchor) this.holdOnScreen(anchor, pending.at)
+  private followLiveViewBox() {
+    if (!this.svg || !this.panZoomEnabled) return
+    const { width, height } = this.svg.viewBox.baseVal
+    this.svgSize = { width, height }
+    this.svg.style.width = `${width}px`
+    this.svg.style.height = `${height}px`
   }
 
   /** re-attach a live in-place editing session after a render replaced the DOM */
@@ -1747,20 +3676,17 @@ export class MermaidCanvasView {
       return
     }
     const anchor =
-      (session.entityId.startsWith('edge:') ? this.correlation?.edgeLabels.get(session.entityId) : null) ??
+      this.correlation?.edgeLabels.get(session.entityId) ??
       this.entityElement(session.entityId)
     if (!anchor) {
       this.inPlaceSession = null
       return
     }
-    this.editInPlace(session.entityId, anchor, session.labelSelector, session.lastCommitted, session.commitValue)
+    this.editInPlace(session.entityId, anchor, session.labelSelector, session.lastCommitted, session.operation, { mode: session.mode })
     // reinject what the user typed between the live commit and the swap — the
     // freshly rendered label only carries the committed text
     const label = this.inPlaceSession === session ? session.label : null
     if (!label || !liveEdit) return
-    // Compare snapshot-form to snapshot-form so the equality gate reflects
-    // the actual DOM (readLabelHtml would drop `&nbsp;` on one side and
-    // always force a reinject).
     if (
       liveEdit.value &&
       liveEdit.value !== session.lastCommitted &&
@@ -1770,7 +3696,7 @@ export class MermaidCanvasView {
       // run the carried-over delta through the normal live-commit debounce
       label.dispatchEvent(new Event('input'))
     }
-    if (liveEdit.caret >= 0) placeCaretAt(label, liveEdit.caret)
+    if (liveEdit.selection) placeSelection(label, liveEdit.selection)
   }
 
   /**
@@ -1781,28 +3707,38 @@ export class MermaidCanvasView {
    */
   /** the visual text node inside a target — editing must sit on the glyphs */
   private findTextTarget(anchor: Element, current: string): Element {
+    if (anchor.matches('[data-mw-desc-line]')) return anchor
+    const carrier = anchor.closest('text, .html-label')
+    if (carrier) return carrier
     const isLeafText = (el: Element) =>
-      (el.tagName === 'text' || el.tagName === 'SPAN' || el.tagName === 'P' || el.tagName === 'DIV' || el.tagName === 'tspan') &&
-      (el.children.length === 0 || el.tagName === 'text') &&
+      el.matches('text, span, p, div') &&
+      (el.children.length === 0 || el.matches('text, .html-label, p')) &&
       (el.textContent?.trim().length ?? 0) > 0
     if (isLeafText(anchor)) return anchor
-    let leaves = [...anchor.querySelectorAll<Element>('text, tspan, span, p, div')].filter(isLeafText)
+    let leaves = [...anchor.querySelectorAll('text, span, p, div')].filter(isLeafText)
     if (!leaves.length && anchor.parentElement) {
       // a hit on a bare shape (e.g. a participant box <rect>) has no text
       // descendants — the glyphs are a SIBLING inside the same group. Without
       // this widening the shape itself gets hidden and the editor floats over
       // the still-visible label, double-rendering it.
-      leaves = [...anchor.parentElement.querySelectorAll<Element>('text, tspan, span, p, div')].filter(isLeafText)
+      leaves = [...anchor.parentElement.querySelectorAll('text, span, p, div')].filter(isLeafText)
     }
     return (
-      leaves.find((el) => el.textContent?.trim() === current.trim()) ??
+      leaves.find((el) => drawnText(el) === current.trim() || matchesWrappedText(el, current.trim())) ??
       leaves.find((el) => current.trim().startsWith(el.textContent?.trim() ?? '\u0000')) ??
       leaves[0] ??
       anchor
     )
   }
 
-  private openOverlayEditor(anchor: Element, current: string, commitValue: (value: string) => void) {
+  private openOverlayEditor(
+    anchor: Element,
+    current: string,
+    edit: { entityId?: string; operation: (value: string) => EditorOp; line?: boolean; mode?: LabelMode; row?: RowTarget } | ((value: string) => EditorOp[] | null),
+  ) {
+    const { entityId, operation, line, row: follow = null } = typeof edit === 'function' ? { entityId: undefined, operation: undefined } : edit
+    const mode = (typeof edit === 'function' ? undefined : edit.mode) ?? labelMode(entityId)
+    const source = this.editor.code
     // A fresh edge whose label has never rendered comes in as its `<path>` —
     // no text descendants, no sibling label yet. Falling through to
     // `findTextTarget` would widen to the parent edges group and return the
@@ -1810,132 +3746,949 @@ export class MermaidCanvasView {
     // overlay would park over that unrelated label. Detect the empty-path
     // case and anchor at the arrow's midpoint instead; there's no existing
     // label to hide.
-    let box: { left: number; top: number; width: number; height: number }
+    const sourceEditor = line || hasInlineCaption(current)
+    let limited = !line && entityId?.startsWith('item:') ? limitedCaption(anchor, current) : null
     let hideTarget: Element | null
     // `correlation.edges` only ever holds bare `<path>` elements (see
     // `correlate.ts` — it querySelects `.edgePaths > path` and siblings),
     // and Mermaid `<path>` never carries element children. The
     // `instanceof SVGPathElement` guard alone identifies the fresh-edge
     // case cleanly.
-    if (typeof SVGPathElement !== 'undefined' && anchor instanceof SVGPathElement) {
-      box = this.pathMidpointRect(anchor)
+    let path = typeof SVGPathElement !== 'undefined' && anchor instanceof SVGPathElement ? anchor : null
+    if (line) {
+      hideTarget = null
+    } else if (sourceEditor) {
+      if (entityId?.startsWith('event:')) anchor = anchor.closest('g.message') ?? anchor
+      if (entityId?.startsWith('subgraph:')) anchor = anchor.closest('g.cluster, g.pele-cluster') ?? anchor
+      hideTarget = anchor
+    } else if (limited) {
+      hideTarget = limited.text
+      anchor = limited.box
+    } else if (path) {
       hideTarget = null
     } else {
-      anchor = this.findTextTarget(anchor, current)
-      box = this.hostRect(anchor)
+      anchor = wholeLabel(this.findTextTarget(anchor, current))
       hideTarget = anchor
     }
-    // SVG glyph paint often lives on an inner <tspan> while the outer <text>
-    // carries a background-matching fill (mermaid sequence actor boxes do
-    // this) — read typography and color from the innermost carrier so the
-    // editor's text doesn't render background-on-background.
-    const paintSource = anchor.querySelector('tspan') ?? anchor
-    const cs = window.getComputedStyle(paintSource)
+    const field = operation?.(current)
+    const cell = field?.type === 'er.setAttributeCell' ? field.cell : null
+    const allowEmpty = line || cell === 'key' || cell === 'comment'
+    const clearable = !!field && this.canClear(field)
+    const live = !!operation && !sourceEditor && this.renderer.id === 'mermaid' && LIVE_OVERLAY_OPS.has(field?.type ?? '')
+    let owned = source
+    let liveTimer: ReturnType<typeof setTimeout> | null = null
+    let lastCommitted = current
+    let base = current
+    const written = new Set([current])
+    const messageId = hideTarget?.matches('text.messageText') && hideTarget.getAttribute('data-mw-entity')
+    const textTargets = (el: Element | null) => {
+      if (sourceEditor && el) {
+        const pieces = drawnPieces(el)
+        return pieces.length > 1 ? pieces : drawnParts(el)
+      }
+      const card = el?.closest('.pele-card')
+      if (card) return [...card.querySelectorAll(':scope > text.pele-label')]
+      if (el?.matches('.pele-column > .pele-cluster-label') && el.parentElement) {
+        return [...el.parentElement.querySelectorAll(':scope > text.pele-cluster-label')]
+      }
+      if (messageId && this.svg) return [...this.svg.querySelectorAll(`text.messageText[data-mw-entity="${CSS.escape(messageId)}"]`)]
+      return el ? [el] : []
+    }
+    let targets = textTargets(hideTarget)
+    const fitSource = !line && sourceEditor && this.renderer.id === 'mermaid' && !!this.svg && (renderedMermaidMajor(this.svg) ?? 0) >= 13
+    let sourceWrap = fitSource && this.svg ? drawnWrapWidth(targets, this.svg) : null
+    const originalSvg = this.svg
+    const neighbors = line && this.svg ? drawnItems(this.svg).filter(id => id !== entityId) : undefined
+    const originalCorrelation = this.correlation
+    const chart = field?.type === 'li.setLabel' || (path !== null &&
+      (field?.type === 'st.setTransitionLabel' || field?.type === 'cl.setRelationLabel' ||
+        field?.type === 'er.setRelationLabel' || field?.type === 'setEdgeLabel'))
+    let paintedByChart = false
+    let waitingFill: string | null = null
     const div = document.createElement('div')
     div.className = 'mw-inplace-editor'
+    div.classList.toggle('mw-source-caption', sourceEditor)
     div.contentEditable = 'true'
+    div.setAttribute('role', 'textbox')
+    div.setAttribute('aria-label', 'Edit label')
+    div.addEventListener('input', () => this.resetSubmission(div))
     div.spellcheck = false
-    div.textContent = current
-    // grow from the text's center so it stays visually anchored while typing
-    div.style.left = `${box.left + box.width / 2}px`
-    div.style.top = `${box.top}px`
-    div.style.transform = 'translateX(-50%)'
-    div.style.textAlign = 'center'
-    div.style.minWidth = `${Math.max(24, box.width)}px`
-    div.style.lineHeight = `${Math.max(box.height, 12)}px`
-    div.style.fontStyle = cs.fontStyle
-    div.style.fontWeight = cs.fontWeight
-    // computed font-size ignores the pan/zoom transform; the overlay must
-    // match the scaled glyphs it covers
-    const zoom = this.panZoomEnabled ? this.zoomScale : 1
-    const basePx = Number.parseFloat(cs.fontSize)
-    div.style.fontSize = Number.isFinite(basePx) ? `${basePx * zoom}px` : cs.fontSize
-    div.style.fontFamily = cs.fontFamily
-    // svg text is colored via fill; html labels via color
-    const fill = cs.fill && cs.fill !== 'none' && paintSource instanceof SVGElement ? cs.fill : cs.color
-    div.style.color = fill || 'inherit'
+    const drawn = drawnLabel(anchor)
+    const paragraphs = drawn?.querySelectorAll(':scope > p').length ?? 0
+    const disagrees = paragraphs < 2 && markdownSource(mode, current) && !drawnMarkdownAgrees(current, drawn)
+    if (disagrees) readsDrawnMarkdown(div)
+    const flat = drawn instanceof HTMLElement && !drawn.querySelector('ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre')
+    if (disagrees && flat) populateFromDrawing(div, drawn)
+    else populateLabel(div, current, mode, anchor)
+    const originalText = labelText(div)
     this.overlayHost.appendChild(div)
+    if (!holdsWhole(div, current, mode)) {
+      div.remove()
+      this.announce(DRAWN_DIFFERENTLY)
+      return
+    }
+    const squeeze = (text: string) => text.replace(/\s+/g, '')
+    const drawnShown = squeeze((drawn ?? anchor).textContent ?? '')
+    const visible = [true, false].map(hidden => (text: string) => visibleText(text, hidden)).find(form =>
+      squeeze(form(originalText)) !== squeeze(originalText) && squeeze(form(originalText)) === drawnShown)
+    const shown = () => visible ? visible(labelText(div)) : labelText(div)
+    const originalShown = visible ? visible(originalText) : originalText
     this.inlineInput = div
-
-    // hide the original so the editor reads as the element itself — but skip
-    // when there IS no existing label (the fresh-edge path branch above), so
-    // we don't spuriously hide the invisible path itself.
-    if (hideTarget) {
-      const target = hideTarget as HTMLElement | SVGElement
-      const prevVisibility = target.style?.visibility ?? ''
-      if (target.style) target.style.visibility = 'hidden'
-      this.inlineHidden = { el: target, prevVisibility }
+    const liveState = live ? { history: null as EditSession | null, stop: () => { if (liveTimer) clearTimeout(liveTimer) }, write: () => {} } : null
+    this.overlayLive = liveState
+    this.overlayEntity = entityId ?? this.editor.selection[0] ?? null
+    const position = () => {
+      if (!anchor.isConnected) return
+      const box = path ? this.pathMidpointRect(path) : this.hostRect(anchor)
+      if (sourceEditor && !entityId?.startsWith('node:')) {
+        const rects = targets.map(el => this.hostRect(el)).filter(rect => rect.width && rect.height)
+        if (rects.length) {
+          box.left = Math.min(...rects.map(rect => rect.left))
+          box.top = Math.min(...rects.map(rect => rect.top))
+          box.width = Math.max(...rects.map(rect => rect.left + rect.width)) - box.left
+          box.height = Math.max(...rects.map(rect => rect.top + rect.height)) - box.top
+        }
+      }
+      const full = sourceEditor || !!limited
+      if (div.classList.contains('mw-full-caption') !== full) {
+        div.classList.toggle('mw-full-caption', full)
+        const opacity = div.style.opacity
+        div.removeAttribute('style')
+        div.style.opacity = opacity
+      }
+      if (full) {
+        const width = this.container.clientWidth
+        const height = this.container.clientHeight
+        if (sourceEditor) {
+          const zoom = this.panZoomEnabled ? this.zoomScale : 1
+          div.style.fontSize = 14 * zoom + 'px'
+          if (fitSource) {
+            const padding = parseFloat(getComputedStyle(div).paddingLeft) + parseFloat(getComputedStyle(div).paddingRight)
+            const scale = this.svg ? diagramScale(this.svg) / hostScale(this.container) : 1
+            div.style.maxWidth = (sourceWrap === null ? width : Math.min(width, sourceWrap * scale + padding)) + 'px'
+          } else div.style.maxWidth = (line ? width : Math.min(width, Math.max(120 * zoom, box.width))) + 'px'
+        }
+        const center = box.left + box.width / 2
+        div.style.left = Math.max(0, Math.min(center - div.offsetWidth / 2, width - div.offsetWidth)) + 'px'
+        const top = !sourceEditor ? box.top
+          : fitSource && entityId?.startsWith('event:') ? box.top + box.height - div.offsetHeight
+            : box.top + (box.height - div.offsetHeight) / 2
+        div.style.top = Math.max(0, Math.min(top, height - div.offsetHeight)) + 'px'
+        return
+      }
+      const paintSource = anchor.querySelector('tspan') ?? anchor
+      const cs = window.getComputedStyle(paintSource)
+      const graphic = anchor.closest<SVGGraphicsElement>('text, foreignObject, svg')
+      const hostZoom = hostScale(this.container)
+      const screen = graphic && screenMatrix(graphic)
+      const matrix = screen && hostZoom !== 1 ? screen.scale(1 / hostZoom) : screen
+      const scale = matrix ? Math.hypot(matrix.a, matrix.b) : 1
+      const lines = targets.length > 1 ? targets : [...anchor.querySelectorAll('tspan[x]')]
+      const advance = lines.length > 1
+        ? (lineTop(lines[1]) - lineTop(lines[0])) / hostZoom : 0
+      const hasBreak = labelText(div).includes('\n')
+      const wrapped = advance > 0 && anchor.localName === 'text' && targets.length === 1 && !hasBreak
+      const baseStyle = isMarkdown(current) || div.querySelector('strong, em') ? getComputedStyle(anchor) : cs
+      div.style.fontStyle = baseStyle.fontStyle
+      div.style.fontWeight = baseStyle.fontWeight
+      div.style.fontSize = cs.fontSize
+      div.style.fontFamily = cs.fontFamily
+      div.style.letterSpacing = cs.letterSpacing
+      div.style.left = `${box.left + box.width / 2}px`
+      div.style.top = `${box.top}px`
+      div.style.transformOrigin = 'center top'
+      div.style.transform = `translateX(-50%) scale(${scale})`
+      div.style.textAlign = 'center'
+      div.style.width = 'max-content'
+      div.style.lineHeight = advance > 0 ? `${advance / scale}px` : cs.lineHeight
+      div.style.textBox = wrapped ? 'trim-start text' : ''
+      div.style.maxWidth = ''
+      div.style.height = ''
+      div.style.lineBreak = 'auto'
+      div.style.whiteSpace = ''
+      if (!advance && anchor.localName === 'text' && / {2,}\S/.test(div.textContent)) div.style.whiteSpace = 'nowrap'
+      if (hasBreak && collapsesSpaces(div)) div.style.whiteSpace = 'nowrap'
+      if (anchor instanceof HTMLElement || (advance > 0 && !hasBreak)) {
+        const width = Math.ceil(box.width / scale + 0.1)
+        div.style.maxWidth = !chart && /[ \u00a0]$/.test(div.textContent) ? `calc(${width}px + 1ch)` : `${width}px`
+        div.style.whiteSpace = anchor instanceof HTMLElement ? cs.whiteSpace : 'normal'
+      }
+      if (!advance && /\s$/.test(div.textContent) && !hasBreak) {
+        div.style.whiteSpace = chart ? 'pre-wrap' : 'nowrap'
+      }
+      if (anchor.localName === 'text' && box.height && !advance) div.style.lineHeight = `${box.height / scale}px`
+      const card = anchor.closest('.pele-card')
+      if (card) {
+        const shape = card.querySelector('rect')?.getBoundingClientRect()
+        if (shape) {
+          const line = document.createRange()
+          line.selectNodeContents(anchor)
+          const left = line.getBoundingClientRect().left
+          const inset = left - shape.left
+          div.style.maxWidth = `${(shape.width - 2 * inset) / hostZoom / scale}px`
+          div.style.left = `${box.left + (left - anchor.getBoundingClientRect().left) / hostZoom}px`
+          div.style.transformOrigin = 'left top'
+          div.style.transform = `scale(${scale})`
+          div.style.textAlign = 'left'
+          div.style.whiteSpace = 'normal'
+          div.style.overflowWrap = 'anywhere'
+        }
+      }
+      if (cell) {
+        div.style.maxWidth = `${Math.ceil(box.width / scale)}px`
+        div.style.overflowX = 'auto'
+        div.style.whiteSpace = 'pre'
+        div.style.scrollbarWidth = 'none'
+      }
+      const fill = cs.fill && cs.fill !== 'none' && paintSource instanceof SVGElement ? cs.fill : cs.color
+      div.style.caretColor = fill || 'auto'
+      div.style.color = paintedByChart ? 'transparent' : fill || 'inherit'
+      div.style.background = paintedByChart ? 'transparent' : waitingFill ?? ''
+      const range = document.createRange()
+      range.selectNodeContents(div)
+      if (hideTarget && range.getClientRects) {
+        let runs = range.getClientRects()
+        if (wrapped) {
+          const width = div.getBoundingClientRect().width
+          if ([...runs].some(run => run.width > width)) {
+            div.style.whiteSpace = 'pre-wrap'
+            runs = range.getClientRects()
+          }
+        }
+        const first = runs[0]
+        const expected = document.createRange()
+        expected.selectNodeContents(anchor)
+        const top = anchor instanceof HTMLElement
+          ? expected.getClientRects()[0]?.top : lineTop(wrapped ? lines[0] : anchor)
+        if (first && top !== undefined) {
+          const single = anchor.localName === 'text' && !advance && !hasBreak
+          if (single && matrix && (matrix.b || matrix.c)) {
+            div.style.lineHeight = 'normal'
+            div.style.top = `${box.top + box.height / 2}px`
+            div.style.transformOrigin = 'center'
+            div.style.transform = `translate(-50%, -50%) matrix(${matrix.a},${matrix.b},${matrix.c},${matrix.d},0,0)`
+          } else if (anchor.localName === 'text' && targets.length === 1 && !hasBreak) {
+            const offset = (top - first.top) / hostZoom
+            const delta = single ? Math.max(0, offset + (box.height - first.height / hostZoom) / 2) : offset
+            div.style.top = `${box.top + delta}px`
+            div.style.height = `${(box.height - delta) / scale}px`
+          } else div.style.top = `${box.top + (top - first.top) / hostZoom}px`
+        }
+        if (paintedByChart && anchor instanceof HTMLElement) {
+          const selection = document.getSelection()
+          if (selection?.isCollapsed && div.contains(selection.anchorNode)) {
+            const caret = selection.getRangeAt(0).getBoundingClientRect()
+            const excess = caret.right - div.getBoundingClientRect().right
+            if (excess > 0) div.style.left = `${box.left + box.width / 2 - excess / hostZoom}px`
+          }
+        }
+        if (first && !advance && anchor.localName === 'text' && div.style.textAlign === 'center' && !matrix?.b && !matrix?.c) {
+          const sameLine = !hasBreak && targets.length === 1 && anchor.textContent === div.textContent
+          if (sameLine || isMarkdown(current) || /\s$/.test(div.textContent)) {
+            const drawn = sameLine ? glyphSpan(anchor) : anchor.getBoundingClientRect()
+            const tail = div.lastChild
+            let shift = drawn.left - first.left
+            if (!sameLine && !isMarkdown(current) && tail instanceof Text) {
+              const visible = document.createRange()
+              visible.selectNodeContents(div)
+              visible.setEnd(tail, tail.data.trimEnd().length)
+              const run = visible.getBoundingClientRect()
+              shift = drawn.left + drawn.width / 2 - run.left - run.width / 2
+            }
+            div.style.left = `${box.left + box.width / 2 + shift / hostZoom}px`
+          }
+        }
+      }
+    }
+    this.positionOverlay = position
+    this.revealOverlay = () => this.revealEdit(div, anchor)
+    position()
+    const opening = operation ? this.captureLayout() : null
+    if (opening) this.revealEdit(div, anchor)
+    const restore = () => {
+      if (!opening) return
+      if (!this.overlayPreview) return this.restoreCamera(opening)
+      if (chart && originalSvg && this.svg && originalSvg !== this.svg) {
+        this.pressHistory.preview(this.svg, source)
+        this.svg.replaceWith(originalSvg)
+        this.svg = originalSvg
+        this.overlayPreview = false
+        this.correlation = originalCorrelation
+        this.observeTransform(originalSvg)
+        this.chartPreviewCode = null
+        this.followLiveViewBox()
+        this.restoreCamera(opening)
+      } else this.restoreLayout(opening, anchor)
+    }
+    const hold = (enabled: boolean) => {
+      div.style.opacity = enabled ? '0' : ''
+      if (enabled) this.heldCaret.show()
+      else this.heldCaret.hide()
+      for (const { el, prevVisibility } of this.inlineHidden) {
+        el.style.visibility = enabled || paintedByChart ? prevVisibility : 'hidden'
+      }
+    }
+    const showDraft = () => {
+      paintedByChart = false
+      hold(false)
+      position()
+    }
+    if (sourceEditor) {
+      div.addEventListener('input', () => {
+        position()
+        const value = readLabel(div, current, originalText, mode)
+        if (!operation || !fitSource || value === null) return
+        this.previewLabel(operation, value, async (code, parsed) => {
+          const fresh = await this.previewDiagram(code)
+          if (!fresh || !parsed || !entityId || this.inlineInput !== div) return
+          const wrap = this.measureDrawnWrap(fresh, parsed, entityId, targets)
+          if (wrap === undefined) return
+          sourceWrap = wrap
+          position()
+        })
+      })
+    } else if (operation && opening) {
+      let requested = current
+      let composing = false
+      const scheduleLive = () => {
+        if (!liveState) return
+        liveState.stop()
+        if (!composing) liveTimer = setTimeout(liveCommit, LIVE_COMMIT_MS)
+      }
+      const onComposition = (event: CompositionEvent) => {
+        composing = event.type === 'compositionstart'
+        this.composing = composing
+        scheduleLive()
+      }
+      div.addEventListener('compositionstart', onComposition)
+      div.addEventListener('compositionend', onComposition)
+      div.addEventListener('beforeinput', event => {
+        this.heldCaret.capture(div)
+        this.boundInput(div, event)
+      })
+      div.addEventListener('input', event => {
+        if (!(event instanceof InputEvent && event.isComposing)) normalizeSpaces(div)
+        const value = readLabel(div, current, originalText, mode)
+        if (value === null) return
+        if (value && value === requested && field?.type === 'renameNode') {
+          if (!div.style.opacity) position()
+          return
+        }
+        requested = value
+        scheduleLive()
+        if (chart || field?.type === 'renameNode' || field?.type === 'cl.setRelationLabel' || field?.type === 'st.setTransitionLabel') hold(!!value && !this.previewsPaced)
+        if (this.previewsPaced) {
+          waitingFill ??= ownFill(anchor.closest('[data-mw-entity]'), hideTarget)
+          if (!paintedByChart) div.style.background = waitingFill
+        }
+        if (!div.style.opacity) this.followWaiting(div, anchor, div.getBoundingClientRect())
+        this.previewLabel(operation, value, async (code, parsed) => {
+          const fresh = await this.previewDiagram(code)
+          const svg = this.svg
+          if (!svg || this.inlineInput !== div || this.editor.code !== owned) return
+          if (!fresh) {
+            if (value === readLabel(div, current, originalText, mode)) showDraft()
+            return
+          }
+          this.takeBackPan()
+          if (chart && entityId && parsed) {
+            hold(true)
+            this.inlineHidden = []
+            paintedByChart = true
+            this.pressHistory.preview(svg, code)
+            svg.replaceWith(fresh)
+            this.svg = fresh
+            this.chartPreviewCode = code
+            this.overlayPreview = true
+            if (this.panZoomEnabled) this.prepareSvgForPanZoom()
+            else fresh.style.maxWidth = '100%'
+            this.bindSvg(parsed)
+            const owner = this.sourceCaption(value) ?? this.correlation?.edgeLabels.get(entityId) ??
+              this.pickedElement(entityId) ?? this.entityElement(entityId)
+            if (!owner) return
+            limited = limitedCaption(owner, value)
+            paintedByChart = !limited
+            anchor = limited?.box ?? this.findTextTarget(owner, value)
+            hideTarget = limited ? limited.text : anchor
+            path = anchor instanceof SVGPathElement ? anchor : null
+            targets = textTargets(hideTarget)
+            for (const el of targets) {
+              if (!path && (el instanceof HTMLElement || el instanceof SVGElement)) {
+                this.inlineHidden.push({ el, prevVisibility: el.style.visibility })
+              }
+            }
+          } else {
+            if (!this.applyPreview(svg, fresh, anchor, code)) return showDraft()
+            this.overlayPreview = true
+            this.followLiveViewBox()
+          }
+          hold(false)
+          position()
+          this.revealEdit(div, anchor)
+        }, showDraft)
+      })
+    }
+    for (const el of targets) {
+      if (!(el instanceof SVGElement || el instanceof HTMLElement)) continue
+      this.inlineHidden.push({ el, prevVisibility: el.style.visibility })
+      el.style.visibility = 'hidden'
     }
 
-    div.focus()
+    div.focus({ preventScroll: true })
     const range = document.createRange()
     range.selectNodeContents(div)
     const selection = window.getSelection()
     selection?.removeAllRanges()
     selection?.addRange(range)
 
-    const commit = () => {
-      const value = (div.textContent ?? '').trim()
-      const hidden = this.inlineHidden?.el ?? null
-      this.closeInlineEditor(false)
-      if (value === current) return
-      // closeInlineEditor just re-showed the original element, which still
-      // carries the pre-edit text; the re-render that draws the committed
-      // value arrives a few hundred ms later. Patch the visible text now so
-      // the gap doesn't flash the stale label (multi-tspan wrapping collapses
-      // to one line for that moment — the render restores it).
-      if (hidden) hidden.textContent = value
-      commitValue(value)
+    const intent = (value: string | null): CanvasEdit | null => {
+      if (value === null || (!value && !allowEmpty && !clearable)) return null
+      if (line && entityId && !value) return { ids: [entityId] }
+      if (operation) return { op: operation(value), label: { display: shown(), original: originalShown, markdown: markdownCheck(div, mode, current), neighbors } }
+      const batch = typeof edit === 'function' ? edit(value) : null
+      return batch && { batch }
     }
+    let liveDraft: Node[] | null = null
+    const liveCommit = () => {
+      liveTimer = null
+      if (!liveState || !operation || this.inlineInput !== div || this.submission) return
+      const value = readLabel(div, current, originalText, mode)
+      if (!value || value === lastCommitted || this.editor.code !== owned) return
+      const op = operation(value)
+      const display = shown()
+      this.write({ op, label: { display, original: originalShown } }, originalText || entityId || 'the label', {
+        preview: () => {
+          liveState.history ??= this.editor.beginEdit('canvas')
+          const parsed = liveState.history.previewResult(op)
+          if (!parsed || parsed.code === this.editor.code) return null
+          return { parsed, op, display, original: originalShown, markdown: markdownCheck(div, mode, current) }
+        },
+        apply: () => {
+          const result = liveState.history?.update(op) ?? null
+          if (result) {
+            lastCommitted = value
+            written.add(value)
+            owned = this.editor.code
+          }
+          return result
+        },
+        current: () => this.inlineInput === div && !this.submission &&
+          readLabel(div, current, originalText, mode) === value,
+        refused: () => {},
+        takingBack: () => {
+          if (this.inlineInput !== div) return
+          liveDraft = [...div.childNodes].map(node => node.cloneNode(true))
+          this.closeInlineEditor(false)
+        },
+        reverted: () => {
+          if (entityId && liveDraft) this.reopenDraft(entityId, liveDraft)
+          else if (liveDraft) this.announce(`Took back "${display}": it cannot be applied safely.`)
+        },
+        typed: true,
+      })
+    }
+    if (liveState) {
+      liveState.write = () => {
+        liveState.stop()
+        liveCommit()
+      }
+    }
+    const commit = (refocus = false) => {
+      if (this.inlineInput !== div || (this.submission?.input === div && !this.submission.refused)) return
+      liveState?.stop()
+      const value = readLabel(div, current, originalText, mode)
+      const needsReveal = this.previewRunning || !this.overlayPreview
+      if (value === current && this.overlayPreview) restore()
+      if (value === base && liveState?.history) {
+        this.editor.isolateListeners(() => liveState.history?.abort())
+        liveState.history = null
+      }
+      if (value === base || this.editor.code !== owned || (liveState?.history && value === lastCommitted)) {
+        if (liveState?.history && needsReveal && entityId) this.pendingReveal = { id: entityId, code: this.editor.code, camera: this.cameraRevision }
+        return this.closeInlineEditor(refocus)
+      }
+      const retry = this.submission?.refused
+      const submission: LabelSubmission = { input: div, refused: false, since: performance.now() }
+      this.submission = submission
+      this.cancelPreviews()
+      if (refocus && !retry) this.focusCanvas()
+      const command = intent(value)
+      const camera = this.cameraRevision
+      const refused = () => {
+        this.liveLayoutSeq++
+        showDraft()
+        this.keepDraft(div, value === '' && !command ? EMPTY_LABEL : undefined)
+      }
+      if (!command) return refused()
+      let draft = [...div.childNodes].map(node => node.cloneNode(true))
+      let typed = labelText(div)
+      const live = liveState?.history
+      this.write(command, originalText || entityId || 'the label', {
+        preview: live && 'op' in command && command.label ? () => {
+          const parsed = live.previewResult(command.op)
+          return parsed && parsed.code !== this.editor.code ? { op: command.op, parsed, ...command.label! } : null
+        } : undefined,
+        apply: () => {
+          const history = liveState?.history
+          if (history && 'op' in command) {
+            const result = history.update(command.op)
+            if (result) this.closeInlineEditor(document.activeElement === div)
+            return result
+          }
+          this.closeInlineEditor(document.activeElement === div)
+          return applyEdit(this.editor, command)
+        },
+        applied: () => {
+          if (needsReveal && entityId) this.pendingReveal = { id: entityId, code: this.editor.code, camera }
+        },
+        current: () => this.inlineInput === div && this.submission === submission,
+        cancel: () => this.overlayDraft?.cancel(true),
+        refused,
+        takingBack: () => {
+          if (this.inlineInput !== div) return
+          draft = [...div.childNodes].map(node => node.cloneNode(true))
+          typed = labelText(div)
+          this.closeInlineEditor(false)
+        },
+        reverted: () => {
+          if (entityId) this.reopenDraft(entityId, draft)
+          else this.announce(`Took back "${typed}": it cannot be applied safely.`)
+        },
+        typed: true,
+      })
+    }
+    this.commitOverlay = commit
+    this.overlayDraft = {
+      original: originalText,
+      edit: () => intent(readLabel(div, current, originalText, mode)),
+      row: !!cell || field?.type === 'cl.setMemberText' || field?.type === 'st.setDescriptionText',
+      cancel: escape => {
+        liveState?.stop()
+        this.editor.isolateListeners(() => liveState?.history?.abort())
+        if (liveState) liveState.history = null
+        restore()
+        const redraw = this.overlayPreview
+        this.closeInlineEditor(escape || this.shouldFocusAfterDiscard())
+        if (escape) this.restoreScroll(opening?.scroll)
+        if (redraw) void this.render()
+        else if (escape) this.updatePopover()
+      },
+      line: !!line,
+      follow,
+      known: entityId || follow ? text => div.contains(document.activeElement) ? written.has(text) : text === lastCommitted : null,
+      written: () => !div.contains(document.activeElement) && readLabel(div, current, originalText, mode) === lastCommitted,
+      rebase: () => {
+        const source = follow ? follow.read(this.editor.result, follow.line) ?? lastCommitted
+          : entityId ? this.labelTarget(entityId, null, !!line)?.current ?? lastCommitted : lastCommitted
+        const stale = source !== lastCommitted
+        owned = this.editor.code
+        lastCommitted = source
+        base = source
+        this.overlayHeld = true
+        if (liveState) {
+          liveState.history = null
+          if (!stale) liveState.write()
+        }
+        this.resubmit(div, () => commit())
+      },
+    }
+    div.addEventListener('input', () => this.resetSubmission(div))
+    const undo = new LabelHistory(() => div)
+    undo.attach(div)
+    this.disposeOverlaySeal = sealLabel(div)
     div.addEventListener('keydown', (e) => {
       e.stopPropagation()
+      if (isCompositionKey(e) || undo.key(e)) return
+      navigateLabel(e, div)
       if (e.key === 'Enter') {
         e.preventDefault()
-        commit()
+        commit(true)
       }
-      if (e.key === 'Escape') this.closeInlineEditor(false)
+      if (e.key === 'Escape') {
+        const restore = base !== current && intent(current)
+        this.overlayDraft?.cancel(true)
+        if (restore) this.writes.causing(this, () => applyEdit(this.editor, restore))
+      }
     })
-    div.addEventListener('blur', commit)
+    div.addEventListener('blur', event => {
+      if (movingCaret) return
+      if (this.leavesCanvas(event)) this.flushEdits('leave', !liveState)
+      else if (this.submission?.input !== div) commit()
+    })
   }
 
   private closeInlineEditor(refocus: boolean) {
-    if (this.inlineHidden) {
-      if (this.inlineHidden.el.style) this.inlineHidden.el.style.visibility = this.inlineHidden.prevVisibility
-      this.inlineHidden = null
-    }
+    for (const { el, prevVisibility } of this.inlineHidden) el.style.visibility = prevVisibility
+    this.inlineHidden = []
     if (this.inlineInput) {
       const input = this.inlineInput
+      this.overlayHeld = false
+      this.resetSubmission(input)
+      this.heldCaret.hide()
       this.inlineInput = null
+      this.overlayEntity = null
+      this.positionOverlay = null
+      this.revealOverlay = null
+      this.commitOverlay = null
+      this.overlayDraft = null
+      this.liveLayoutSeq++
+      this.cancelPreviews()
       input.remove()
-      if (refocus) this.container.focus({ preventScroll: true })
+      const live = this.overlayLive
+      this.overlayLive = null
+      this.disposeOverlaySeal?.()
+      this.disposeOverlaySeal = null
+      live?.stop()
+      live?.history?.commit()
+      if (this.overlayPreview || this.renderHeldByEdit) {
+        this.overlayPreview = false
+        this.renderHeldByEdit = false
+        this.lastRenderedCode = ''
+        if (!this.destroyed) this.scheduleRender()
+      }
+      this.refitClosedEdit()
+      if (refocus) this.focusCanvas()
     }
   }
 
   // ----- keyboard -----
 
+  private clearOutsideSelection() {
+    const doc = this.container.ownerDocument
+    if (doc.activeElement !== doc.body && !this.container.contains(doc.activeElement)) return
+    const selection = doc.getSelection()
+    if (!selection) return
+    for (let i = selection.rangeCount - 1; i >= 0; i--) {
+      const range = selection.getRangeAt(i)
+      if (!this.container.contains(range.commonAncestorContainer)) selection.removeRange(range)
+    }
+  }
+
+  private focusCanvas() {
+    this.container.focus({ preventScroll: true })
+    this.clearOutsideSelection()
+  }
+
+  private draftOwner() {
+    return this.submission?.input.closest('[data-mw-entity]')?.getAttribute('data-mw-entity') ??
+      this.overlayEntity ?? this.inPlaceSession?.entityId ?? ''
+  }
+
+  private externalLoss(ids: IdRemap = new Map(), edits: TextEdit[] = [], before = this.editor.code) {
+    const session = this.inPlaceSession
+    const input = session?.label ?? this.inlineInput
+    const original = session?.originalText ?? this.overlayDraft?.original
+    if (!input || original === undefined || labelText(input) === original) return null
+    const value = session ? readLabel(input, session.original, original, session.mode) : null
+    if (session ? !input.contains(document.activeElement) && value === session.lastCommitted : this.overlayDraft?.written()) return null
+    const entityId = session?.entityId ?? this.overlayEntity
+    const next = entityId ? ids.get(entityId) : undefined
+    if (next !== undefined && next !== entityId) {
+      const current = next && this.labelTarget(next, null, false)?.current
+      return value !== null && current === value ? null : original || 'the label'
+    }
+    const command = session
+      ? value === null ? null : { op: session.operation(value) }
+      : this.overlayDraft?.edit()
+    const row = session ? session.row : this.overlayDraft?.follow
+    if (row) {
+      const line = this.followLine(row.line, edits, before)
+      const typed = value ?? labelText(input)
+      return line !== null && row.read(this.editor.result, line) === typed ? null : original || 'the label'
+    }
+    if (command && alreadyApplied(this.editor, command)) return null
+    return original || 'the label'
+  }
+
+  private followLine(line: number, edits: TextEdit[], before: string) {
+    if (!edits.length) return line
+    if (applyEdits(before, edits).text !== this.editor.code) return null
+    let start = 0
+    for (let i = 0; i < line; i++) {
+      start = before.indexOf('\n', start) + 1
+      if (!start) return null
+    }
+    const newline = before.indexOf('\n', start)
+    const end = newline < 0 ? before.length : newline
+    if (edits.some(edit => edit.start < end && edit.end > end)) return null
+    const after = edits.filter(edit => edit.start !== end || edit.end !== end)
+    return this.editor.code.slice(0, mapOffset(end, after)).split('\n').length - 1
+  }
+
+  private refusedCaption() {
+    if (!this.submission?.refused) return null
+    return this.inPlaceSession?.originalText || this.overlayDraft?.original || 'the label'
+  }
+
+  private setActionStatus(message: string) {
+    if (this.noticeTimer) {
+      if (!message) return
+      clearTimeout(this.noticeTimer)
+      this.noticeTimer = null
+    }
+    this.actionStatus.textContent = message
+  }
+
+  private announceDiscard(caption: string) {
+    this.announce('Discarded the edit to ' + caption)
+  }
+
+  private announce(message: string) {
+    this.setActionStatus(message)
+    this.noticeTimer = setTimeout(() => {
+      this.noticeTimer = null
+      this.setActionStatus('')
+    }, 4000)
+  }
+
+  private shouldFocusAfterDiscard() {
+    return !this.pendingInput && this.container.contains(document.activeElement)
+  }
+
+  private discardDraft() {
+    const caption = this.refusedCaption()
+    if (!caption) return
+    const session = this.inPlaceSession
+    if (session) {
+      const refocus = this.shouldFocusAfterDiscard()
+      session.finish?.('revert')
+      if (refocus) this.focusCanvas()
+    } else this.overlayDraft?.cancel(false)
+    this.announceDiscard(caption)
+  }
+
+  private resetSubmission(input: HTMLElement) {
+    if (this.submission?.input !== input) return
+    this.submission = null
+    this.setActionStatus('')
+  }
+
+  private canClear(op: EditorOp) {
+    if (op.type !== 'seq.setEventText') return OPTIONAL_LABELS.has(op.type)
+    return this.editor.result.sequence?.events.find(event => event.entityId === op.eventId)?.kind === 'message'
+  }
+
+  private keepDraft(input: HTMLElement, reason = 'Cannot apply this edit safely. Correct the text or press Escape to cancel.') {
+    this.writes.refused()
+    this.submission = { input, refused: true }
+    this.setActionStatus(reason)
+    const focus = () => {
+      input.focus({ preventScroll: true })
+      const end = endPoint(input)
+      placeSelection(input, { anchor: end, focus: end })
+    }
+    if (document.activeElement === this.container) focus()
+    else if (document.activeElement === document.body || document.activeElement === input) {
+      setTimeout(() => {
+        if (!this.destroyed && this.submission?.input === input && this.submission.refused &&
+          document.activeElement === document.body) focus()
+      }, 0)
+    }
+  }
+
+  private write(edit: CanvasEdit, name: string, options: WriteOptions = {}) {
+    return this.writes.write(this, edit, name, options)
+  }
+
+  private dispatch(op: EditorOp, reason = 'apply this edit', applied?: (result: OpResult) => void) {
+    return this.write({ op }, this.editor.selection.join(', ') || op.type, {
+      applied,
+      refused: () => this.explainRefusal(reason),
+    })
+  }
+
+  private explainRefusal(action: string) {
+    this.writes.refused()
+    this.setActionStatus(`Cannot ${action} safely. Edit the diagram source instead.`)
+    this.updatePopover()
+  }
+
+  private canDelete(ids: readonly string[]) {
+    if (ids.some(id => this.pickedElement(id)?.hasAttribute('data-mw-shared-name'))) return false
+    if (ids.length !== 1) return this.editor.canDeleteEntities(ids)
+    const { result } = this.editor
+    const id = ids[0]
+    if (this.deletionPreview?.result !== result || this.deletionPreview.id !== id) {
+      this.deletionPreview = { result, id, allowed: this.editor.canDeleteEntities(ids) }
+    }
+    return this.deletionPreview.allowed
+  }
+
+  private readonly pendingDrawing = () => {
+    if (this.destroyed || this.inlineInput || this.inPlaceSession || this.editor.code === this.lastRenderedCode) return null
+    return this.renderTimer ? new Promise<void>(resolve => this.drawingWaiters.add(resolve)) : this.rendering
+  }
+
+  private clearSelection() {
+    this.gesture(() => this.editor.isolateListeners(() => this.editor.clearSelection('canvas')), undefined, 'pick', { ids: [] })
+  }
+
+  private gesture(action: (selection: readonly string[]) => void, target?: AnchorPick,
+    ...request: [kind?: 'action' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
+    const [kind, fixed] = request
+    let selection = this.editor.selection
+    let valid = true
+    if (kind === 'pick' && fixed) this.writes.planPick(fixed)
+    const offSelection = !fixed && this.editor.on('selectionChange', ({ entityIds, origin }) => {
+      if (origin === 'canvas' || origin === 'history') selection = entityIds
+    })
+    const offChange = this.editor.on('change', ({ idRemap, sourceReplaced }) => {
+      if (sourceReplaced) valid = false
+      if (fixed?.ids) fixed.ids = remapSelection(fixed.ids, idRemap)
+      else if (!fixed) selection = selection.flatMap(id => idRemap.get(id) ?? [])
+      if (target) {
+        const id = remapSelection([target.entityId], idRemap)?.[0]
+        if (id) target.entityId = id
+        else valid = false
+      }
+    })
+    return this.writes.gesture(this.pendingDrawing, current => {
+      offChange()
+      if (offSelection) offSelection()
+      if (kind === 'pick' && fixed) {
+        this.writes.finishPick(fixed)
+        if (this.pendingPick === target) this.pendingPick = null
+      }
+      if (!current || this.destroyed) return
+      if (kind === 'camera') return action(selection)
+      if ((this.inlineInput || this.inPlaceSession) && kind !== 'reopen') return
+      if (!valid || fixed?.ids === null) {
+        if (kind === 'pick') return this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+        if (kind === 'delete') return this.explainRefusal('delete this selection')
+        if (target) this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+        return this.explainRefusal('use a replaced selection')
+      }
+      action(fixed ? fixed.ids : selection)
+    }, !!target || kind === 'history')
+  }
+
+  private chooseAction(entityId: string, title: string, panel: string | null) {
+    const pick = { entityId, index: 0 }
+    this.gesture(() => {
+      if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== pick.entityId) return
+      const actions = this.actionsFor(pick.entityId)
+      const group = panel ? actions.find(action => action.title === panel)?.panel : null
+      const items = panel ? group?.items ?? group?.sections?.flatMap(section => section.items) : actions
+      const item = items?.find(action => action.title === title)
+      if (item && 'disabledReason' in item && item.disabledReason) return this.announce(item.disabledReason)
+      if (!item?.onClick) return this.explainRefusal('apply this action')
+      item.onClick()
+      this.updatePopover()
+    }, pick)
+  }
+
+  private deleteEntities(ids: readonly string[]) {
+    if (!ids.length || !this.canDelete(ids)) return this.explainRefusal('delete this selection')
+    this.write({ ids }, ids.join(', '), {
+      current: () => !this.inlineInput && !this.inPlaceSession,
+      refused: () => this.explainRefusal('delete this selection'),
+    })
+  }
+
+  private queuedCaption(line: boolean) {
+    const id = this.pendingPick?.entityId ?? this.editor.selection[0]
+    if (!id) return ''
+    if (this.submission && id === (this.inPlaceSession?.entityId ?? this.overlayEntity)) return labelText(this.submission.input)
+    const target = this.labelTarget(id, null, line)
+    if (!target) return ''
+    const label = document.createElement('div')
+    populateLabel(label, target.current, target.mode ?? labelMode(id))
+    return labelText(label)
+  }
+
+  private startEdit(open: (id: string) => void, target?: AnchorPick, line = false) {
+    const submitted = !target && !this.pendingPick ? this.submission?.input : null
+    let queued: QueuedLabel | undefined
+    const pending = this.gesture(selection => {
+      const retained = submitted && this.submission?.input === submitted && this.submission.refused
+      if (retained && queued?.cancelled) {
+        this.inPlaceSession?.finish?.('revert')
+        this.overlayDraft?.cancel(true)
+        return
+      }
+      if (!retained && (this.inlineInput || this.inPlaceSession)) return
+      if (this.readOnly || (!target && selection.length !== 1)) return
+      const focused = document.activeElement
+      queued?.release()
+      if (retained && document.activeElement === this.container) submitted.focus({ preventScroll: true })
+      if (queued?.dismissed) return
+      if (!retained) open(target?.entityId ?? selection[0])
+      if (!queued) return
+      const label = this.inlineInput ?? this.inPlaceSession?.label
+      if (!label) return this.explainRefusal('edit this selection')
+      const edit = queued.resolve(labelText(label))
+      if (!edit) return
+      if (edit.changed) {
+        label.dispatchEvent(new InputEvent('beforeinput'))
+        label.textContent = edit.value
+      }
+      placeCaretAt(label, edit.start)
+      if (edit.start !== edit.end) placeCaretAt(label, edit.end, true)
+      if (edit.conflict) return this.keepDraft(label)
+      if (edit.changed) label.dispatchEvent(new InputEvent('input'))
+      if (edit.submitted) {
+        if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true })
+        this.commitEdit()
+      }
+    }, target, submitted ? 'reopen' : 'action')
+    if (!pending) return
+    queued = new QueuedLabel(this.overlayHost, this.queuedCaption(line), focused => {
+      if (this.pendingInput === queued) this.pendingInput = null
+      if (focused && !this.destroyed) this.focusCanvas()
+    })
+    this.pendingInput = queued
+    this.popover.hide()
+    const release = () => queued?.release()
+    void pending.then(release, release)
+  }
+
   private onKeyDown(e: KeyboardEvent) {
-    if (this.inlineInput) return
+    if (isCompositionKey(e)) return
+    this.setActionStatus('')
+    if (this.inlineInput && !this.submission) return
+    if (e.key === 'Enter' && e.target instanceof HTMLButtonElement) return
     const mod = e.metaKey || e.ctrlKey
     if (mod && e.key.toLowerCase() === 'z') {
       e.preventDefault()
-      if (e.shiftKey) this.editor.redo()
-      else this.editor.undo()
+      this.gesture(() => {
+        this.writes.causing(this, () => this.editor.isolateListeners(() => e.shiftKey ? this.editor.redo() : this.editor.undo()))
+      }, undefined, 'history')
+      return
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (this.readOnly || (!this.editor.selection.length && !this.writes.pending)) {
+        if (e.target === this.container) e.preventDefault()
+        return
+      }
+      e.preventDefault()
+      if (this.drawingReplaced) return this.explainRefusal('delete a replaced selection')
+      const ids = this.writes.selected
+      if (!ids || ids.length) {
+        this.gesture(selection => this.deleteEntities(selection), undefined, 'delete', { ids: ids && [...ids] })
+      }
       return
     }
     if (this.readOnly) return
-    if ((e.key === 'Delete' || e.key === 'Backspace') && this.editor.selection.length) {
-      e.preventDefault()
-      this.editor.deleteEntities(this.editor.selection, 'canvas')
-      return
-    }
     if (e.key === 'Escape') {
+      if (this.press) this.cancelPress()
+      this.plusDragCleanup?.()
+      if (this.plusMenu || this.popover.closePanel()) {
+        e.preventDefault()
+        e.stopPropagation()
+        this.clearLifelineUi()
+        this.focusCanvas()
+        this.updatePopover()
+        return
+      }
       this.cancelConnect()
-      this.editor.clearSelection('canvas')
+      this.popover.hide()
+      this.clearSelection()
       return
     }
-    if (e.key === 'Enter' && this.editor.selection.length === 1) {
+    if (e.key === 'Enter' && (this.editor.selection.length === 1 || this.writes.pending)) {
       e.preventDefault()
-      this.editEntityLabel(this.editor.selection[0])
+      if (this.drawingReplaced) return this.explainRefusal('edit a replaced selection')
+      this.startEdit(id => this.editEntityLabel(id))
     }
   }
 
@@ -1945,6 +4698,7 @@ export class MermaidCanvasView {
     if (!this.svg) return
     this.svg.querySelectorAll('.mw-selected').forEach((el) => el.classList.remove('mw-selected'))
     for (const id of this.editor.selection) {
+      if (this.changingIds.has(id)) continue
       this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`).forEach((el) => {
         el.classList.add('mw-selected')
       })
@@ -1972,14 +4726,31 @@ export class MermaidCanvasView {
       : paths?.get(entityId) ?? labels?.get(entityId) ?? null
   }
 
+  private geometryRect(el: SVGGraphicsElement) {
+    const screen = screenMatrix(el)
+    if (!screen) return this.hostRect(el)
+    const hostZoom = hostScale(this.container)
+    const matrix = hostZoom === 1 ? screen : new DOMMatrix().scale(1 / hostZoom).multiply(screen)
+    const host = this.container.getBoundingClientRect()
+    const x = host.left / hostZoom + this.container.clientLeft - this.container.scrollLeft
+    const y = host.top / hostZoom + this.container.clientTop - this.container.scrollTop
+    const { x: left, y: top, width, height } = el.getBBox()
+    const corners = [[left, top], [left + width, top], [left, top + height], [left + width, top + height]]
+      .map(([cx, cy]) => new DOMPoint(cx, cy).matrixTransform(matrix))
+    const xs = corners.map(corner => corner.x)
+    const ys = corners.map(corner => corner.y)
+    return { left: Math.min(...xs) - x, top: Math.min(...ys) - y, width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) }
+  }
+
   private hostRect(el: Element): { left: number; top: number; width: number; height: number } {
     const rect = el.getBoundingClientRect()
     const host = this.container.getBoundingClientRect()
+    const scale = hostScale(this.container)
     return {
-      left: rect.left - host.left + this.container.scrollLeft,
-      top: rect.top - host.top + this.container.scrollTop,
-      width: rect.width,
-      height: rect.height,
+      left: (rect.left - host.left) / scale - this.container.clientLeft + this.container.scrollLeft,
+      top: (rect.top - host.top) / scale - this.container.clientTop + this.container.scrollTop,
+      width: rect.width / scale,
+      height: rect.height / scale,
     }
   }
 
@@ -2013,7 +4784,7 @@ export class MermaidCanvasView {
     // TypeError that the null-check below would never see.
     const hasGeometry =
       typeof path.getScreenCTM === 'function' && typeof path.getTotalLength === 'function'
-    const ctm = hasGeometry ? path.getScreenCTM() : null
+    const ctm = hasGeometry ? screenMatrix(path) : null
     if (!ctm) {
       // jsdom / non-conforming SVG shim — fall back to the path's own rect
       // (still better than widening to the parent group's leaves).
@@ -2022,45 +4793,149 @@ export class MermaidCanvasView {
     const len = path.getTotalLength()
     const local = path.getPointAtLength(len / 2)
     const screen = new DOMPoint(local.x, local.y).matrixTransform(ctm)
+    const scale = hostScale(this.container)
     const zoom = this.panZoomEnabled ? this.zoomScale : 1
     const height = 20 * zoom
     return {
-      left: screen.x - host.left + this.container.scrollLeft,
-      top: screen.y - host.top + this.container.scrollTop - height / 2,
+      left: (screen.x - host.left) / scale - this.container.clientLeft + this.container.scrollLeft,
+      top: (screen.y - host.top) / scale - this.container.clientTop + this.container.scrollTop - height / 2,
       width: 0,
       height,
     }
   }
 
+  private containerObstacles(group: Element) {
+    const shapes = [...group.querySelectorAll(':scope > rect, :scope > path')]
+    const interiors = (shapes.length ? shapes : [group]).map(el => ({ ...this.hostRect(el), interior: true }))
+    const labels = [...group.querySelectorAll('text, foreignObject')]
+      .filter(el => el.closest('[data-mw-entity]') === group)
+      .map(el => this.hostRect(el))
+      .filter(rect => rect.width && rect.height)
+      .map(rect => ({ left: rect.left - 12, top: rect.top - 12, width: rect.width + 24, height: rect.height + 24 }))
+    return [...interiors, ...labels]
+  }
+
+  private strokeOverhang(el: Element) {
+    const shape = el.matches('rect, polygon, circle, ellipse, path') ? el : el.querySelector('rect, polygon, circle, ellipse, path')
+    if (!(shape instanceof SVGGraphicsElement)) return 0
+    const style = getComputedStyle(shape)
+    const width = style.stroke === 'none' ? 0 : parseFloat(style.strokeWidth)
+    const matrix = width ? screenMatrix(shape) : null
+    return matrix ? width * Math.hypot(matrix.a, matrix.b) / hostScale(this.container) / 2 : 0
+  }
+
+  private strokeObstacles(path: SVGGeometryElement, strokeWidth: number) {
+    const screen = screenMatrix(path)
+    if (!screen) return []
+    const hostZoom = hostScale(this.container)
+    const matrix = hostZoom === 1 ? screen : new DOMMatrix().scale(1 / hostZoom).multiply(screen)
+    const scale = Math.hypot(matrix.a, matrix.b)
+    const pad = Math.max(1, strokeWidth * scale / 2) + 1
+    const box = this.hostRect(path)
+    if (box.width < 8 || box.height < 8) {
+      return [{ left: box.left - pad, top: box.top - pad, width: box.width + pad * 2, height: box.height + pad * 2 }]
+    }
+    const length = path.getTotalLength()
+    const count = Math.min(256, Math.ceil(length * scale / 12))
+    const host = this.container.getBoundingClientRect()
+    const x = host.left / hostZoom + this.container.clientLeft - this.container.scrollLeft
+    const y = host.top / hostZoom + this.container.clientTop - this.container.scrollTop
+    const segments = []
+    const pointAt = (distance: number) => {
+      const point = path.getPointAtLength(distance)
+      return new DOMPoint(point.x, point.y).matrixTransform(matrix)
+    }
+    let prev = pointAt(0)
+    for (let i = 1; i <= count; i++) {
+      const next = pointAt(length * i / count)
+      segments.push({
+        left: Math.min(prev.x, next.x) - pad - x, top: Math.min(prev.y, next.y) - pad - y,
+        width: Math.abs(next.x - prev.x) + pad * 2, height: Math.abs(next.y - prev.y) + pad * 2,
+      })
+      prev = next
+    }
+    return segments
+  }
+
+  private toolbarFocus: string | null = null
+
   private updatePopover() {
-    this.popover.hide()
-    if (this.readOnly || this.inlineInput || this.inPlaceSession) return
+    const focused = this.overlayHost.querySelector('.mw-popover:focus-within') ? document.activeElement : null
+    if (focused instanceof HTMLElement) this.toolbarFocus = focused.title
+    else if (document.activeElement !== this.container) this.toolbarFocus = null
+    this.refreshPopover()
+    const kept = this.popover.isOpen && this.toolbarFocus !== null
+      ? [...this.overlayHost.querySelectorAll<HTMLElement>('.mw-popover button')].find(el => el.title === this.toolbarFocus && !el.closest('[inert]'))
+      : null
+    if (kept) {
+      if (document.activeElement !== kept) kept.focus({ preventScroll: true })
+      this.toolbarFocus = null
+    } else if (focused) this.focusCanvas()
+  }
+
+  private refreshPopover() {
     const sel = this.editor.selection
-    if (sel.length !== 1 || !this.svg) return
-    const id = sel[0]
+    if (this.readOnly || this.pendingPick || this.pendingInput || this.inlineInput || this.inPlaceSession || sel.length !== 1 || !this.svg) return this.popover.hide()
+    if (this.drawingReplaced || this.changingIds.has(sel[0])) return this.popover.hide(true)
+    try {
+      this.positionPopover(sel[0], this.svg)
+    } catch (error) {
+      this.popover.hide()
+      this.announce('Cannot position the selection toolbar: ' + (error instanceof Error ? error.message : String(error)))
+    }
+  }
+
+  private positionPopover(id: string, svg: SVGSVGElement) {
     // several elements can belong to one entity (e.g. participant top+bottom
     // boxes) — anchor at the element the user actually clicked when we know
     // it, falling back to the topmost twin (code-pane selection sync, resumes
     // after re-renders that changed the element count)
-    const els = [...this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`)]
-    let anchor: Element | null = null
+    const label = this.correlation?.edgeLabels.get(id)
+    const band = svg.querySelector<SVGPathElement>(`path[data-mw-hit-overlay="${CSS.escape(id)}"]`)
+    const anchor = this.selectionAnchor(id) ?? (label?.textContent?.trim() ? label : band ?? this.topmostEntityElement(id))
+    if (!anchor) return this.popover.hide()
+    const actions = this.actionsFor(id)
+    if (!actions.length) return this.popover.hide()
     const pick = this.popoverAnchorPick
-    if (pick && pick.entityId === id && els[pick.index]) {
-      anchor = els[pick.index]
-    } else {
-      let anchorTop = Infinity
-      for (const el of els) {
-        const top = el.getBoundingClientRect().top
-        if (top < anchorTop) {
-          anchorTop = top
-          anchor = el
-        }
+    const point = pick?.entityId === id && anchor.matches('path, line') ? pick.point : null
+    const line = anchor.matches('path, line') ? anchor : anchor.matches('g.link') ? anchor.querySelector(':scope > path:not([data-mw-hit-overlay])') : null
+    const box = !point && line instanceof SVGGraphicsElement && getComputedStyle(line).fill === 'none'
+      ? this.geometryRect(line) : this.hostRect(anchor)
+    const target = point ? { left: box.left + point.x * box.width, top: box.top + point.y * box.height, width: 0, height: 0 } : box
+    if (!point && anchor === band) {
+      const matrix = screenMatrix(band)
+      if (matrix) {
+        const radius = parseFloat(getComputedStyle(band).strokeWidth) * Math.hypot(matrix.a, matrix.b) / 2 / hostScale(this.container)
+        target.left -= radius
+        target.top -= radius
+        target.width += radius * 2
+        target.height += radius * 2
       }
     }
-    if (!anchor) return
-    const actions = this.actionsFor(id)
-    if (!actions.length) return
-    this.popover.show(this.hostRect(anchor), actions)
+    const overlays = new Set([...svg.querySelectorAll('[data-mw-hit-overlay]')].map(el => el.getAttribute('data-mw-entity')))
+    const areas = (el: Element) => {
+      const other = el.getAttribute('data-mw-entity')
+      if (el.matches('g.cluster, g.pele-cluster, g.statediagram-cluster, g.pele-state-composite, g.treemapSection, g.pele-section')) {
+        return this.containerObstacles(el)
+      }
+      const path = el.matches('g.link') ? el.querySelector(':scope > path:not([data-mw-hit-overlay])') : el
+      if (typeof SVGGeometryElement !== 'undefined' && path instanceof SVGGeometryElement && path.matches('path, line')) {
+        const style = getComputedStyle(path)
+        if (path.matches('line') || style.fill === 'none') {
+          const strokeWidth = parseFloat(style.strokeWidth)
+          if (overlays.has(other) && !path.hasAttribute('data-mw-hit-overlay') && strokeWidth <= 14) return []
+          return this.strokeObstacles(path, strokeWidth)
+        }
+      }
+      const rect = this.hostRect(el)
+      if (!rect.width || !rect.height) return []
+      const pad = this.strokeOverhang(el)
+      return [{ left: rect.left - pad, top: rect.top - pad, width: rect.width + pad * 2, height: rect.height + pad * 2 }]
+    }
+    const obstacles = [...svg.querySelectorAll('[data-mw-entity]')].flatMap(el =>
+      areas(el).map(area => ({ ...area, selected: el.getAttribute('data-mw-entity') === id })))
+    if (this.plusMenu) this.clearLifelineUi()
+    this.popover.show(target, actions, id, obstacles)
   }
 
   private colorSection(title: string, onPick: (value: string | null) => void): PopoverPanelSection {
@@ -2080,7 +4955,8 @@ export class MermaidCanvasView {
       icon: ICONS.trash,
       title: 'Delete',
       danger: true,
-      onClick: () => this.editor.deleteEntities([id]),
+      disabledReason: this.canDelete([id]) ? undefined : 'Cannot delete this selection safely. Edit the diagram source instead.',
+      onClick: () => this.deleteEntities([id]),
     }
     const rename: PopoverAction = { icon: ICONS.pencil, title: 'Edit text', onClick: () => this.editEntityLabel(id) }
 
@@ -2107,7 +4983,7 @@ export class MermaidCanvasView {
               glyph: sh.g,
               title: sh.t,
               selected: node.shape === sh.s,
-              onClick: () => this.editor.dispatch({ type: 'setNodeShape', id: node.id, shape: sh.s }),
+              onClick: () => this.dispatch({ type: 'setNodeShape', id: node.id, shape: sh.s }),
             })),
           },
         },
@@ -2118,7 +4994,7 @@ export class MermaidCanvasView {
             title: 'Colors',
             sections: (['fill', 'stroke', 'color'] as const).map((prop) =>
               this.colorSection(prop === 'fill' ? 'Fill' : prop === 'stroke' ? 'Border' : 'Text', (value) =>
-                this.editor.dispatch({ type: 'setNodeColor', id: node.id, prop, value }),
+                this.dispatch({ type: 'setNodeColor', id: node.id, prop, value }),
               ),
             ),
           },
@@ -2126,9 +5002,9 @@ export class MermaidCanvasView {
         {
           icon: ICONS.copy,
           title: 'Duplicate',
-          onClick: () => this.editor.dispatch({ type: 'duplicateNode', id: node.id }),
+          onClick: () => this.dispatch({ type: 'duplicateNode', id: node.id }),
         },
-        rename,
+        ...(this.labelTarget(id) ? [rename] : []),
         del,
       ]
     }
@@ -2159,18 +5035,40 @@ export class MermaidCanvasView {
         { line: 'thick', t: 'Thick' },
         { line: 'invisible', t: 'Invisible' },
       ]
-      const curves: Array<{ v: FlowCurve; t: string; label: string; svg: string }> = [
-        { v: 'basis', t: 'Default (curved)', label: 'Default', svg: curveSvg('basis') },
-        { v: 'natural', t: 'Natural spline', label: 'Natural', svg: curveSvg('natural') },
-        { v: 'linear', t: 'Straight segments', label: 'Linear', svg: curveSvg('linear') },
-      ]
+      const modern = this.svg !== null && (renderedMermaidMajor(this.svg) ?? 0) >= 13
+      const pele = this.renderer.id === 'pele'
+      const curves: Array<{ v: FlowCurve; label: string }> = pele
+        ? [{ v: 'basis', label: 'S-curve' }, { v: 'linear', label: 'Linear' }, { v: 'step', label: 'Step' }]
+        : modern
+        ? [{ v: 'rounded', label: 'Rounded' }, { v: 'basis', label: 'S-curve' }, { v: 'linear', label: 'Linear' }, { v: 'step', label: 'Step' }]
+        : [{ v: 'basis', label: 'Basis' }, { v: 'natural', label: 'Natural' }, { v: 'linear', label: 'Linear' }, { v: 'step', label: 'Step' }]
+      const host = this.mermaidConfig.flowchart
+      const hostCurve = host && typeof host === 'object' && 'curve' in host ? host.curve : undefined
+      const configuredCurve = flowchart.curve?.value ?? hostCurve ?? (modern ? this.mermaidConfig.curve : undefined)
+      const currentCurve = pele && configuredCurve === 'natural' ? 'basis' : readFlowCurve(configuredCurve, modern)
+      const curveAction: PopoverAction = {
+        icon: ICONS.spline,
+        title: 'Edge curve (diagram-wide)',
+        panel: {
+          title: 'Edge curve',
+          sections: [{
+            columns: curves.length,
+            items: curves.map(({ v, label }) => ({
+              svg: curveSvg(v),
+              title: label,
+              label,
+              selected: currentCurve === v,
+              onClick: () => this.dispatch({ type: 'setFlowCurve', value: v }),
+            })),
+          }],
+        },
+      }
       const anims: Array<{ v: EdgeAnimation; t: string; label: string; svg: string }> = [
         { v: 'none', t: 'No animation', label: 'None', svg: animSvg('none') },
         { v: 'slow', t: 'Slow flow', label: 'Slow', svg: animSvg('slow') },
         { v: 'fast', t: 'Fast flow', label: 'Fast', svg: animSvg('fast') },
       ]
-      const currentCurve = readFlowCurve(this.editor.code)
-      const currentAnim = readEdgeAnimation(this.editor.code, edge.order)
+      const currentAnim = edgeAnimationFor(edge, modern ? 13 : 12)
       return [
         {
           icon: ICONS.arrowRight,
@@ -2185,7 +5083,7 @@ export class MermaidCanvasView {
                   title: a.t,
                   selected: edge.seg.arrowStart === a.start && edge.seg.arrowEnd === a.end,
                   onClick: () =>
-                    this.editor.dispatch({
+                    this.dispatch({
                       type: 'setEdgeStyle',
                       edgeId: id,
                       arrowStart: a.start,
@@ -2209,7 +5107,7 @@ export class MermaidCanvasView {
                   title: s.t,
                   label: s.t,
                   selected: edge.seg.line === s.line,
-                  onClick: () => this.editor.dispatch({ type: 'setEdgeStyle', edgeId: id, line: s.line }),
+                  onClick: () => this.dispatch({ type: 'setEdgeStyle', edgeId: id, line: s.line }),
                 })),
               },
             ],
@@ -2220,10 +5118,10 @@ export class MermaidCanvasView {
           title: 'Edge color',
           panel: {
             title: 'Edge color',
-            sections: [this.colorSection('Stroke', (value) => this.editor.dispatch({ type: 'setEdgeColor', edgeId: id, value }))],
+            sections: [this.colorSection('Stroke', (value) => this.dispatch({ type: 'setEdgeColor', edgeId: id, value }))],
           },
         },
-        {
+        ...(pele ? [] : [{
           icon: ICONS.circlePlay,
           title: 'Animate edge',
           panel: {
@@ -2236,41 +5134,24 @@ export class MermaidCanvasView {
                   title: a.t,
                   label: a.label,
                   selected: currentAnim === a.v,
-                  onClick: () => this.editor.dispatch({ type: 'setEdgeAnimation', edgeId: id, value: a.v }),
+                  onClick: () => this.dispatch({ type: 'setEdgeAnimation', edgeId: id, value: a.v }),
                 })),
               },
             ],
           },
-        },
-        {
-          icon: ICONS.spline,
-          title: 'Edge curve (diagram-wide)',
-          panel: {
-            title: 'Edge curve',
-            sections: [
-              {
-                columns: 3,
-                items: curves.map((c) => ({
-                  svg: c.svg,
-                  title: c.t,
-                  label: c.label,
-                  selected: currentCurve === c.v,
-                  onClick: () => this.editor.dispatch({ type: 'setFlowCurve', value: c.v }),
-                })),
-              },
-            ],
-          },
-        },
+        }]),
+        ...(modern || !this.svg?.querySelector('g.edges.edgePaths') ? [curveAction] : []),
         {
           icon: ICONS.arrowLeftRight,
           title: 'Reverse direction',
-          onClick: () => this.editor.dispatch({ type: 'reverseEdge', edgeId: id }),
+          onClick: () => this.dispatch({ type: 'reverseEdge', edgeId: id }),
         },
         rename,
         del,
       ]
     }
 
+    if (this.editor.result.state && id.startsWith('note:')) return [rename, del]
     if (this.editor.result.state && id.startsWith('state:')) {
       const s = this.editor.result.state.stateById.get(id.slice(6))
       if (!s) return []
@@ -2291,7 +5172,7 @@ export class MermaidCanvasView {
               glyph: k.g,
               title: k.t,
               selected: (s.stereotype ?? 'state') === k.t,
-              onClick: () => this.editor.dispatch({ type: 'st.setStateType', id: s.id, stype: k.t }),
+              onClick: () => this.dispatch({ type: 'st.setStateType', id: s.id, stype: k.t }),
             })),
           },
         },
@@ -2303,14 +5184,14 @@ export class MermaidCanvasView {
             items: (['left', 'right'] as const).map((side) => ({
               glyph: side === 'left' ? '◧' : '◨',
               title: `Note ${side}`,
-              onClick: () => this.editor.dispatch({ type: 'st.addStateNote', id: s.id, side }),
+              onClick: () => this.dispatch({ type: 'st.addStateNote', id: s.id, side }),
             })),
           },
         },
         {
           icon: ICONS.frame,
           title: 'Move to composite',
-          onClick: () => this.editor.dispatch({ type: 'st.moveToComposite', id: s.id }),
+          onClick: () => this.dispatch({ type: 'st.moveToComposite', id: s.id }),
         },
         rename,
         del,
@@ -2321,7 +5202,7 @@ export class MermaidCanvasView {
         {
           icon: ICONS.arrowLeftRight,
           title: 'Reverse direction',
-          onClick: () => this.editor.dispatch({ type: 'st.reverseTransition', transId: id }),
+          onClick: () => this.dispatch({ type: 'st.reverseTransition', transId: id }),
         },
         rename,
         del,
@@ -2337,8 +5218,7 @@ export class MermaidCanvasView {
           icon: ICONS.listPlus,
           title: 'Add member',
           onClick: () => {
-            const res = this.editor.dispatch({ type: 'cl.addMember', id: c.id, text: '+attribute' })
-            void res
+            this.dispatch({ type: 'cl.addMember', id: c.id, text: '+attribute' })
           },
         },
         {
@@ -2350,12 +5230,12 @@ export class MermaidCanvasView {
               ...annotations.map((a) => ({
                 glyph: a,
                 title: `<<${a}>>`,
-                onClick: () => this.editor.dispatch({ type: 'cl.setAnnotation', id: c.id, annotation: a }),
+                onClick: () => this.dispatch({ type: 'cl.setAnnotation', id: c.id, annotation: a }),
               })),
               {
                 glyph: 'none',
                 title: 'Remove annotation',
-                onClick: () => this.editor.dispatch({ type: 'cl.setAnnotation', id: c.id, annotation: null }),
+                onClick: () => this.dispatch({ type: 'cl.setAnnotation', id: c.id, annotation: null }),
               },
             ],
           },
@@ -2363,7 +5243,7 @@ export class MermaidCanvasView {
         {
           icon: ICONS.stickyNote,
           title: 'Add note',
-          onClick: () => this.editor.dispatch({ type: 'cl.addNoteFor', id: c.id }),
+          onClick: () => this.dispatch({ type: 'cl.addNoteFor', id: c.id }),
         },
         { icon: ICONS.pencil, title: 'Rename class', onClick: () => this.editEntityLabel(id) },
         del,
@@ -2393,14 +5273,14 @@ export class MermaidCanvasView {
               title: k.t,
               selected: r.stmt.op === k.op,
               onClick: () =>
-                this.editor.dispatch({ type: 'cl.setRelationType', relId: id, op: k.op as never }),
+                this.dispatch({ type: 'cl.setRelationType', relId: id, op: k.op as never }),
             })),
           },
         },
         {
           icon: ICONS.arrowLeftRight,
           title: 'Reverse direction',
-          onClick: () => this.editor.dispatch({ type: 'cl.reverseRelation', relId: id }),
+          onClick: () => this.dispatch({ type: 'cl.reverseRelation', relId: id }),
         },
         {
           glyph: '1:1',
@@ -2411,17 +5291,12 @@ export class MermaidCanvasView {
             this.popover.hide()
             const current = `${r.stmt.sourceCard ?? ''}:${r.stmt.targetCard ?? ''}`
             this.openOverlayEditor(anchor, current, (v) => {
-              const [src = '', tgt = ''] = v.split(':')
-              this.editor.dispatch({ type: 'cl.setCardinality', relId: id, side: 'source', value: src.trim() || null }, 'canvas')
-              const again = this.editor.result.classGraph?.relations.find(
-                (rr) => rr.lineIndex === r.lineIndex && rr.source === r.source && rr.target === r.target,
-              )
-              if (again) {
-                this.editor.dispatch(
-                  { type: 'cl.setCardinality', relId: again.entityId, side: 'target', value: tgt.trim() || null },
-                  'canvas',
-                )
-              }
+              const [src = '', tgt = '', extra] = v.split(':')
+              if (extra !== undefined) return null
+              return [
+                { type: 'cl.setCardinality', relId: id, side: 'source', value: src.trim() || null },
+                { type: 'cl.setCardinality', relId: id, side: 'target', value: tgt.trim() || null },
+              ]
             })
           },
         },
@@ -2437,7 +5312,7 @@ export class MermaidCanvasView {
         {
           icon: ICONS.listPlus,
           title: 'Add attribute',
-          onClick: () => this.editor.dispatch({ type: 'er.addAttribute', id: e.id }),
+          onClick: () => this.dispatch({ type: 'er.addAttribute', id: e.id }),
         },
         { icon: ICONS.pencil, title: 'Rename entity', onClick: () => this.editEntityLabel(id) },
         del,
@@ -2452,15 +5327,18 @@ export class MermaidCanvasView {
         { c: 'zero-or-more', g: '0..*' },
         { c: 'one-or-more', g: '1..*' },
       ] as const
+      const endTitle = (side: 'left' | 'right') => side === 'left' ? 'Source cardinality' : 'Target cardinality'
       const cardPanel = (side: 'left' | 'right'): PopoverAction => ({
         icon: side === 'left' ? ICONS.arrowLeftToLine : ICONS.arrowRightToLine,
-        title: `${side === 'left' ? 'Source' : 'Target'} cardinality`,
+        title: endTitle(side),
         panel: {
-          title: `${side === 'left' ? r.source : r.target} cardinality`,
+          title: r.source === r.target
+            ? endTitle(side)
+            : `${side === 'left' ? r.source : r.target} cardinality`,
           items: cards.map((k) => ({
             glyph: k.g,
             title: k.c,
-            onClick: () => this.editor.dispatch({ type: 'er.setCardinality', relId: id, side, card: k.c }),
+            onClick: () => this.dispatch({ type: 'er.setCardinality', relId: id, side, card: k.c }),
           })),
         },
       })
@@ -2470,7 +5348,7 @@ export class MermaidCanvasView {
         {
           icon: r.stmt.line === '--' ? ICONS.minus : ICONS.ellipsis,
           title: r.stmt.line === '--' ? 'Make non-identifying (dashed)' : 'Make identifying (solid)',
-          onClick: () => this.editor.dispatch({ type: 'er.setIdentifying', relId: id, identifying: r.stmt.line !== '--' }),
+          onClick: () => this.dispatch({ type: 'er.setIdentifying', relId: id, identifying: r.stmt.line !== '--' }),
         },
         rename,
         del,
@@ -2486,12 +5364,11 @@ export class MermaidCanvasView {
           icon: ICONS.pencil,
           title: 'Edit label',
           onClick: () => {
-            const anchor = this.entityElement(id)
+            const anchor = this.pieLabel(id) ?? this.entityElement(id)
             if (anchor) {
               this.popover.hide()
-              this.openOverlayEditor(anchor, s.label, (v) =>
-                this.editor.dispatch({ type: 'pie.setLabel', sliceId: id, label: v }, 'canvas'),
-              )
+              const operation = (label: string): EditorOp => ({ type: 'pie.setLabel', sliceId: id, label })
+              this.openOverlayEditor(anchor, s.label, { entityId: id, operation })
             }
           },
         },
@@ -2512,7 +5389,7 @@ export class MermaidCanvasView {
             if (anchor) {
               this.popover.hide()
               this.openOverlayEditor(anchor, t.meta, (v) =>
-                this.editor.dispatch({ type: 'gantt.setTaskMeta', taskId: id, meta: v }, 'canvas'),
+                [{ type: 'gantt.setTaskMeta', taskId: id, meta: v }],
               )
             }
           },
@@ -2522,7 +5399,10 @@ export class MermaidCanvasView {
     }
 
     if (this.editor.result.lineItems && id.startsWith('item:')) {
-      return [{ icon: ICONS.pencil, title: 'Edit line', onClick: () => this.editEntityLabel(id) }, del]
+      const item = this.editor.result.lineItems.items.find(item => item.entityId === id)
+      if (!item) return [del]
+      const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => this.editEntity(id, null, true) }
+      return item.label === null ? [editLine, del] : [rename, editLine, del]
     }
 
     if (sequence && id.startsWith('participant:')) {
@@ -2548,7 +5428,7 @@ export class MermaidCanvasView {
               glyph: glyphs[pt],
               title: pt,
               selected: p.ptype === pt,
-              onClick: () => this.editor.dispatch({ type: 'seq.setParticipantType', id: p.id, ptype: pt }),
+              onClick: () => this.dispatch({ type: 'seq.setParticipantType', id: p.id, ptype: pt }),
             })),
           },
         },
@@ -2581,14 +5461,16 @@ export class MermaidCanvasView {
                 glyph: glyphs[m.op],
                 title: m.label,
                 selected: ev.stmt.op === m.op,
-                onClick: () => this.editor.dispatch({ type: 'seq.setMessageOp', eventId: id, op: m.op }),
+                onClick: () => this.dispatch({ type: 'seq.setMessageOp', eventId: id, op: m.op }),
               })),
             },
           },
           {
             icon: ICONS.arrowLeftRight,
             title: 'Reverse direction',
-            onClick: () => this.editor.dispatch({ type: 'seq.reverseMessage', eventId: id }),
+            onClick: () => {
+              this.dispatch({ type: 'seq.reverseMessage', eventId: id }, 'reverse this activation message')
+            },
           },
           {
             icon: ICONS.group,
@@ -2598,7 +5480,7 @@ export class MermaidCanvasView {
               items: (['loop', 'alt', 'opt', 'par', 'critical', 'break', 'rect'] as const).map((kind) => ({
                 glyph: kind,
                 title: `Wrap in ${kind}`,
-                onClick: () => this.editor.dispatch({ type: 'seq.wrapInFragment', eventId: id, kind }),
+                onClick: () => this.dispatch({ type: 'seq.wrapInFragment', eventId: id, kind }),
               })),
             },
           },
@@ -2618,6 +5500,7 @@ export class MermaidCanvasView {
     const graph = this.editor.result.sequence
     this.dropSlots = []
     if (!graph || !this.seqCorrelation) return
+    if (this.renderer.id === 'pele' && this.seqCorrelation.events.size !== graph.events.length) return
     const boxes = graph.events
       .map((ev) => {
         const el = this.seqCorrelation!.events.get(ev.entityId)
@@ -2662,7 +5545,7 @@ export class MermaidCanvasView {
   private lifelineClearTimer: ReturnType<typeof setTimeout> | null = null
 
   private onLifelineHover(e: PointerEvent) {
-    if (this.readOnly || !this.seqCorrelation || this.connectSource) return
+    if (this.readOnly || !this.seqCorrelation || this.connectSource || this.stalePeleDiagram) return
     const graph = this.editor.result.sequence
     if (!graph) return
     let found: string | null = null
@@ -2684,42 +5567,40 @@ export class MermaidCanvasView {
     const graph = this.editor.result.sequence
     const line = this.seqCorrelation?.lifelines.get(participantEntity)
     if (!graph || !line) return
+    if (this.renderer.id === 'pele' && this.seqCorrelation?.events.size !== graph.events.length) return
     this.hoveredLifeline = participantEntity
     const participantId = participantEntity.slice(12)
     const lineBox = this.hostRect(line)
     const x = lineBox.left + lineBox.width / 2
+    const boxes = (this.seqCorrelation?.participants.get(participantEntity) ?? []).map(el => [el, this.hostRect(el)] as const)
+    const start = Math.max(lineBox.top, ...boxes.filter(([el]) => el.matches('.actor-top')).map(([, box]) => box.top + box.height))
+    const end = Math.min(lineBox.top + lineBox.height, ...boxes.filter(([el]) => el.matches('.actor-bottom')).map(([, box]) => box.top))
 
-    const anchors: Array<{ y: number; afterEvent: string | null }> = []
     const eventBoxes = graph.events
       .map((ev) => {
         const el = this.seqCorrelation?.events.get(ev.entityId)
         if (!el) return null
         const b = this.hostRect(el)
-        return { ev, y: b.top + b.height / 2 }
+        const text = this.seqCorrelation?.eventTexts.get(ev.entityId)
+        const label = text ? this.hostRect(text) : b
+        return { ev, top: Math.min(b.top, label.top), bottom: Math.max(b.top + b.height, label.top + label.height) }
       })
-      .filter((v): v is { ev: (typeof graph.events)[number]; y: number } => v !== null)
+      .filter(v => v !== null)
 
-    if (eventBoxes.length === 0) {
-      anchors.push({ y: lineBox.top + lineBox.height / 2, afterEvent: null })
-    } else {
-      anchors.push({ y: (lineBox.top + eventBoxes[0].y) / 2, afterEvent: null })
-      for (let i = 1; i < eventBoxes.length; i++) {
-        anchors.push({ y: (eventBoxes[i - 1].y + eventBoxes[i].y) / 2, afterEvent: eventBoxes[i - 1].ev.entityId })
-      }
-      anchors.push({
-        y: (eventBoxes[eventBoxes.length - 1].y + lineBox.top + lineBox.height) / 2,
-        afterEvent: eventBoxes[eventBoxes.length - 1].ev.entityId,
-      })
-    }
-
-    for (const anchor of anchors) {
+    for (let i = 0; i <= eventBoxes.length; i++) {
+      const previous = eventBoxes[i - 1]
+      const top = previous?.bottom ?? start
+      const bottom = eventBoxes[i]?.top ?? end
+      const afterEvent = previous?.ev.entityId ?? null
+      if (bottom <= top) continue
       const btn = document.createElement('button')
       btn.type = 'button'
       btn.className = 'mw-lifeline-plus'
       btn.textContent = '+'
       btn.title = 'Click to insert here · drag to another participant to connect'
       btn.style.left = `${x}px`
-      btn.style.top = `${anchor.y}px`
+      btn.style.top = `${(top + bottom) / 2}px`
+      btn.style.setProperty('--mw-gap', `${(bottom - top) / 1.15}px`)
       btn.addEventListener('pointerenter', () => {
         this.plusHovered = true
       })
@@ -2731,16 +5612,17 @@ export class MermaidCanvasView {
         // the drag starts here, not on the participant box: the plus carries
         // the insertion position, so the new message lands exactly in this gap
         e.stopPropagation()
-        this.beginPlusDrag(e, participantId, anchor.afterEvent)
+        this.beginPlusDrag(e, participantId, afterEvent)
       })
       btn.addEventListener('click', (e) => {
+        if (handledClicks.has(e)) return
         e.stopPropagation()
         // a drag that connected (or aborted) must not also pop the menu
         if (this.plusDragConsumedClick) {
           this.plusDragConsumedClick = false
           return
         }
-        this.openPlusMenu(btn, participantId, anchor.afterEvent)
+        this.openPlusMenu(btn, participantId, afterEvent)
       })
       this.overlayHost.appendChild(btn)
       this.plusButtons.push(btn)
@@ -2758,14 +5640,16 @@ export class MermaidCanvasView {
    * Below the movement threshold the gesture stays a click (menu opens).
    */
   private beginPlusDrag(down: PointerEvent, sourceParticipant: string, afterEvent: string | null) {
-    if (this.readOnly) return
+    if (this.readOnly || !down.isPrimary || down.button !== 0) return
+    this.plusDragCleanup?.()
     const startX = down.clientX
     const startY = down.clientY
     let moved = false
 
     const targetAt = (clientX: number, clientY: number): string | null => {
       // participant boxes carry the entity attribute...
-      let el = document.elementFromPoint(clientX, clientY) as Element | null
+      let el = document.elementFromPoint(clientX, clientY)
+      if (!this.container.contains(el)) return null
       while (el && el !== this.container) {
         const entity = el.getAttribute?.('data-mw-entity')
         if (entity?.startsWith('participant:')) return entity.slice(12)
@@ -2785,6 +5669,7 @@ export class MermaidCanvasView {
     }
 
     const onMove = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return
       if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) <= 4) return
       if (!moved) {
         moved = true
@@ -2807,6 +5692,7 @@ export class MermaidCanvasView {
     }
 
     const cleanup = () => {
+      stop()
       this.plusDragCleanup = null
       document.removeEventListener('pointermove', onMove)
       document.removeEventListener('pointerup', onUp)
@@ -2815,9 +5701,17 @@ export class MermaidCanvasView {
       this.ghostPath = null
     }
 
+    const stop = this.editor.on('change', ({ idRemap, sourceReplaced }) => {
+      const participant = idRemap.get('participant:' + sourceParticipant)
+      const gap = afterEvent && idRemap.get(afterEvent)
+      if (sourceReplaced || !participant?.startsWith('participant:') || (afterEvent && !gap)) return cleanup()
+      sourceParticipant = participant.slice(12)
+      afterEvent = gap ?? null
+    })
     const onUp = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return
       cleanup()
-      if (!moved) return // plain click — the button's click handler opens the menu
+      if (e.type === 'pointercancel' || !moved) return // plain click — the button's click handler opens the menu
       // a click only follows when the pointer released over the button; when
       // it doesn't, the flag must not linger and eat the NEXT real click
       this.plusDragConsumedClick = true
@@ -2825,16 +5719,13 @@ export class MermaidCanvasView {
         this.plusDragConsumedClick = false
       }, 0)
       this.clearLifelineUi()
+      if (this.stalePeleDiagram || this.changingIds.size) return this.explainRefusal('connect while the diagram updates')
       const target = targetAt(e.clientX, e.clientY)
       // self-messages stay a deliberate menu action: the drag starts on the
       // source's own lifeline, so a sloppy few-pixel drag would otherwise
       // match the source's proximity zone and insert one by accident
       if (!target || target === sourceParticipant) return
-      const res = this.editor.dispatch(
-        { type: 'seq.addMessage', source: sourceParticipant, target, text: 'message', afterEvent },
-        'canvas',
-      )
-      if (res?.created?.[0]) this.pendingEditEntity = res.created[0]
+      this.addAndEdit({ type: 'seq.addMessage', source: sourceParticipant, target, text: 'message', afterEvent })
     }
 
     this.plusDragCleanup = cleanup
@@ -2844,11 +5735,10 @@ export class MermaidCanvasView {
   }
 
   private openPlusMenu(button: HTMLElement, participantId: string, afterEvent: string | null) {
+    this.popover.closePanel()
     this.plusMenu?.remove()
     const menu = document.createElement('div')
     menu.className = 'mw-plus-menu'
-    menu.style.left = button.style.left
-    menu.style.top = `${parseFloat(button.style.top) + 12}px`
     menu.addEventListener('pointerdown', (e) => e.stopPropagation())
 
     const item = (label: string, fn: () => void) => {
@@ -2856,6 +5746,7 @@ export class MermaidCanvasView {
       b.type = 'button'
       b.textContent = label
       b.addEventListener('click', (e) => {
+        if (handledClicks.has(e)) return
         e.stopPropagation()
         this.clearLifelineUi()
         fn()
@@ -2863,26 +5754,20 @@ export class MermaidCanvasView {
       menu.appendChild(b)
     }
     item('↩ Self message', () => {
-      const res = this.editor.dispatch(
-        { type: 'seq.addMessage', source: participantId, target: participantId, text: 'message', afterEvent },
-        'canvas',
-      )
-      if (res?.created?.[0]) this.pendingEditEntity = res.created[0]
+      this.addAndEdit({ type: 'seq.addMessage', source: participantId, target: participantId, text: 'message', afterEvent })
     })
     const note = (label: string, placement: 'over' | 'left of' | 'right of') =>
       item(label, () => {
-        const res = this.editor.dispatch(
-          { type: 'seq.addNote', participant: participantId, placement, text: 'note', afterEvent },
-          'canvas',
-        )
-        if (res?.created?.[0]) this.pendingEditEntity = res.created[0]
+        this.addAndEdit({ type: 'seq.addNote', participant: participantId, placement, text: 'note', afterEvent })
       })
     note('▭ Note over', 'over')
     note('▭ Note left', 'left of')
     note('▭ Note right', 'right of')
 
     this.overlayHost.appendChild(menu)
+    this.popover.placeMenu(menu, this.hostRect(button))
     this.plusMenu = menu
+    this.focusCanvas()
   }
 
   private scheduleLifelineClear() {
@@ -2905,7 +5790,7 @@ export class MermaidCanvasView {
 
   private clientToSvg(x: number, y: number): { x: number; y: number } | null {
     if (!this.svg) return null
-    const ctm = this.svg.getScreenCTM()
+    const ctm = screenMatrix(this.svg)
     if (!ctm) return null
     const pt = new DOMPoint(x, y).matrixTransform(ctm.inverse())
     return { x: pt.x, y: pt.y }
@@ -2918,38 +5803,49 @@ export class MermaidCanvasView {
     return this.clientToSvg(rect.left + rect.width / 2, rect.top + rect.height / 2)
   }
 
-  /** Validate code through mermaid.parse and publish diagnostics (does not render). */
   async validate(): Promise<boolean> {
-    try {
-      await this.mermaid.parse(this.editor.code)
-      return true
-    } catch (err) {
-      const message = err instanceof Error ? err.message.split('\n')[0] : String(err)
-      this.editor.setDiagnostics([{ message, span: null, severity: 'error', source: 'mermaid' }])
-      return false
-    }
+    const error = await this.renderer.validate?.(this.editor.code)
+    if (!error) return true
+    this.editor.isolateListeners(() => this.editor.setDiagnostics([{ message: error.message, span: null, severity: 'error', source: this.renderer.id }]))
+    return false
   }
 
   destroy() {
-    this.destroyed = true
-    if (this.renderTimer) clearTimeout(this.renderTimer)
-    if (this.lifelineClearTimer) clearTimeout(this.lifelineClearTimer)
-    if (this.inPlaceSession?.liveTimer) clearTimeout(this.inPlaceSession.liveTimer)
-    this.inPlaceSession = null
-    this.svgTransformObserver?.disconnect()
-    this.svgTransformObserver = null
-    this.visibilityRetryObserver?.disconnect()
-    this.visibilityRetryObserver = null
-    this.disposers.forEach((d) => d())
-    this.plusDragCleanup?.()
-    this.closeInlineEditor(false)
-    this.cancelConnect()
-    this.clearLifelineUi()
-    this.popover.hide()
-    this.container.classList.remove('mw-canvas', 'mw-tool-connect', 'mw-readonly', 'mw-panzoom', 'mw-panning')
-    this.svgHost.remove()
-    this.overlayHost.remove()
-    this.errorBadge.remove()
-    this.zoomControls?.remove()
+    if (this.destroyed || this.tearingDown) return
+    this.tearingDown = true
+    try {
+      this.flushEdits('destroy')
+    } finally {
+      this.inPlaceSession?.finish?.('stop')
+      this.destroyed = true
+      this.pressHistory.reset()
+      if (this.noticeTimer) clearTimeout(this.noticeTimer)
+      this.releaseDrawingWaiters()
+      this.cancelPress()
+      if (this.renderTimer) clearTimeout(this.renderTimer)
+      this.cancelPreviews()
+      if (this.lifelineClearTimer) clearTimeout(this.lifelineClearTimer)
+      if (this.inPlaceSession?.liveTimer) clearTimeout(this.inPlaceSession.liveTimer)
+      this.inPlaceSession = null
+      this.svgTransformObserver?.disconnect()
+      this.svgTransformObserver = null
+      this.visibilityRetryObserver?.disconnect()
+      this.visibilityRetryObserver = null
+      this.disposers.forEach((d) => d())
+      this.plusDragCleanup?.()
+      this.closeInlineEditor(false)
+      try {
+        this.cancelConnect()
+      } catch (error) {
+        queueMicrotask(() => { throw error })
+      }
+      this.clearLifelineUi()
+      this.popover.hide()
+      this.container.classList.remove('mw-canvas', 'mw-tool-connect', 'mw-readonly', 'mw-panzoom', 'mw-panning')
+      this.svgHost.remove()
+      this.overlayHost.remove()
+      this.errorBadge.remove()
+      this.zoomControls?.remove()
+    }
   }
 }

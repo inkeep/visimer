@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MermaidWysiwygEditor, parse, scanLines, DIAGRAM_TYPES, detectDiagramType } from '../src'
+import { MermaidWysiwygEditor, parse, scanLines, DIAGRAM_TYPES, detectDiagramType, labelDisplayText } from '../src'
 
 const FLOW = `flowchart TD
   %% happy path
@@ -280,7 +280,7 @@ describe('ops → minimal text edits', () => {
     const ed = new MermaidWysiwygEditor({ code: FLOW })
     const second = ed.result.flowchart!.edges[1]
     ed.dispatch({ type: 'setEdgeColor', edgeId: second.entityId, value: '#06b6d4' })
-    expect(ed.code).toContain('linkStyle 1 stroke:#06b6d4,stroke-width:2px')
+    expect(ed.code).toContain('linkStyle 1 stroke:#06b6d4')
     const again = ed.result.flowchart!.edges[1]
     ed.dispatch({ type: 'setEdgeColor', edgeId: again.entityId, value: null })
     expect(ed.code).not.toContain('linkStyle')
@@ -331,50 +331,33 @@ describe('ops → minimal text edits', () => {
     expect(ed.code).toBe('flowchart LR\n  A <--> B\n')
   })
 
-  it('setEdgeAnimation merges onto an existing colored linkStyle without dropping the color', () => {
+  it('setEdgeAnimation keeps the existing edge color and index', () => {
     const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A --> B\n' })
     const edgeId = ed.result.flowchart!.edges[0].entityId
     ed.dispatch({ type: 'setEdgeColor', edgeId, value: '#06b6d4' })
-    const edgeId2 = ed.result.flowchart!.edges[0].entityId
-    ed.dispatch({ type: 'setEdgeAnimation', edgeId: edgeId2, value: 'slow' })
-    expect(ed.code).toContain('stroke:#06b6d4')
-    expect(ed.code).toContain('animation-duration:2s')
-    // both live on the same linkStyle 0 line, not two separate declarations
-    expect(ed.code.match(/linkStyle 0 /g)?.length).toBe(1)
+    ed.dispatch({ type: 'setEdgeAnimation', edgeId, value: 'slow' })
+    expect(ed.code).toContain('linkStyle 0 stroke:#06b6d4')
+    expect(ed.code).toContain('@{ animation: slow }')
+    expect(ed.code.match(/linkStyle 0 /g)).toHaveLength(1)
   })
 
-  it('setEdgeColor merges onto an existing animated linkStyle without dropping the animation', () => {
-    // Inverse direction of the merge test above — pins symmetry of
-    // patchEdgeLinkStyle so a future rewrite that made writes order-
-    // dependent would trip both cases.
-    const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A --> B\n' })
-    const edgeId = ed.result.flowchart!.edges[0].entityId
-    ed.dispatch({ type: 'setEdgeAnimation', edgeId, value: 'fast' })
-    const edgeId2 = ed.result.flowchart!.edges[0].entityId
-    ed.dispatch({ type: 'setEdgeColor', edgeId: edgeId2, value: '#22c55e' })
-    expect(ed.code).toContain('animation-duration:0.6s')
-    expect(ed.code).toContain('stroke:#22c55e')
-    expect(ed.code.match(/linkStyle 0 /g)?.length).toBe(1)
+  it('setEdgeColor preserves a named edge and its animation', () => {
+    const code = 'flowchart LR\n  A go@--> B\n  go@{ animation: fast }'
+    const ed = new MermaidWysiwygEditor({ code })
+    ed.dispatch({ type: 'setEdgeColor', edgeId: 'edge:A->B#0', value: '#22c55e' })
+    expect(ed.code).toBe(code + '\n  linkStyle 0 stroke:#22c55e')
   })
 
-  it('setEdgeAnimation adds/updates/clears the linkStyle animation keys', () => {
-    const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A --> B\n' })
+  it('setEdgeAnimation adds, updates and clears native animation without losing color', () => {
+    const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A-->B\n' })
     const edgeId = ed.result.flowchart!.edges[0].entityId
     ed.dispatch({ type: 'setEdgeAnimation', edgeId, value: 'slow' })
-    expect(ed.code).toContain('linkStyle 0 ')
-    expect(ed.code).toContain('animation-duration:2s')
-    expect(ed.code).toContain('stroke-dasharray:8')
-    // switching to fast rewrites the duration, keeps the same line
-    const edgeId2 = ed.result.flowchart!.edges[0].entityId
-    ed.dispatch({ type: 'setEdgeAnimation', edgeId: edgeId2, value: 'fast' })
-    expect(ed.code).toContain('animation-duration:0.6s')
-    expect(ed.code.match(/linkStyle 0 /g)?.length).toBe(1)
-    // none clears the animation keys but leaves the line if other decls remain
-    const edgeId3 = ed.result.flowchart!.edges[0].entityId
-    ed.dispatch({ type: 'setEdgeColor', edgeId: edgeId3, value: '#f00' })
-    ed.dispatch({ type: 'setEdgeAnimation', edgeId: edgeId3, value: 'none' })
-    expect(ed.code).toContain('linkStyle 0 stroke:#f00')
-    expect(ed.code).not.toContain('animation-duration')
+    expect(ed.code).toMatch(/^flowchart LR\n  A (\w+)@-->B\n  \1@\{ animation: slow \}\n$/)
+    ed.dispatch({ type: 'setEdgeAnimation', edgeId, value: 'fast' })
+    expect(ed.code).toMatch(/^flowchart LR\n  A (\w+)@-->B\n  \1@\{ animation: fast \}\n$/)
+    ed.dispatch({ type: 'setEdgeColor', edgeId, value: '#f00' })
+    ed.dispatch({ type: 'setEdgeAnimation', edgeId, value: 'none' })
+    expect(ed.code).toMatch(/^flowchart LR\n  A \w+@-->B\n  linkStyle 0 stroke:#f00\n$/)
   })
 
   it('setFlowCurve preserves YAML frontmatter — directive lands after the closing ---', () => {
@@ -391,7 +374,7 @@ describe('ops → minimal text edits', () => {
     expect(ed.result.flowchart!.edges.length).toBe(1)
   })
 
-  it('setFlowCurve inserts and replaces the init directive; basis removes it', () => {
+  it('setFlowCurve writes every explicit curve, including basis', () => {
     const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\n  A --> B\n' })
     ed.dispatch({ type: 'setFlowCurve', value: 'linear' })
     expect(ed.code).toContain("%%{init: {'flowchart': {'curve': 'linear'}}}%%")
@@ -400,9 +383,17 @@ describe('ops → minimal text edits', () => {
     expect(ed.code).not.toContain("'curve': 'linear'")
     // one directive, still parseable
     expect(ed.result.flowchart!.edges.length).toBe(1)
-    // basis is the mermaid default: clear the directive
     ed.dispatch({ type: 'setFlowCurve', value: 'basis' })
-    expect(ed.code).not.toContain('%%{init')
+    expect(ed.code).toBe("%%{init: {'flowchart': {'curve': 'basis'}}}%%\nflowchart LR\n  A --> B\n")
+  })
+
+  it('changes only the flowchart curve in an existing directive', () => {
+    const code = `%%{init: {"theme":"dark","flowchart":{"curve":"basis","padding":20}}}%%
+flowchart LR
+A --> B`
+    const ed = new MermaidWysiwygEditor({ code })
+    ed.dispatch({ type: 'setFlowCurve', value: 'rounded' })
+    expect(ed.code).toBe(code.replace('basis', 'rounded'))
   })
 })
 
@@ -433,5 +424,72 @@ describe('editor state', () => {
     const ed = new MermaidWysiwygEditor({ code: FLOW })
     const offset = ed.code.indexOf('B{Valid?}') + 1
     expect(ed.entityAt(offset)).toBe('node:B')
+  })
+})
+
+describe('a flowchart chain that goes on in the next line', () => {
+  const code = 'flowchart TD\n  A[Start] --> B[Mid]\n  --> C[End]\n  -->|Agree| D[Done]\n'
+
+  it('reads one chain across the lines', () => {
+    const fg = parse(code).flowchart!
+    expect(fg.edges.map(e => e.entityId)).toEqual(['edge:A->B#0', 'edge:B->C#0', 'edge:C->D#0'])
+    expect(fg.edges[2].label).toBe('Agree')
+  })
+
+  it('renames a node in a continued line', () => {
+    const ed = new MermaidWysiwygEditor({ code })
+    ed.dispatch({ type: 'renameNode', id: 'C', label: 'Last' })
+    expect(ed.code).toBe(code.replace('C[End]', 'C[Last]'))
+  })
+})
+
+it('reads a directive that never closes as a comment line, and one over several lines as a directive', () => {
+  const edges = (code: string) => parse(code).flowchart!.edges.map(e => `${e.source}>${e.target}`)
+  expect(edges('flowchart LR\n  A --> B\n  %%{init: dark\n  B --> C\n  C --> D')).toEqual(['A>B', 'B>C', 'C>D'])
+  expect(edges('flowchart LR\n  A --> B\n  %%{init: {\n   "theme": "dark"\n  }}%%\n  B --> C')).toEqual(['A>B', 'B>C'])
+})
+
+describe('a flowchart statement over several lines', () => {
+  const edges = (code: string) => parse(code).flowchart!.edges.map(e => [e.source, e.target, e.label])
+
+  it.each([
+    ['an unspaced label', 'flowchart LR\n  A --lb1-->B'],
+    ['an unspaced label before a spaced arrow', 'flowchart LR\n  A --3i --> B'],
+    ['a dotted link without its first dash', 'flowchart LR\n  A .-> B'],
+    ['a pipe label over lines', 'flowchart LR\n  A -->|Some\n  Split\n  Lines| B'],
+    ['a comment', 'flowchart LR\n  A\n  %% note\n  --> B'],
+    ['a blank line', 'flowchart LR\n  A\n\n  --> B'],
+    ['an arrow at the end of the line', 'flowchart LR\n  A -->\n  B'],
+    ['front matter before it', '---\ntitle: t\n---\nflowchart LR\n  A\n  --- B'],
+  ])('joins a chain across %s', (_, code) => {
+    expect(edges(code).map(([a, b]) => `${a}->${b}`)).toEqual(['A->B'])
+  })
+
+  it('leaves a labelled arrow at the end of a line alone, as Mermaid does', () => {
+    expect(edges('flowchart LR\n  A -->|go|\n  B')).toEqual([])
+  })
+
+  const raw = 'flowchart TB\n    mermaid{"What is\nyourmermaid version?"} --> v10["<11"]\n    mermaid --> v11\n'
+
+  it('reads a quoted label that goes on in the next line', () => {
+    const fg = parse(raw).flowchart!
+    expect(fg.nodes.map(n => [n.id, labelDisplayText(n.label), n.shape])).toEqual([
+      ['mermaid', 'What is\nyourmermaid version?', 'diamond'], ['v10', '<11', 'rect'], ['v11', 'v11', 'rect'],
+    ])
+    expect(edges('flowchart LR\n  A["one\n  two"] -- "x\ny" --> B')).toEqual([['A', 'B', 'x\ny']])
+  })
+
+  it('keeps a quoted label over two lines when the shape changes or the node is renamed', () => {
+    const shaped = new MermaidWysiwygEditor({ code: raw })
+    shaped.dispatch({ type: 'setNodeShape', id: 'mermaid', shape: 'rect' })
+    expect(shaped.code).toBe(raw.replace('mermaid{"What is\nyourmermaid version?"}', 'mermaid["What is\nyourmermaid version?"]'))
+    const renamed = new MermaidWysiwygEditor({ code: raw })
+    renamed.dispatch({ type: 'renameNode', id: 'mermaid', label: 'Which version?' })
+    expect(renamed.code).toBe(raw.replace('"What is\nyourmermaid version?"', '"Which version?"'))
+  })
+
+  it('reads each line alone when a quote never closes', () => {
+    const fg = parse('flowchart LR\n  A["open --> B\n  C --> D').flowchart!
+    expect(fg.edges.map(e => e.entityId)).toEqual(['edge:C->D#0'])
   })
 })

@@ -1,0 +1,24 @@
+{
+  "name": "compare-sample",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "node ../../node_modules/@typescript/native/bin/tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@visimer/codemirror": "workspace:*",
+    "@visimer/core": "workspace:*",
+    "@visimer/dom": "workspace:*",
+    "mermaid": "11.13.0",
+    "mermaid12": "npm:mermaid@12.4.1",
+    "mermaid13": "npm:mermaid@13.0.0",
+    "pele": "1.13.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.4.3"
+  }
+}

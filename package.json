@@ -18,6 +18,7 @@
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r typecheck && node node_modules/@typescript/native/bin/tsc -p tests/browser",
     "smoke": "playwright test --config tests/browser/playwright.config.ts",
+    "test:packed": "node --test tests/packed/bundles.test.mjs",
     "dev:js": "pnpm --filter js-playground dev",
     "dev:site": "pnpm --filter site dev",
     "build:site": "pnpm --filter site build",
@@ -26,7 +27,7 @@
     "release": "pnpm build && changeset publish"
   },
   "devDependencies": {
-    "@mermaid-js/mermaid-zenuml": "0.2.3",
+    "@mermaid-js/mermaid-zenuml": "1.0.1",
     "@playwright/test": "1.66.0",
     "@types/node": "24.19.4",
     "@visimer/core": "workspace:*",
@@ -35,6 +36,7 @@
     "mermaid": "11.17.2",
     "mermaid-floor": "npm:mermaid@11.13.0",
     "mermaid12": "npm:mermaid@12.4.1",
+    "mermaid13": "npm:mermaid@13.0.0",
     "@typescript/native": "npm:typescript@7.0.2",
     "tsup": "^9.0.0",
     "typescript": "^5.9.3",

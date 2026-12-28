@@ -16,5 +16,5 @@
   "access": "public",
   "baseBranch": "main",
   "updateInternalDependencies": "patch",
-  "ignore": ["playground", "js-playground", "site"]
+  "ignore": ["playground", "js-playground", "site", "compare-sample", "mermaid-sample", "pele-sample"]
 }

@@ -15,10 +15,72 @@ function App() {
 }
 ```
 
-Supports Mermaid 11.11 or later, or Mermaid 12 (`npm i mermaid@12`). Mermaid 13 is not supported yet.
+Supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13.
 
 Also exports `MermaidCanvas` (bring your own editor instance) and
 `useMermaidEditor` (own the engine, re-render on change/selection).
+
+## Keeping `code` in sync
+
+`MermaidWysiwyg` reports each canvas change through `onCodeChange`. A `code`
+prop equal to a value it reported is taken as that change coming back, even
+when it arrives late or out of order. Each of the last 1,000 reported values is
+expected back once.
+If the parent passes back an older reported value after a newer one, the
+component waits until 2 s after its last change and then applies the value the
+parent still holds. Any other `code`, including a value the parent already
+passed back, is an outside change, applied at once like
+`editor.setCode(code, 'external')`.
+
+When React removes the component, the label text still being typed is reported
+during that commit: before any `useEffect` cleanup and any effect of the new
+tree. Text that the check has already refused is not reported. Only the
+`useLayoutEffect` cleanup of a parent removed with it runs earlier. Save in
+`onCodeChange` itself, or keep its last value in a ref and read that in a
+`useEffect` cleanup. The `code` state of the last render does not have the
+label yet:
+
+```tsx
+const latest = useRef(code)
+useEffect(() => () => save(latest.current), [])
+
+<MermaidWysiwyg code={code} mermaid={mermaid} onCodeChange={next => {
+  latest.current = next
+  setCode(next)
+}} />
+```
+
+To show another document, give the component a `key` such as the document's id.
+React then removes the old canvas, which reports an open label to the callback
+of its own document, and the new one starts without the old undo history.
+
+Pressing outside the canvas reports the label being typed through
+`onCodeChange` before your own handlers run, but React may not have rendered
+the parent's state update yet. A handler in the same gesture, such as a Save
+button, should read the last `onCodeChange` value (for example from a ref) or
+the editor's source, not state from the current render.
+
+## Use Pele or your own Mermaid adapter
+
+Pass `renderer` instead of `mermaid` and `mermaidConfig`, never both: an adapter
+takes its options when you create it. Install `pele` and `@visimer/dom` in your
+app, and create the adapter once, outside the component or in `useMemo`:
+
+```tsx
+import * as pele from 'pele'
+import { peleAdapter } from '@visimer/dom'
+
+const renderer = peleAdapter(pele)
+
+<MermaidWysiwyg code={code} onCodeChange={setCode} renderer={renderer} />
+```
+
+A different `renderer` (or `mermaid`) object builds a new canvas and calls
+`onReady` again. The source, the undo history and the active tool stay; the open
+label is written and closed, and the zoom starts over. If `code` changes in the
+same render to a value the component did not report, the editor is new too. An
+adapter created inline does all this on every render, so nobody can finish
+typing a label.
 
 ## Read-only viewer
 

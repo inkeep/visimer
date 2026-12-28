@@ -14,6 +14,26 @@ editor.code // 'flowchart TD\n  A[Start] --> B'
 editor.undo()
 ```
 
+The headless editor is synchronous. With a canvas attached, use the same
+`undo()` and `redo()` methods. Undo can cancel a submitted edit before it
+changes the source. The optional `historyChange` event reports
+`{ canUndo, canRedo }` on the next microtask, including changes that do not
+emit a source edit. See [canvas history and host updates](../dom/README.md#history-and-host-updates).
+
+Canvas adapters use `stageWrite` to register a pending validation. Its
+`current` predicate distinguishes the active request from obsolete work;
+`cancel` retires it on Undo or external replacement, and `replay` resubmits
+it for validation. Use the registration’s `publish` to apply the validated
+mutation or `release` to retire it without a write. If another pending edit
+finishes first, `rebase` can remap a cancelled edit’s target for Redo.
+The canvas also publishes with `{ unchecked: true }` when it must write before
+its check finishes, then calls `confirm`; until then, Undo treats the write as
+pending and Redo resubmits it for validation. A listener that throws no longer
+keeps the other listeners from hearing an event; a call from your own code
+still throws its error. The canvas runs its writes in `isolateListeners`, where
+the error is thrown again from a microtask instead, so the canvas carries on.
+Hosts using `@visimer/dom` do not register writes themselves.
+
 ## Bring your own code editor
 
 `bindTextPane` syncs the engine with any code editor behind a five-method adapter.

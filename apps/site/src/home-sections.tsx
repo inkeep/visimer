@@ -8,7 +8,7 @@ export const REPO_URL = `https://github.com/${REPO}`
 export const NPM_URL = 'https://www.npmjs.com/package/@visimer/react'
 export const LAUNCH_POST_URL = 'https://openknowledge.ai/blog/edit-mermaid-diagrams-visually'
 export const OK_URL = 'https://openknowledge.ai'
-export const INSTALL_CMD = 'npm i @visimer/react mermaid@12'
+export const INSTALL_CMD = 'npm i @visimer/react mermaid'
 
 export function GitHubMark({ size = 15, color = 'currentColor' }: { size?: number; color?: string }) {
   return (
@@ -106,7 +106,7 @@ const TOTAL_TYPES = DIAGRAM_TYPES.length
 const SUPPORT_LABEL: Record<Support, string> = {
   structural: 'Full editing',
   item: 'Item editing',
-  view: 'View + sync',
+  view: 'View only',
 }
 
 export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) {
@@ -130,7 +130,7 @@ export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) 
           <i /> Item editing <em>select, edit in place, add, delete</em>
         </span>
         <span className="support-key support-key-view">
-          <i /> View + sync <em>renders through an external plugin; selection syncs with the code</em>
+          <i /> View only <em>drawn by Mermaid 13, or by Mermaid 11 and 12 with the ZenUML plugin</em>
         </span>
       </div>
       <ul className="type-grid">
@@ -304,7 +304,7 @@ const RECIPES: Recipe[] = [
     pkg: '@visimer/react',
     code: (
       <>
-        <span style={cmt}># npm i @visimer/react mermaid@12</span>
+        <span style={cmt}># npm i @visimer/react mermaid</span>
         {'\n'}
         <span style={kw}>import</span> mermaid <span style={kw}>from</span> <span style={str}>'mermaid'</span>
         {'\n'}
@@ -326,7 +326,7 @@ const RECIPES: Recipe[] = [
     pkg: '@visimer/core + @visimer/dom',
     code: (
       <>
-        <span style={cmt}># npm i @visimer/core @visimer/dom mermaid@12</span>
+        <span style={cmt}># npm i @visimer/core @visimer/dom mermaid</span>
         {'\n'}
         <span style={kw}>import</span> mermaid <span style={kw}>from</span> <span style={str}>'mermaid'</span>
         {'\n'}
@@ -382,7 +382,7 @@ const RECIPES: Recipe[] = [
     pkg: '@visimer/tiptap',
     code: (
       <>
-        <span style={cmt}># npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid@12</span>
+        <span style={cmt}># npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid</span>
         {'\n'}
         <span style={kw}>import</span> {'{ Editor }'} <span style={kw}>from</span> <span style={str}>'@tiptap/core'</span>
         {'\n'}

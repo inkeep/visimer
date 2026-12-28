@@ -9,7 +9,7 @@
 Visimer is an open-source visual editor and viewer for Mermaid diagrams. Double-click labels, drag arrows, swap shapes, and watch the `.mmd` source rewrite itself cleanly. Drop it into React, Tiptap, CodeMirror, Monaco, or vanilla JS, or try the [live playground](https://www.visimer.com/playground).
 
 [![MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
-[![Mermaid 11 and 12](https://img.shields.io/badge/mermaid-v11%20%7C%20v12-ff3670.svg)](#mermaid-versions)
+[![Mermaid 11.13+, 12 and 13](https://img.shields.io/badge/mermaid-v11.13%2B%20%7C%20v12%20%7C%20v13-ff3670.svg)](#mermaid-versions)
 [![Types](https://img.shields.io/badge/types-included-3178c6.svg)](#packages)
 
 ![A node label is double-clicked and retyped on the canvas; the matching line of Mermaid source rewrites live as it is typed](./assets/hero-loop.webp)
@@ -34,7 +34,7 @@ Read the [launch post](https://openknowledge.ai/blog/edit-mermaid-diagrams-visua
 ## Quick start
 
 ```bash
-npm i @visimer/core @visimer/dom mermaid@12
+npm i @visimer/core @visimer/dom mermaid
 ```
 
 ```ts
@@ -56,10 +56,26 @@ new MermaidCanvasView({
 editor.on('change', ({ code }) => console.log(code)) // always-current source
 ```
 
+### Use Pele instead of Mermaid
+
+Install `pele` (tested with 1.13.0) and pass a renderer instead of `mermaid`:
+
+```ts
+import * as pele from 'pele'
+import { MermaidCanvasView, peleAdapter } from '@visimer/dom'
+
+const renderer = peleAdapter(pele)
+new MermaidCanvasView({ editor, container: document.querySelector('#canvas')!, renderer })
+```
+
+Use the same `renderer` prop on `MermaidWysiwyg` or `MermaidCanvas` in React
+(keep the adapter stable between renders), or `Mermaid.configure({ renderer })` in Tiptap.
+The source is still Mermaid. [Renderer coverage and limits](./TESTING.md#pele).
+
 ### React
 
 ```bash
-npm i @visimer/react mermaid@12
+npm i @visimer/react mermaid
 ```
 
 ```tsx
@@ -75,7 +91,7 @@ export function DiagramEditor() {
 
 ### Use as a read-only viewer
 
-The same canvas renders a diagram without editing affordances. `panZoom` adds fit-to-canvas, drag-pan, pinch and ctrl-wheel zoom with corner controls.
+The same canvas renders a diagram without editing affordances. `panZoom` fits the diagram on load and adds drag-pan, pinch and ctrl-wheel zoom with corner controls. Canvas edits, Undo and Redo preserve zoom. Each canvas pans only as needed to reveal the target or keep a previously fitting diagram in view. Escape restores the opening view. In Fit mode the canvas refits after each code-pane or API change. Panning or zooming keeps that view’s camera across source changes unless the entire diagram would be off-screen. Choose **Fit diagram** to resume automatic fitting.
 
 ```tsx
 <MermaidWysiwyg code={code} mermaid={mermaid} readOnly panZoom />
@@ -102,7 +118,7 @@ onBlockTextChanged((text) => {
 })
 ```
 
-4. Send undo and redo pressed on the canvas (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Ctrl+Y) to your editor's own history, as `@visimer/tiptap` does. Host and collaborator changes reach Visimer through step 3, so Visimer's own undo would revert them and step 2 would write that back into the document. Listen on the element you mounted the canvas into (`host` below), in the capture phase so the canvas never sees the keys, and leave the keys alone only while a label inside the canvas is being edited. Check that the text field is inside `host`: the editor around it is itself `contenteditable`. While the diagram or the editor is read-only, swallow the keys without running a command, so a view-only diagram cannot undo the document.
+4. Send undo and redo pressed on the canvas (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z, Ctrl+Y) to your editor's own history, as `@visimer/tiptap` does. Host and collaborator changes reach Visimer through step 3, so Visimer's own undo would revert them and step 2 would write that back into the document. Listen on the element you mounted the canvas into (`host` below), in the capture phase so the canvas never sees the keys, and leave the keys alone only while a label inside the canvas is being edited. Check that the text field is inside `host`: the editor around it is itself `contenteditable`. While the diagram or the editor is read-only, swallow the keys without running a command, so a view-only diagram cannot undo the document. Wait for `view.whenWritesSettle()` before you undo: a canvas edit normally reaches the document only after its drawing is checked, and an undo that runs first takes back an older change instead. Undo only when it resolves to `true`. `false` means the check refused an edit or a host replacement cancelled one, so the edit was not written and there is nothing of it to undo.
 
 ```ts
 const onHistoryKey = (event: KeyboardEvent) => {
@@ -114,9 +130,11 @@ const onHistoryKey = (event: KeyboardEvent) => {
   if (textEntry && host.contains(textEntry)) return
   event.preventDefault()
   event.stopPropagation()
-  if (isReadOnly()) return
-  if (redo) hostRedo()
-  else hostUndo()
+  void view.whenWritesSettle().then(written => {
+    if (!written || isReadOnly()) return
+    if (redo) hostRedo()
+    else hostUndo()
+  })
 }
 host.addEventListener('keydown', onHistoryKey, { capture: true })
 ```
@@ -131,6 +149,13 @@ function destroy() {
 }
 ```
 
+`view.destroy()` writes a label still being typed through the `change` event. In the order above that write is dropped, because an editor cannot take a change while it is replacing a node view. To keep the text:
+
+- When the whole editor closes, call `view.destroy()` before `offChange()`, while the document still accepts changes.
+- When the editor only redraws the block, compare `editor.code` before and after `view.destroy()`, and write the difference into the block once the redraw is done.
+
+`@visimer/tiptap` does both.
+
 The markdown stays plain Mermaid text, so files round-trip to GitHub, docs sites and other editors unchanged. [OpenKnowledge](https://openknowledge.ai) uses this pattern for every Mermaid block in its markdown editor.
 
 Try everything locally:
@@ -142,7 +167,7 @@ pnpm install && pnpm dev   # playground at http://localhost:5173
 ### In a Tiptap editor
 
 ```bash
-npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid@12
+npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid
 ```
 
 ```ts
@@ -161,7 +186,9 @@ Every ` ```mermaid ` code block becomes an editable diagram, and markdown round-
 
 ### Mermaid versions
 
-Visimer supports Mermaid 11.11 and later 11.x releases, and Mermaid 12. On earlier 11.x releases some of Visimer's edits go wrong: before 11.4, renaming a class member renames the class instead; before 11.5, renaming an ER attribute renames the entity instead; and before 11.11, setting a sequence participant type writes syntax that release cannot parse. Mermaid 13 changed the rendered SVG that Visimer maps back to your source, so some edits do not work on it yet; support for Mermaid 13 is in progress. Until then, install `mermaid@12`, as every install command in this README does.
+Visimer supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13. Every change to Visimer runs a real-browser test that selects and edits each editable diagram type on each of these versions, and a daily job runs the same test against the newest Mermaid release.
+
+Earlier 11.x releases are not supported. They cannot read some of the syntax Visimer writes: Mermaid's native edge animations need 11.5, and a sequence participant with both an alias and a type, such as `participant DB@{ "type": "database" } as Orders`, needs 11.13.
 
 ## Try with Open Knowledge
 
@@ -207,7 +234,9 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [block](https://mermaid.js.org/syntax/block.html) | ✅ | ✅ | ❌ |
 | [zenuml](https://mermaid.js.org/syntax/zenuml.html) | ✅ | ❌ | ❌ |
 
-**Item editing** is select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Every type round-trips losslessly and syncs selection between code and canvas, including view-only zenuml (an external plugin).
+**Item editing** is select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Every type round-trips losslessly, and every editable type syncs selection between code and canvas.
+
+ZenUML is view-only. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml), registered with `mermaid.registerExternalDiagrams`; Mermaid 12 needs its version 1.0.1 or later. Pele does not draw ZenUML.
 
 ## Packages
 

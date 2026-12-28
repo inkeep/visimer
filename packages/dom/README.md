@@ -15,9 +15,112 @@ const editor = new MermaidWysiwygEditor({ code: 'flowchart TD\n  A --> B' })
 new MermaidCanvasView({ editor, container: el, mermaid })
 ```
 
-Supports Mermaid 11.11 or later, or Mermaid 12 (`npm i mermaid@12`). Mermaid 13 is not supported yet.
+Supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13.
+
+For Pele, install `pele` and pass the module through `peleAdapter`:
+
+```ts
+import * as pele from 'pele'
+import { MermaidCanvasView, peleAdapter } from '@visimer/dom'
+
+new MermaidCanvasView({ editor, container: el, renderer: peleAdapter(pele) })
+```
+
+The code that reads Pele's drawings comes with `peleAdapter`; a bundler leaves it out
+of an app that doesn't import it.
+
+Pass exactly one of `mermaid` and `renderer`. Both `peleAdapter(pele, options)`
+and `mermaidAdapter(mermaid, config)` accept an optional second argument.
+Configure an adapter when creating it: `mermaidConfig` and `setMermaidConfig`
+only work for views constructed with `mermaid`. Use a trusted renderer: its SVG is inserted into the page.
+Pele uses an overlay for SVG text and does not offer edge animation.
+
+Canvas edits are asynchronous. Every view sharing the editor checks the proposed
+source with its renderer before the editor publishes a change. For a label edit
+each view also checks that the target draws the text entered, allowing line
+wrapping and renderer truncation marked by an ellipsis. A rejection leaves
+the source and undo history unchanged. Only text in a label that the person
+leaves is written first and checked right after; the next section says when.
+
+### History and host updates
+
+Call `editor.undo()` and `editor.redo()` directly. Both still return a boolean
+synchronously. Undo during validation cancels the newest submitted edit, even
+one that would have been refused. It returns `true` without undoing an earlier
+transaction. Redo of that cancellation submits the edit for validation again;
+`true` means submitted, not guaranteed to pass. Listen for `change` for writes
+and `historyChange` for updates to `canUndo` and `canRedo` without a write.
+
+Redo during validation returns `false`: acceptance clears the old redo stack;
+refusal leaves it available for a later Redo.
+
+Other editor mutations operate on committed source immediately. A pending
+canvas edit follows its target through the change and is validated again.
+If the target is gone or validation fails, the canvas names the discarded edit.
+Use `editor.setCode(text, 'external')` for an authoritative replacement, such as
+a collaborator's revision. It wins immediately over pending and queued work.
+A label being typed stays open when the replacement leaves that label's text
+and element unchanged: typing continues on the new source, and text already
+written stays as its own undo step. Otherwise the canvas reports the lost text.
+
+`view.whenWritesSettle(): Promise<boolean>` is optional. Use it for **host-owned
+history** or when a host operation must depend on the outcome of a canvas edit
+(for example, computing raw edit offsets). It waits for submitted work shared
+by views of that editor, not the next paint or text still being typed. It
+resolves to `true` when every edit that was waiting at the call was written,
+and to `false` when the check refused one or a host replacement cancelled one.
+
+```ts
+async function undoInHost() {
+  if (await view.whenWritesSettle()) hostHistory.undo()
+}
+```
+
+Run a host's undo only on `true`. On `false` the newest edit was not written,
+so there is nothing of it to undo; the next Undo works on the newest step.
+
+A press outside the canvas, `view.destroy()` and an unmount write the text
+still being typed before host handlers run and before they return. Focus
+leaving by keyboard, a window blur and `pagehide` write it and keep the label
+open. Text that the check has already refused is not written, and
+`view.destroy()` and an unmount discard it.
+
+Text that was not drawn yet is checked right after it is written, so a host
+that saves on every `change` can briefly hold text the diagram cannot draw:
+
+- **Refused while the write is still the newest step in history:** the canvas
+  takes the write back and reopens the draft. The host sees a second `change`,
+  back to the text before that write, which can be text the same label saved
+  earlier. In a history the host owns, that is a step like any other: undoing
+  it brings the refused text back.
+- **Refused after something else reached history** (a change on top of it, an
+  Undo or a Redo): nothing changes, and an open label stays as it is. While the
+  written text is still in the source, the canvas says that it kept the edit
+  but cannot apply it safely.
+- **Written by `view.destroy()` or an unmount:** not checked, because there is
+  nothing left to check with.
+
+Use `await view.commitEdit()` when the host needs the check to finish first. It
+resolves to the same value as `whenWritesSettle()`.
+
+When drawing the diagram blocks the page for more than 100 ms, a label being
+typed grows at a short pause in typing instead of on every key. Until then the
+typed text and the caret stay on top of neighbouring shapes, over a background
+in the label's own fill, and the view follows the caret.
 
 As a viewer, pass `readOnly: true` (toggle later with `view.setReadOnly(false)`) and
-`panZoom: true` for fit-to-canvas, drag-pan and zoom with corner controls.
+`panZoom: true` for drag-pan and zoom with corner controls. The canvas fits the
+diagram when it loads. Editing keeps the current zoom, including when you press
+Enter. The canvas pans just enough to reveal the edited element, or the caret if
+the element is larger than the canvas. You can pan or zoom without closing the
+editor. Escape restores the zoom and pan from when editing began. Undo and
+Redo keep the zoom. In Fit mode each canvas refits when the code pane or
+`setCode` changes the source. Panning or zooming leaves Fit mode for that
+canvas only. Source changes then preserve its camera unless the entire
+diagram would be off-screen. After a shape or style
+change each canvas pans by the minimum needed to keep a previously fitting
+diagram visible at the same zoom. If the diagram no longer fits, the view
+reveals an off-screen selection or newly created element instead.
+Choose **Fit diagram** to resume automatic fitting.
 
 Docs: [github.com/inkeep/visimer](https://github.com/inkeep/visimer)

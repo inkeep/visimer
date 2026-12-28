@@ -14,7 +14,7 @@ Nearly every Mermaid diagram type is editable, including flowchart, sequence, st
 Quick start (React):
 
 ```bash
-npm i @visimer/react mermaid@12
+npm i @visimer/react mermaid
 ```
 
 ```tsx
@@ -28,7 +28,7 @@ export function DiagramEditor() {
 }
 ```
 
-Visimer supports Mermaid 11.11 and later 11.x releases, and Mermaid 12; Mermaid 13 support is in progress, so install `mermaid@12`.
+Visimer supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13.
 
 Pass `readOnly` to use it as a viewer, and `panZoom` for fit-to-canvas, drag-pan and zoom.
 

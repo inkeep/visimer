@@ -1,3 +1,5 @@
+import { labelDisplayText } from '../flowchart/label'
+import { attributeCells } from './attribute'
 import type { LineInfo, Span } from '../types'
 import { parseErStatement, type ErEntityDeclStmt, type ErRelationStmt, type ErStmt } from './parse'
 
@@ -8,7 +10,7 @@ export interface ErEntity {
   label: string
   decl: ErEntityDeclStmt | null
   block: { open: number; close: number } | null
-  attributes: Array<{ lineIndex: number; text: string; textSpan: Span }>
+  attributes: Array<{ lineIndex: number; text: string; textSpan: Span; cells: ReturnType<typeof attributeCells> }>
   refLines: number[]
   firstRefLine: number
 }
@@ -72,8 +74,11 @@ export function buildErGraph(lines: LineInfo[], headerIndex: number): ErGraph {
       case 'entityDecl': {
         const e = touch(stmt.id, stmt.lineIndex)
         e.decl = stmt
-        if (stmt.alias) e.label = stmt.alias
+        if (stmt.alias) e.label = labelDisplayText(stmt.alias)
         e.refLines.push(stmt.lineIndex)
+        if (stmt.attribute) {
+          e.attributes.push({ lineIndex: stmt.lineIndex, ...stmt.attribute, cells: attributeCells(stmt.attribute.text) })
+        }
         if (stmt.opensBlock) {
           e.block = { open: stmt.lineIndex, close: -1 }
           blockOwner = stmt.id
@@ -91,7 +96,7 @@ export function buildErGraph(lines: LineInfo[], headerIndex: number): ErGraph {
       case 'attribute': {
         if (blockOwner) {
           const e = touch(blockOwner, stmt.lineIndex)
-          e.attributes.push({ lineIndex: stmt.lineIndex, text: stmt.text, textSpan: stmt.textSpan })
+          e.attributes.push({ lineIndex: stmt.lineIndex, text: stmt.text, textSpan: stmt.textSpan, cells: attributeCells(stmt.text) })
         }
         break
       }
@@ -109,7 +114,7 @@ export function buildErGraph(lines: LineInfo[], headerIndex: number): ErGraph {
           target: stmt.target,
           lineIndex: stmt.lineIndex,
           stmt,
-          label: stmt.label,
+          label: labelDisplayText(stmt.label),
           order: relations.length,
         })
         break

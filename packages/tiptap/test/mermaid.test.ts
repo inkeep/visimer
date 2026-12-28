@@ -1,61 +1,17 @@
 // @vitest-environment jsdom
-import { Editor, type Extensions } from '@tiptap/core'
+import { Editor, type Extensions, Node } from '@tiptap/core'
 import { CodeBlock } from '@tiptap/extension-code-block'
 import { CharacterCount } from '@tiptap/extensions'
 import { Markdown as TiptapMarkdown } from '@tiptap/markdown'
 import StarterKit from '@tiptap/starter-kit'
 import { Markdown as CommunityMarkdown, type MarkdownStorage } from 'tiptap-markdown'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { Mermaid, type MermaidLike, type MermaidOptions } from '../src'
-
-if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
-  ;(globalThis as { CSS?: { escape(s: string): string } }).CSS = {
-    escape: (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`),
-  }
-}
+import { Mermaid, type MermaidOptions } from '../src'
+import { mermaidAdapter } from '../../dom/src'
+import { makeFakeMermaid } from './fake-mermaid'
 
 const CHART = 'flowchart TD\n  A[Start] --> B[End]'
 const RENDER_SETTLE_MS = 500
-
-function makeFakeMermaid() {
-  const rendered: string[] = []
-  const initialized: Array<Record<string, unknown>> = []
-  const fake: MermaidLike & { rendered: string[]; initialized: Array<Record<string, unknown>> } = {
-    rendered,
-    initialized,
-    initialize(config) {
-      initialized.push(config)
-    },
-    async render(_id: string, code: string) {
-      rendered.push(code)
-      const nodes = [...code.matchAll(/(\w+)\[([^\]]*)\]/g)]
-      const edges = [...code.matchAll(/(\w+)\[[^\]]*\]\s*-->\s*(\w+)/g)]
-      const svg = [
-        '<svg xmlns="http://www.w3.org/2000/svg">',
-        '<g class="nodes">',
-        ...nodes.map(
-          ([, id, label], i) =>
-            `<g class="node" id="flowchart-${id}-${i}"><g class="label"><foreignObject width="80" height="24">` +
-            `<div xmlns="http://www.w3.org/1999/xhtml"><span class="nodeLabel"><p>${label}</p></span></div>` +
-            `</foreignObject></g></g>`,
-        ),
-        '</g>',
-        '<g class="edgePaths">',
-        ...edges.map(([, s, t], i) => `<path id="L_${s}_${t}_${i}"></path>`),
-        '</g>',
-        '<g class="edgeLabels">',
-        ...edges.map(() => '<g class="edgeLabel"></g>'),
-        '</g>',
-        '</svg>',
-      ].join('')
-      return { svg }
-    },
-    async parse() {
-      return {}
-    },
-  }
-  return fake
-}
 
 let editor: Editor | null = null
 let mermaid: ReturnType<typeof makeFakeMermaid>
@@ -91,12 +47,17 @@ async function mount(content: string, { extensions = [StarterKit], contentType, 
   return { editor, element }
 }
 
-function mermaidBlockText(current: Editor): string {
-  let text: string | null = null
+function mermaidBlocks(current: Editor): string[] {
+  const blocks: string[] = []
   current.state.doc.descendants((node) => {
-    if (node.type.name === 'codeBlock' && node.attrs.language === 'mermaid') text = node.textContent
+    if (node.type.name === 'codeBlock' && node.attrs.language === 'mermaid') blocks.push(node.textContent)
   })
-  if (text === null) throw new Error('no mermaid code block in the document')
+  return blocks
+}
+
+function mermaidBlockText(current: Editor): string {
+  const text = mermaidBlocks(current).at(-1)
+  if (text === undefined) throw new Error('no mermaid code block in the document')
   return text
 }
 
@@ -106,13 +67,23 @@ function canvasLabel(element: HTMLElement, entity: string): HTMLElement {
   return label
 }
 
-async function renameOnCanvas(element: HTMLElement, entity: string, text: string) {
+function typeOnCanvas(element: HTMLElement, entity: string, text: string) {
   canvasLabel(element, entity).dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
   const label = canvasLabel(element, entity)
   expect(label.getAttribute('contenteditable')).toBe('true')
   label.textContent = text
   label.dispatchEvent(new Event('input', { bubbles: true }))
+  return label
+}
+
+function submitOnCanvas(element: HTMLElement, entity: string, text: string) {
+  const label = typeOnCanvas(element, entity, text)
   label.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  return label
+}
+
+async function renameOnCanvas(element: HTMLElement, entity: string, text: string) {
+  submitOnCanvas(element, entity, text)
   await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
 }
 
@@ -131,7 +102,16 @@ function codeBlockStart(current: Editor): number {
   return start
 }
 
-const HTML_DOC = `<p>Intro</p><pre><code class="language-mermaid">${CHART}</code></pre><p>Outro</p>`
+function historySteps(current: Editor) {
+  const steps: string[] = []
+  current.on('transaction', ({ transaction }) => {
+    if (transaction.getMeta('history$')) steps.push(current.state.doc.textContent)
+  })
+  return steps
+}
+
+const MERMAID_BLOCK = `<pre><code class="language-mermaid">${CHART}</code></pre>`
+const HTML_DOC = `<p>Intro</p>${MERMAID_BLOCK}<p>Outro</p>`
 
 describe('Mermaid extension for Tiptap', () => {
   it('renders a mermaid code block as an editable diagram canvas', async () => {
@@ -223,6 +203,174 @@ describe('Mermaid extension for Tiptap', () => {
     await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
     expect(mermaidBlockText(editor)).toBe(CHART)
     expect(canvasLabel(element, 'node:A').textContent).toBe('Start')
+  })
+
+  describe('undo and redo pressed while a submitted label is still being checked', () => {
+    const RENAMED = CHART.replace('Start', 'Begin')
+    const undo = { key: 'z', metaKey: true }
+    const redo = { key: 'z', metaKey: true, shiftKey: true }
+
+    async function submitAfterTyping(text: string) {
+      const mounted = await mount(HTML_DOC)
+      mounted.editor.commands.insertContentAt(1 + 'Intro'.length, '!')
+      submitOnCanvas(mounted.element, 'node:A', text)
+      expect(mermaidBlockText(mounted.editor)).toBe(CHART)
+      return mounted
+    }
+
+    it.each([
+      { keys: [undo], intro: 'Intro!', chart: CHART },
+      { keys: [undo, undo], intro: 'Intro', chart: CHART },
+      { keys: [undo, redo], intro: 'Intro!', chart: RENAMED },
+      { keys: [undo, undo, redo], intro: 'Intro!', chart: CHART },
+      { keys: [undo, undo, redo, redo], intro: 'Intro!', chart: RENAMED },
+    ])('apply to the label first, in the order pressed: $keys.length keys, $intro, $chart', async ({ keys, intro, chart }) => {
+      const { editor, element } = await submitAfterTyping('Begin')
+      for (const key of keys) pressInCanvas(element, key)
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual([intro, chart])
+    })
+
+    it('leave older edits and the draft alone when the label is refused', async () => {
+      mermaid.parse = async (code) => !code.includes('Nope')
+      const { editor, element } = await submitAfterTyping('Nope')
+      pressInCanvas(element, undo)
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual(['Intro!', CHART])
+      expect(canvasLabel(element, 'node:A').getAttribute('contenteditable')).toBe('true')
+      expect(canvasLabel(element, 'node:A').textContent).toBe('Nope')
+    })
+
+    it('leave the document alone when a Delete pressed before them is refused', async () => {
+      mermaid.parse = async (code) => code.includes('B[End]')
+      const { editor, element } = await mount(HTML_DOC)
+      editor.commands.insertContentAt(1 + 'Intro'.length, '!')
+      canvasLabel(element, 'node:B').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      pressInCanvas(element, { key: 'Delete' })
+      const undone = historySteps(editor)
+      pressInCanvas(element, undo)
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual(['Intro!', CHART])
+      expect(undone).toEqual([])
+    })
+
+    it('leave the document alone when a label refused after it was left is taken back', async () => {
+      mermaid.parse = async (code) => !code.includes('Nope')
+      const { editor, element } = await mount(HTML_DOC)
+      editor.commands.insertContentAt(1 + 'Intro'.length, '!')
+      typeOnCanvas(element, 'node:A', 'Nope')
+      const outside = element.querySelector('p')!
+      outside.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+      expect(mermaidBlockText(editor)).toContain('Nope')
+      const undone = historySteps(editor)
+      pressInCanvas(element, undo)
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual(['Intro!', CHART])
+      expect(undone).toEqual([])
+    })
+
+    it('leave the document alone when a host replacement cancels the label they waited for', async () => {
+      const { editor, element } = await submitAfterTyping('Begin')
+      const undone = historySteps(editor)
+      pressInCanvas(element, undo)
+      const from = codeBlockStart(editor) + CHART.indexOf('End')
+      editor.view.dispatch(editor.state.tr.insertText('Done', from, from + 'End'.length))
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect(undone).toEqual([])
+      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual(['Intro!', CHART.replace('Start', 'Begin').replace('End', 'Done')])
+    })
+
+    it('do nothing once the editor is read-only or gone', async () => {
+      const { editor, element } = await submitAfterTyping('Begin')
+      pressInCanvas(element, undo)
+      editor.setEditable(false)
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect(editor.state.doc.firstChild?.textContent).toBe('Intro!')
+      editor.setEditable(true)
+      submitOnCanvas(element, 'node:B', 'Finish')
+      pressInCanvas(element, undo)
+      editor.destroy()
+      const doc = editor.state.doc.textContent
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect(editor.state.doc.textContent).toBe(doc)
+    })
+  })
+
+  describe('a label still being typed', () => {
+    const TYPED = CHART.replace('Start', 'Begin')
+
+    it.each(['unmount', 'destroy'] as const)('is in the document before %s returns', async (close) => {
+      const { editor, element } = await mount(HTML_DOC)
+      const updates: string[] = []
+      editor.on('update', ({ editor }) => updates.push(mermaidBlockText(editor)))
+      typeOnCanvas(element, 'node:A', 'Begin')
+      editor[close]()
+      expect(mermaidBlockText(editor)).toBe(TYPED)
+      expect(updates).toEqual([TYPED])
+    })
+
+    it('is in the document before unmount returns when the extension is added twice and the host wraps unmount', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { editor, element } = await mount(HTML_DOC, { extensions: [StarterKit, Mermaid.configure({ mermaid })] })
+      warn.mockRestore()
+      const unmount = editor.unmount
+      editor.unmount = () => unmount()
+      typeOnCanvas(element, 'node:A', 'Begin')
+      editor.unmount()
+      expect(mermaidBlockText(editor)).toBe(TYPED)
+    })
+
+    it('is shown when the editor is mounted again, which can then be edited and unmounted again', async () => {
+      const { editor, element } = await mount(HTML_DOC)
+      typeOnCanvas(element, 'node:A', 'Begin')
+      editor.unmount()
+      element.replaceChildren()
+      editor.mount(element)
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect(canvasLabel(element, 'node:A').textContent).toBe('Begin')
+      typeOnCanvas(element, 'node:B', 'Finish')
+      editor.unmount()
+      expect(mermaidBlockText(editor)).toBe(TYPED.replace('End', 'Finish'))
+    })
+
+    it('reaches the document when the editor redraws its node views', async () => {
+      const Drawn = Node.create({ name: 'drawn', group: 'block' })
+      const { editor, element } = await mount(`<ul><li><p>One</p>${MERMAID_BLOCK}</li></ul>${MERMAID_BLOCK}`, { extensions: [StarterKit, Drawn] })
+      typeOnCanvas(element, 'node:A', 'Begin')
+      editor.view.setProps({ nodeViews: { drawn: () => ({ dom: document.createElement('div') }) } })
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect(mermaidBlocks(editor)).toEqual([TYPED, CHART])
+      expect(canvasLabel(element, 'node:A').textContent).toBe('Begin')
+    })
+  })
+
+  it.each([0, 1])('hands a label over on redraw to the copy it was typed in: copy %i of one node', async (copy) => {
+    const Drawn = Node.create({ name: 'drawn', group: 'block' })
+    const { editor, element } = await mount(`<ul><li><p>One</p>${MERMAID_BLOCK}</li></ul>`, { extensions: [StarterKit, Drawn] })
+    const block = editor.state.doc.nodeAt(codeBlockStart(editor) - 1)
+    if (!block) throw new Error('no mermaid block')
+    editor.view.dispatch(editor.state.tr.insert(codeBlockStart(editor) - 1 + block.nodeSize, block))
+    await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+    const canvases = () => [...element.querySelectorAll<HTMLElement>('.visimer-mermaid')]
+    expect(canvases()).toHaveLength(2)
+    const typed = canvases()[copy].querySelector<HTMLElement>('[data-mw-entity="node:A"] .nodeLabel p')
+    typed?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    if (typed) typed.textContent = 'Begin'
+    typed?.dispatchEvent(new Event('input', { bubbles: true }))
+    editor.view.setProps({ nodeViews: { drawn: () => ({ dom: document.createElement('div') }) } })
+    await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+    const expected = [CHART, CHART]
+    expected[copy] = CHART.replace('Start', 'Begin')
+    expect(mermaidBlocks(editor)).toEqual(expected)
+  })
+
+  it('names the text being typed that locking the editor leaves unwritten', async () => {
+    const { editor, element } = await mount(HTML_DOC)
+    typeOnCanvas(element, 'node:A', 'Begin')
+    editor.setEditable(false)
+    await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+    expect(mermaidBlockText(editor)).toBe(CHART)
+    expect(element.querySelector('.visimer-mermaid [role=status]')?.textContent).toBe('Discarded the edit to Start')
   })
 
   it('does not edit diagrams while the editor is not editable', async () => {
@@ -323,12 +471,14 @@ describe('Mermaid extension for Tiptap', () => {
     await renameOnCanvas(element, 'node:A', 'Begin')
     canvasLabel(element, 'node:B').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
     const label = canvasLabel(element, 'node:B')
+    const opened = label.textContent
     label.textContent = 'Finish'
     label.dispatchEvent(new Event('input', { bubbles: true }))
     const undo = new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true, cancelable: true })
     label.dispatchEvent(undo)
-    expect(undo.defaultPrevented).toBe(false)
+    expect(undo.defaultPrevented).toBe(true)
     expect(label.getAttribute('contenteditable')).toBe('true')
+    expect(label.textContent).toBe(opened)
     expect(mermaidBlockText(editor)).toContain('A[Begin]')
   })
 
@@ -410,6 +560,13 @@ describe('Mermaid extension for Tiptap', () => {
     })
     expect(() => editor.commands.setContent(content)).toThrow(/attribute object/)
     expect(element.querySelector('img')).toBeNull()
+  })
+
+  it('refuses a mermaidConfig beside a renderer, which would not read it', () => {
+    const configure = (options: Partial<MermaidOptions>) => () => new Editor({ extensions: [StarterKit, Mermaid.configure(options)] }).destroy()
+    const renderer = mermaidAdapter(mermaid, { securityLevel: 'strict' })
+    expect(configure({ renderer })).not.toThrow()
+    expect(configure({ renderer, mermaidConfig: { securityLevel: 'strict' } })).toThrow(/pass mermaidConfig to the renderer/)
   })
 
   it('asks for a mermaid instance when none is configured', () => {

@@ -9,46 +9,48 @@ test exercises the seam.
 
 | Seam | What crosses it | Substrate | Grade |
 |---|---|---|---|
-| Core engine (parse → ops → minimal edits → history) | Public contract of `@visimer/core`; every op for all 22 editable diagram types | `packages/core/test/*.test.ts` (74 tests) run the real engine on real Mermaid source and assert emitted code, round-trips, and undo | A |
+| Core engine (parse → ops → minimal edits → history) | Public contract of `@visimer/core`; every op for all 22 editable diagram types | `packages/core/test/*.test.ts` run the real engine on real Mermaid source and assert emitted code, round-trips, and undo | A |
 | `bindTextPane` editor contract | The adapter contract any code editor integration implements | `packages/core/test/textpane.test.ts` drives the binding through an in-memory pane that implements exactly the shipped adapter interface: both sync directions, caret selection, reveal, drift resync, dispose | B |
 | CodeMirror binding | `@visimer/codemirror` against a real CodeMirror 6 `EditorView` | `packages/codemirror/test/binding.test.ts` (jsdom): engine ops → view, view edits → engine, decorations in the DOM, caret → entity selection, engine-authoritative undo, teardown | A |
 | Monaco binding | `@visimer/monaco` against the structural editor interface it binds | `packages/monaco/test/binding.test.ts`: fake implementing exactly the bound surface (both sync directions, decorations, caret reasons, undo keys, dispose), plus a compile-time conformance check that real `monaco-editor` types satisfy the interface | B |
-| Tiptap extension | `@visimer/tiptap` inside a real Tiptap 3 editor (StarterKit): `codeBlock` nodes with language `mermaid` ⇄ canvas | `packages/tiptap/test/mermaid.test.ts` (jsdom, fake mermaid): canvas label edits write back into the document, document edits re-render the canvas, other code blocks stay plain, language switches swap views, canvas keys stay out of the surrounding text, undo/redo on the canvas runs the editor history (and is left to an open label edit), node deletion lands as the engine's exact edits, a write-back another plugin rejects re-syncs the canvas, `setMermaidConfig` and `setAccentColor` reach mounted and later diagrams, a lock during a label edit keeps only what was already live-committed, code blocks keep ProseMirror's attribute-array guard, read-only follows every editability change (including `setEditable(x, false)` and `setOptions({ editable })`, which emit no update event), canvas edits never write into a non-editable document, and the ` ```mermaid ` fence round-trips through `@tiptap/markdown` and `tiptap-markdown` | A |
+| Tiptap extension | `@visimer/tiptap` inside a real Tiptap 3 editor (StarterKit): `codeBlock` nodes with language `mermaid` ⇄ canvas | `packages/tiptap/test/mermaid.test.ts` (jsdom, fake mermaid): writes in both directions, undo, read-only, rejected write-backs, unmounting with an open label, and Markdown round trips | A |
 | Canvas render loop (what makes `@visimer/dom` re-render) | The triggers and the guards on them: source changes, config changes, and the webfont-settled re-measure that keeps labels from being clipped on a cold load | `packages/dom/test/fonts.test.ts` drives a real `MermaidCanvasView` over a fake mermaid and a stubbed `FontFaceSet`: re-renders once when fonts land late, never when they were already there, never after `destroy()`, never where the document exposes no font set | B |
 | SVG correlation (dom package ↔ Mermaid's rendered DOM) | Mermaid's SVG structure can shift between releases | [Chromium smoke tests](tests/browser/smoke.spec.ts) render the 23 diagram types with real Mermaid and count distinct tagged engine entities. On Mermaid 13 the suite also checks exposed SVG identities against the sample. | A for these samples |
-| Canvas interaction layer | `@visimer/dom` gestures compiled to engine ops | Playwright clicks visible labels and edge lines, edits labels and class/ER rows, changes a participant type and drags connections. Each edit must match the complete source from a fresh editor given the intended op and render successfully. | A for these gestures |
-| React bindings | `@visimer/react` hooks/components over core events | None automated. Thin subscription layer; exercised manually via the playground | uncovered |
+| Canvas interaction layer | `@visimer/dom` gestures compiled to engine ops | Playwright clicks labels and edge lines, edits class/ER rows and a date-reordered Gantt task, changes a participant type while preserving its visible alias, and drags connections. Each edit must match the complete source from a fresh editor given the intended op and render successfully. | A for these gestures |
+| React bindings | `@visimer/react` component over core events | `packages/react/test/react.test.ts` (jsdom, fake mermaid, controlled clock) and browser smoke tests through `apps/playground/test/react-host.ts`: open labels, late or reordered `code` values, and a new renderer. `useMermaidEditor` is exercised manually via the playground | B |
+| Published packages in an app's bundle | What a bundler keeps of the built packages | `corepack pnpm run test:packed` packs core, dom, React and Tiptap after `corepack pnpm build`, bundles one entry for each with esbuild and Vite, and checks that only the Pele entry holds the code that matches Pele drawings. It prints the sizes | A |
 
 ## Honest residual
 
 What the current suite cannot catch:
 
-- **Reordered Gantt tasks.** The gesture targets the first task. Mermaid
-  draws tasks in date order, but `correlateGantt` assigns source IDs by
-  index. On 11, 12 and 13, editing a later bar can therefore change a
-  different line. A regression case for that edit belongs with the fix,
-  not in the list of accepted gaps.
 - **Connected architecture and requirement samples.** The architecture
   fixture keeps the services and group but omits unlabeled edges, which
   trigger warnings in older Mermaid versions. The requirement fixture
   renames an unreferenced element so no relationship refers to its old name.
 - **Other labels, layouts and gestures.** A correct count does not guarantee
-  that every label is mapped correctly. The suite edits one target per
-  sample, not every entity. It does not cover touch, drag thresholds, all
-  popovers, alternate renderers, or engines other than Chromium.
+  that every label is mapped correctly. The suite edits representative
+  targets, not every entity. It does not cover touch, drag thresholds, all
+  popovers or other renderers beyond Mermaid and Pele. CI runs the whole
+  suite in every engine, one worker per job: Chromium in 6 shards, Firefox
+  in 10 and WebKit in 13. `tests/browser/shard.mjs` deals the listed tests
+  out round-robin, so the slower Mermaid 12 cases spread over every shard,
+  and refuses a shard whose test list would select anything else. Sized
+  from CI's 4-vCPU runners, each job should take about 9 minutes.
 - **Pixel-level text fit.** The font-settled re-measure
   is pinned at the contract level (does the view re-render, and only when it
   should), not at the pixel level: jsdom cannot tell us whether a label
   actually fits its box. The browser suite uses actual layout for clicks
-  but does not compare screenshots or measure text clipping.
-- **Tiptap in a real browser.** The Tiptap suite runs in jsdom with a fake
-  mermaid: caret, focus and pointer isolation between the canvas and
-  ProseMirror, and the browser's own text undo inside an open label edit,
-  are unproven. So are Tiptap 2, `CodeBlockLowlight` (decorations in the
-  source pane), Yjs collaboration and its undo commands, and Tiptap with
-  real Mermaid 12 (the browser suite mounts the DOM package directly).
-- **React render-loop regressions** (stale subscriptions, effect ordering).
-  Would need @testing-library/react coverage.
+  and does not compare screenshots. Its one pixel check reads a screenshot
+  to confirm that letters typed past a label's box on a slow diagram are
+  painted; it does not measure clipping inside the box.
+- **Tiptap beyond StarterKit.** The browser suite mounts a Tiptap 3 editor
+  with StarterKit and the Mermaid extension around real Mermaid
+  (`packages/tiptap/test/browser-host.ts`). It covers label edits, keys at
+  a label's edges, label undo inside the document, outside changes and
+  refused writes in that host. Tiptap 2, `CodeBlockLowlight` (decorations
+  in the source pane), Yjs collaboration and its undo commands, and Tiptap
+  with Pele are unproven.
 
 The playground doubles as a manual harness: every editable
 type has a sample, and the toolbar/popovers exercise the gesture surface.
@@ -62,37 +64,92 @@ corepack pnpm typecheck   # packages, apps and browser suite
 corepack pnpm exec playwright install --with-deps chromium
 corepack pnpm run smoke
 corepack pnpm run smoke --project=11.17.2 -g flowchart
+corepack pnpm exec playwright install --with-deps firefox webkit
+VISIMER_SMOKE_BROWSER=firefox corepack pnpm run smoke
+node tests/browser/shard.mjs 3 18 > shard.txt && VISIMER_SMOKE_BROWSER=webkit corepack pnpm run smoke --test-list shard.txt
 MERMAID_PATH=/absolute/path/to/node_modules/mermaid corepack pnpm run smoke
 ```
 
 Run from the Visimer workspace root. The [Playwright projects](tests/browser/playwright.config.ts)
-use the workspace sources, not published Visimer packages. To add a project,
+use the workspace sources, not published Visimer packages. The default run
+covers Mermaid 11.13.0, 11.17.2, 12.4.1 and 13.0.0, plus Pele. To add a project,
 pin a Mermaid alias in `devDependencies`, add its alias to
 `pins`, then refresh the lockfile. `MERMAID_PATH` replaces the matrix for one
 run. CI runs the pins on Visimer changes and probes a fresh install daily
 under the same release-age policy. The daily watch deliberately includes
-new majors before Visimer declares support. For example, if Mermaid 13
-becomes eligible before the compatibility fixes land, its wrong class and
-ER edits should turn the watch red. Reproduce the reported version with
-`MERMAID_PATH` and compare it with the pinned projects.
+new majors before Visimer declares support. Reproduce the reported version
+with `MERMAID_PATH` and compare it with the pinned projects.
 
-The oldest browser project tests Mermaid 11.13.0. This is a test floor,
-not a peer range: the Tiptap adapter currently allows earlier 11.x versions
-that the browser suite does not cover.
+The oldest browser project tests Mermaid 11.13.0. Earlier 11.x releases
+can lose the visible alias when a participant changes type.
+
+To exercise the optional HTML labels plugin, point both variables at packages
+from the same external Mermaid 13 installation:
+
+```bash
+MERMAID_PATH=/absolute/path/to/node_modules/mermaid \
+MERMAID_HTML_LABELS_PATH=/absolute/path/to/node_modules/@mermaid-js/plugin-html-labels \
+corepack pnpm run smoke
+```
 
 Each case gets a fresh context. Only the in-memory page and bundle can load.
 Console errors, warnings, page errors and unexpected requests fail the test.
 Set `SMOKE_PLANT_MISMATCH=1` or `SMOKE_PLANT_CONSOLE=1` on the flowchart
 command to check that an incorrect edit or console error makes it fail.
 
-**Known gaps are assertions, not skips.** [The samples](tests/browser/samples.ts)
-pin architecture (0/5, icon names instead of captions), sankey (2/5, shared
-source labels and an obstructed click), gitgraph (3/5, repeated branch names)
-and block (5/7, missing labels). Architecture and sankey must leave selection
-empty and source unchanged. ZenUML is view-only: 11 uses the playground plugin,
-12 must report the specific missing-diagram error because the plugin excludes
-12, and 13 uses its native renderer. A fixed gap fails until its expectation
-changes. Never accept a wrong source edit as a gap.
+**Known gaps are assertions, not skips.** A fixed gap fails until its
+[expectation](tests/browser/samples.ts) changes. Never accept a wrong source
+edit as a gap.
+
+- On 11 and 12, Sankey maps two shared source captions for five ribbons.
+  On 13, all five ribbons must map to distinct links and support selection.
+  The architecture sample maps all five items on every pin.
+- Gitgraph (3/5, repeated branch names) and block (5/7, missing labels)
+  remain partial on all three majors.
+- ZenUML is view-only. 11 and 12 draw it with the plugin, 13 by itself.
+
+## Pele
+
+`corepack pnpm run smoke --project=pele` runs the Chromium suite
+with Pele 1.13.0, pinned in `packages/dom`. The default matrix includes Pele;
+`MERMAID_PATH` still selects only the requested Mermaid install. All 23 editable
+samples (including the second flowchart) check a real click and compare the
+complete edited source with a fresh core editor. The suite also clicks edge
+paths, drags connections, changes a participant type, and edits class, ER
+and Gantt rows. The Sankey case clicks a ribbon, not a shared node caption.
+
+The partial samples pin the exact editable IDs: Gitgraph (3/5, repeated
+branch references) and block (6/7, no composite label). ZenUML must report
+Pele's unsupported-diagram error without edits.
+The DOM package tests also exercise ambiguous and missing matches, hidden
+or invisible elements, diagnostics and undo with real Pele output.
+
+## Parser parity with Mermaid
+
+`node tests/parity/parity.mjs` reads each diagram with `@visimer/core` and
+with Mermaid's own parser (`prepare()`, Mermaid 13 or later), then compares
+what both found. `core-facts.js` and `mermaid-facts.js` list the facts per
+diagram type.
+It prints, per diagram type, how many diagrams differ.
+
+```bash
+node tests/parity/parity.mjs
+node tests/parity/extract.mjs /path/to/mermaid-checkout /tmp/corpus.json
+node tests/parity/parity.mjs --corpus /tmp/corpus.json --report /tmp/parity.txt
+MERMAID_PATH=/absolute/path/to/node_modules/mermaid node tests/parity/parity.mjs
+```
+
+Without `--corpus` it checks the cases in `tests/parity/cases.json`, written
+by `cases.mjs`, which must all agree. A diagram that Mermaid rejects, or whose
+type either side does not read, counts as a difference. `extract.mjs` collects the examples in a
+Mermaid checkout's docs, `dev-diagrams` and `e2e` folders. Differences that
+are recorded in the file named by `--known` (default `known.json`, written by
+`--write-known`) are not reported again; any new one makes the command exit 1.
+Differences that remain on the full corpus are design limits: a line-based
+item holds one label per line, so a timeline line with two events, a radar
+line with several axes and a block line with several blocks expose one label
+each; an ER relation to a subgraph makes an entity; and quoted subgraph ids
+keep their quotes.
 
 ## Triage the daily watch
 

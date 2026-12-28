@@ -17,6 +17,8 @@
     "@visimer/core": "workspace:*"
   },
   "devDependencies": {
+    "mermaid-13": "npm:mermaid@13.0.0",
+    "pele": "1.13.0",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2",
     "jsdom": "^31.3.0"
@@ -65,7 +67,12 @@
     "markdown-editor"
   ],
   "sideEffects": false,
+  "peerDependenciesMeta": {
+    "mermaid": { "optional": true },
+    "pele": { "optional": true }
+  },
   "peerDependencies": {
-    "mermaid": "^11.11.0 || ^12.0.0"
+    "pele": "^1.13.0",
+    "mermaid": "^11.13.0 || ^12.0.0 || ^13.0.0"
   }
 }

@@ -1,3 +1,4 @@
+import { labelDisplayText, noteLines } from '../flowchart/label'
 import type { LineInfo, Span } from '../types'
 import { parseStateStatement, type StDeclStmt, type StStmt, type StTransitionStmt } from './parse'
 
@@ -8,6 +9,7 @@ export interface StState {
   label: string
   /** declaration that owns the label, if any */
   decl: StDeclStmt | null
+  descriptions: StDescription[]
   /** every declaration line for this state */
   declLines: number[]
   /** line indexes of transitions referencing this state */
@@ -20,9 +22,17 @@ export interface StState {
   stereotype: string | null
   /** line of the `state X …` declaration carrying the stereotype, if any */
   typeDeclLine: number | null
+  embedded?: boolean
+}
+
+export interface StDescription {
+  lineIndex: number
+  text: string
+  textSpan: Span
 }
 
 export interface StTransition {
+  parent?: string
   /** entity id: `trans:<src>-><tgt>#<n>` */
   entityId: string
   source: string
@@ -34,7 +44,17 @@ export interface StTransition {
   order: number
 }
 
+export interface StNote {
+  entityId: string
+  owner: string
+  side: 'left' | 'right'
+  lineIndex: number
+  text: string
+  textSpan: Span
+}
+
 export interface StateGraph {
+  notes: StNote[]
   headerLine: number
   states: StState[]
   stateById: Map<string, StState>
@@ -52,7 +72,21 @@ export function buildStateGraph(lines: LineInfo[], headerIndex: number): StateGr
   const occurrence = new Map<string, number>()
   let direction: StateGraph['direction'] = null
   let lastContentLine = headerIndex
-  let inNoteBlock = false
+  const notes: StNote[] = []
+  let noteBlock: LineInfo | null = null
+
+  const addNote = (line: LineInfo, start: number, raw: string) => {
+    const stmt = statements.get(line.index)
+    if (stmt?.kind !== 'note' && stmt?.kind !== 'noteBlockOpen') return
+    const [owner, side] = stmt.parts
+    if (side !== 'left' && side !== 'right') return
+    const key = `note:${owner}:${side}`
+    const n = occurrence.get(key) ?? 0
+    occurrence.set(key, n + 1)
+    const text = raw.trim()
+    const at = start + raw.length - raw.trimStart().length
+    notes.push({ entityId: `${key}:${n}`, owner, side, lineIndex: line.index, text: labelDisplayText(noteLines(text)), textSpan: { start: at, end: at + text.length } })
+  }
 
   const touch = (id: string, lineIndex: number): StState | null => {
     if (id === '[*]') return null
@@ -63,6 +97,7 @@ export function buildStateGraph(lines: LineInfo[], headerIndex: number): StateGr
         id,
         label: id,
         decl: null,
+        descriptions: [],
         declLines: [],
         refLines: [],
         firstRefLine: lineIndex,
@@ -76,14 +111,49 @@ export function buildStateGraph(lines: LineInfo[], headerIndex: number): StateGr
     return s
   }
 
+  let embedDepth = 0
+  let opener: StState | null = null
   for (const line of lines) {
     if (line.kind !== 'statement' || line.index === headerIndex) {
       if (line.index === headerIndex) lastContentLine = line.index
       continue
     }
-    if (inNoteBlock) {
+    if (opener && line.text.trim() === '{') {
+      opener.isComposite = true
+      blockStack.push(opener.id)
+      opener = null
+      statements.set(line.index, { kind: 'unknown', lineIndex: line.index, parts: [] })
+      lastContentLine = line.index
+      continue
+    }
+    opener = null
+    if (embedDepth) {
+      const text = line.text.trim()
+      if (text.startsWith('}')) embedDepth--
+      if (text.endsWith('{')) embedDepth++
+      statements.set(line.index, { kind: 'unknown', lineIndex: line.index, parts: [] })
+      lastContentLine = line.index
+      continue
+    }
+    const embed = /^\s*mermaid[ \t]+([^\s[{}]+)(?:\[.*\])?\s*\{\s*$/.exec(line.text)
+    if (embed && !noteBlock) {
+      const host = touch(embed[1], line.index)
+      if (host) {
+        host.embedded = true
+        host.refLines.push(line.index)
+      }
+      embedDepth = 1
+      statements.set(line.index, { kind: 'unknown', lineIndex: line.index, parts: [] })
+      lastContentLine = line.index
+      continue
+    }
+    if (noteBlock) {
       const maybeEnd = parseStateStatement(line)
-      if (maybeEnd.kind === 'noteBlockEnd') inNoteBlock = false
+      if (maybeEnd.kind === 'noteBlockEnd') {
+        const body = lines.slice(noteBlock.index + 1, line.index).map(l => l.text).join('\n')
+        if (body.trim()) addNote(noteBlock, noteBlock.end + 1, body)
+        noteBlock = null
+      }
       statements.set(line.index, { kind: 'unknown', lineIndex: line.index, parts: [] })
       lastContentLine = line.index
       continue
@@ -93,20 +163,31 @@ export function buildStateGraph(lines: LineInfo[], headerIndex: number): StateGr
     lastContentLine = line.index
 
     switch (stmt.kind) {
+      case 'note': {
+        const offset = line.text.indexOf(':') + 1
+        addNote(line, line.start + offset, line.text.slice(offset))
+        break
+      }
       case 'noteBlockOpen':
-        inNoteBlock = true
+        noteBlock = line
         break
       case 'decl': {
         const s = touch(stmt.id, stmt.lineIndex)
         if (s) {
           s.declLines.push(stmt.lineIndex)
-          if (stmt.label !== null) {
-            s.decl = stmt
-            s.label = stmt.label
+          if (stmt.label && stmt.labelSpan) {
+            const text = labelDisplayText(stmt.label)
+            s.descriptions.push({ lineIndex: stmt.lineIndex, text, textSpan: stmt.labelSpan })
+            if (!s.decl) {
+              s.decl = stmt
+              s.label = text
+            }
           }
+          if (stmt.detail) s.descriptions.push({ lineIndex: stmt.lineIndex, text: labelDisplayText(stmt.detail.text), textSpan: stmt.detail.span })
+          if (stmt.form === 'state' && !stmt.opensBlock && !stmt.stereotype) opener = s
           if (stmt.form === 'state') {
             s.typeDeclLine = stmt.lineIndex
-            if (stmt.stereotype) s.stereotype = stmt.stereotype.replace(/[<>]/g, '')
+            if (stmt.stereotype) s.stereotype = stmt.stereotype.replace(/[<>[\]]/g, '')
           }
           if (stmt.opensBlock) {
             s.isComposite = true
@@ -127,12 +208,13 @@ export function buildStateGraph(lines: LineInfo[], headerIndex: number): StateGr
         const occ = occurrence.get(key) ?? 0
         occurrence.set(key, occ + 1)
         transitions.push({
+          parent: blockStack.at(-1),
           entityId: `trans:${key}#${occ}`,
           source: stmt.source,
           target: stmt.target,
           lineIndex: stmt.lineIndex,
           stmt,
-          label: stmt.label,
+          label: stmt.label === null ? null : labelDisplayText(stmt.label),
           order: transitions.length,
         })
         break
@@ -148,6 +230,7 @@ export function buildStateGraph(lines: LineInfo[], headerIndex: number): StateGr
   return {
     headerLine: headerIndex,
     states: [...states.values()],
+    notes,
     stateById: states,
     transitions,
     statements,
@@ -157,6 +240,10 @@ export function buildStateGraph(lines: LineInfo[], headerIndex: number): StateGr
 }
 
 export function stateEntitySpans(graph: StateGraph, lines: LineInfo[], entityId: string): Span[] {
+  if (entityId.startsWith('note:')) {
+    const note = graph.notes.find(n => n.entityId === entityId)
+    return note ? [note.textSpan] : []
+  }
   if (entityId.startsWith('state:')) {
     const s = graph.stateById.get(entityId.slice(6))
     if (!s) return []
@@ -181,6 +268,9 @@ export function stateEntitySpans(graph: StateGraph, lines: LineInfo[], entityId:
 }
 
 export function stateEntityAt(graph: StateGraph, lines: LineInfo[], offset: number): string | null {
+  for (const note of graph.notes) {
+    if (offset >= note.textSpan.start && offset <= note.textSpan.end) return note.entityId
+  }
   for (const t of graph.transitions) {
     const line = lines[t.lineIndex]
     if (offset >= line.start && offset <= line.end) {
