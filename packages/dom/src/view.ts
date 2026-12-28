@@ -1,3 +1,4 @@
+import { DiagramOverview } from './overview'
 import {
   edgeAnimationFor,
   type MermaidWysiwygEditor,
@@ -182,10 +183,6 @@ interface ViewSettings {
   container: HTMLElement
   debounceMs?: number
   readOnly?: boolean
-  /**
-   * Canvas pan/zoom: fit-to-canvas on first render, drag empty space to pan,
-   * ctrl/cmd+wheel (or trackpad pinch) to zoom, plus corner zoom controls.
-   */
   panZoom?: boolean
   /** CSS color for selection/hover/ghost-edge chrome */
   accentColor?: string
@@ -257,6 +254,8 @@ type ViewEventMap = {
   connectPreview: { source: string | null }
 }
 
+const PHONE_QUERY = '(pointer: coarse) and ((max-width: 640px) or (max-height: 640px))'
+
 const BASE_CSS = `
 .mw-canvas { position: relative; overflow: auto; outline: none; }
 .mw-canvas .mw-svg-host { user-select: none; -webkit-user-select: none; }
@@ -267,7 +266,16 @@ const BASE_CSS = `
    svg defaults to overflow hidden and slices it flat at the viewBox bounds */
 .mw-canvas .mw-svg-host svg { overflow: visible; }
 .mw-canvas .mw-svg-host foreignObject p { margin: 0; padding: 0; font-size: inherit; font-family: inherit; font-weight: inherit; line-height: inherit; letter-spacing: inherit; text-align: inherit; color: inherit; }
-.mw-canvas.mw-panzoom { overflow: clip; touch-action: none; }
+.mw-canvas.mw-panzoom { overflow: clip; }
+.mw-canvas.mw-exploring .mw-svg-host { touch-action: none; background-image: radial-gradient(color-mix(in srgb, currentColor 15%, transparent) 1px, transparent 1px); background-size: 17px 17px; }
+.mw-canvas.mw-exploring { outline: 2px solid var(--mw-accent, #4671be); outline-offset: -2px; }
+dialog.mw-expanded { position: fixed; margin: 0; padding: 0; border: 0; inset: 0; width: 100dvw; height: 100dvh; max-width: none; max-height: none; color: inherit; background: inherit; background-color: var(--mw-editor-bg, inherit); overscroll-behavior: contain; }
+dialog.mw-expanded::backdrop { background: Canvas; }
+html:has(dialog.mw-expanded[open]) { overflow: hidden; }
+.mw-overview { position: absolute; z-index: 6; left: max(12px, env(safe-area-inset-left)); bottom: calc(54px + max(12px, env(safe-area-inset-bottom))); padding: 0; min-width: 44px; min-height: 44px; overflow: hidden; background: var(--mw-chrome-bg, Canvas); color: var(--mw-chrome-fg, CanvasText); border: 1px solid var(--mw-chrome-border, #8887); border-radius: 6px; cursor: crosshair; }
+.mw-overview span, .mw-overview i { position: absolute; pointer-events: none; }
+.mw-overview span { background: currentColor; opacity: .7; min-width: 2px; min-height: 2px; border-radius: 2px; }
+.mw-overview i { border: 2px solid var(--mw-accent, #4671be); box-shadow: 0 0 0 150px #7774; }
 .mw-canvas.mw-panzoom .mw-svg-host { position: absolute; inset: 0; display: block; padding: 0; min-height: 0; overflow: clip; }
 .mw-canvas.mw-panzoom .mw-svg-host svg { position: absolute; left: 0; top: 0; max-width: none; height: auto; transform-origin: 0 0; }
 .mw-canvas.mw-panzoom .mw-svg-host { cursor: grab; }
@@ -277,6 +285,15 @@ const BASE_CSS = `
 .mw-zoom-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border-radius: 7px; border: 1px solid var(--mw-chrome-border, rgba(128,128,128,.35)); background: var(--mw-chrome-bg, rgba(24,24,27,.92)); color: var(--mw-chrome-fg, #e4e4e7); cursor: pointer; }
 .mw-zoom-btn:hover { background: var(--mw-chrome-hover, rgba(63,63,70,.9)); }
 .mw-zoom-btn svg { width: 14px; height: 14px; }
+.mw-zoom-controls .mw-navigate { width: auto; padding: 0 10px; font: 500 13px system-ui; }
+.mw-exploring .mw-navigate { border-color: var(--mw-accent, #4671be); }
+@media ${PHONE_QUERY} {
+  .mw-panzoom:not(.mw-exploring) .mw-popover, .mw-panzoom:not(.mw-exploring) .mw-lifeline-plus { display: none; }
+  .mw-panzoom:not(.mw-exploring) > .mw-zoom-controls { inset: 0; align-items: end; justify-content: end; }
+  .mw-panzoom:not(.mw-exploring) > .mw-zoom-controls > :not(.mw-navigate) { display: none; }
+  .mw-panzoom:not(.mw-exploring) > .mw-zoom-controls .mw-navigate { margin: 10px max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) 10px; touch-action: manipulation; }
+  .mw-panzoom:not(.mw-exploring) > .mw-zoom-controls .mw-navigate::after { content: ''; position: absolute; inset: 0; }
+}
 .mw-canvas :is([data-mw-entity], [data-mw-line-of]) { cursor: pointer; touch-action: manipulation; }
 .mw-canvas.mw-readonly :is([data-mw-entity], [data-mw-line-of]) { cursor: default; }
 .mw-canvas.mw-tool-connect [data-mw-entity^="node:"] { cursor: crosshair; }
@@ -326,8 +343,8 @@ const BASE_CSS = `
 }
 .mw-canvas [style*="--mw-trailing-space"]::after { content: ''; margin-left: var(--mw-trailing-space); }
 @media (pointer: coarse) {
-  .mw-zoom-controls { gap: 6px; right: 12px; bottom: 12px; }
-  .mw-zoom-btn { width: 38px; height: 38px; border-radius: 9px; }
+  .mw-zoom-controls { gap: 6px; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); }
+  .mw-zoom-btn { width: 44px; height: 44px; border-radius: 9px; }
   .mw-zoom-btn svg { width: 17px; height: 17px; }
 }
 `
@@ -999,6 +1016,12 @@ export class MermaidCanvasView {
   private svgSize: { width: number; height: number } | null = null
   private panSession: { pointerId: number; x: number; y: number; tx: number; ty: number; moved: boolean } | null = null
   private zoomControls: HTMLElement | null = null
+  private overview?: DiagramOverview
+  private expanded?: HTMLDialogElement
+  private navigating = false
+  private get viewport() {
+    return this.expanded ?? this.container
+  }
   /** per-instance staleness counter; a shared one would drop renders across instances */
   private renderSeq = 0
   /** a font-settled re-measure is already armed; don't stack a second one */
@@ -1050,7 +1073,7 @@ export class MermaidCanvasView {
     this.errorBadge.style.display = 'none'
     this.container.append(this.svgHost, this.overlayHost, this.errorBadge)
     this.popover = new Popover(this.overlayHost, (id, title, panel) => this.chooseAction(id, title, panel))
-    this.heldCaret = new HeldCaret(this.container)
+    this.heldCaret = new HeldCaret(() => this.viewport)
 
     this.renderer = options.renderer ?? mermaidAdapter(options.mermaid, options.mermaidConfig)
     this.writes = CanvasWrites.for(this.editor)
@@ -1096,8 +1119,8 @@ export class MermaidCanvasView {
         const size = this.svgSize
         this.preserveFitAt = origin === 'canvas' && size && this.lastRenderedCode && !this.inlineInput && !this.inPlaceSession &&
           this.zoomTx >= 0 && this.zoomTy >= 0 &&
-          this.zoomTx + size.width * this.zoomScale <= this.container.clientWidth &&
-          this.zoomTy + size.height * this.zoomScale <= this.container.clientHeight ? this.cameraRevision : null
+          this.zoomTx + size.width * this.zoomScale <= this.viewport.clientWidth &&
+          this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
         this.pressHistory.change(idRemap, this.drawingReplaced)
         this.removingEntities = this.remapTargets(idRemap, sourceReplaced, kept) && origin === 'canvas'
@@ -1538,8 +1561,15 @@ export class MermaidCanvasView {
     this.container.classList.add('mw-panzoom')
 
     const onWheel = (e: WheelEvent) => {
-      // trackpad pinch arrives as ctrl+wheel; plain wheel keeps scrolling the page
-      if (!e.ctrlKey && !e.metaKey) return
+      if (!this.navigating && !this.inPlaceSession && !this.inlineInput) return
+      if (!e.ctrlKey && !e.metaKey) {
+        if (!this.navigating) return
+        if (e.target instanceof Node && (this.overlayHost.contains(e.target) || this.openInput()?.contains(e.target))) return
+        e.preventDefault()
+        const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.viewport.clientHeight : 1
+        this.shiftCamera(-e.deltaX * unit, -e.deltaY * unit)
+        return
+      }
       e.preventDefault()
       // pinches stream small deltas; discrete wheel ticks send ±100+ — clamp
       // so one tick can't triple the scale
@@ -1549,17 +1579,41 @@ export class MermaidCanvasView {
     this.container.addEventListener('wheel', onWheel, { passive: false })
     this.disposers.push(() => this.container.removeEventListener('wheel', onWheel))
 
-    // two-finger pinch (touch). Tracked before the background-only pan check —
-    // a pinch is a zoom no matter what the fingers land on.
     const touchPts = new Map<number, { x: number; y: number }>()
     let pinchDist = 0
+    let centerX = 0
+    let centerY = 0
+    let gestureScale = 1
+    const startGesture = (e: Event) => {
+      if (!this.navigating || touchPts.size) return
+      e.preventDefault()
+      gestureScale = 1
+    }
+    const changeGesture = (e: Event) => {
+      if (!this.navigating || touchPts.size || !('scale' in e) || typeof e.scale !== 'number' ||
+        !('clientX' in e) || typeof e.clientX !== 'number' || !('clientY' in e) || typeof e.clientY !== 'number') return
+      e.preventDefault()
+      this.zoomAt(e.clientX, e.clientY, e.scale / gestureScale)
+      gestureScale = e.scale
+    }
+    this.container.addEventListener('gesturestart', startGesture)
+    this.container.addEventListener('gesturechange', changeGesture)
+    this.disposers.push(() => {
+      this.container.removeEventListener('gesturestart', startGesture)
+      this.container.removeEventListener('gesturechange', changeGesture)
+    })
 
     const onDown = (e: PointerEvent) => {
       if (e.pointerType === 'touch') {
+        if (!this.navigating || touchPts.size >= 2 || !(e.target instanceof Node) || !this.svgHost.contains(e.target)) return
+        if (this.openInput()?.contains(e.target)) return
         touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY })
         if (touchPts.size === 2) {
           const [a, b] = [...touchPts.values()]
           pinchDist = Math.hypot(a.x - b.x, a.y - b.y)
+          centerX = (a.x + b.x) / 2
+          centerY = (a.y + b.y) / 2
+          this.cancelPress()
           // the first finger may have opened a pan session — the gesture is
           // a pinch now, so drop it and make sure its release selects nothing
           this.panSession = null
@@ -1572,8 +1626,8 @@ export class MermaidCanvasView {
       if (e.button !== 0) return
       if (this.tool === 'connect' || e.altKey) return
       const target = e.target as Element | null
-      if (this.press || !target) return
-      if (this.backgroundPress !== e && (!this.svgHost.contains(target) || this.entityHitFromEvent(e))) return
+      if (!target || (this.press && e.pointerType !== 'touch')) return
+      if (e.pointerType !== 'touch' && this.backgroundPress !== e && (!this.svgHost.contains(target) || this.entityHitFromEvent(e))) return
       if (this.inlineInput || this.inPlaceSession) e.preventDefault()
       this.panSession = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, tx: this.zoomTx, ty: this.zoomTy, moved: false }
     }
@@ -1584,7 +1638,12 @@ export class MermaidCanvasView {
           const [a, b] = [...touchPts.values()]
           const d = Math.hypot(a.x - b.x, a.y - b.y)
           if (d > 0) {
-            this.zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinchDist)
+            const x = (a.x + b.x) / 2
+            const y = (a.y + b.y) / 2
+            this.zoomAt(centerX, centerY, d / pinchDist)
+            this.shiftCamera(x - centerX, y - centerY)
+            centerX = x
+            centerY = y
             pinchDist = d
             this.suppressNextClick = true
           }
@@ -1597,9 +1656,11 @@ export class MermaidCanvasView {
       const dy = e.clientY - pan.y
       if (!pan.moved && Math.hypot(dx, dy) > 4) {
         pan.moved = true
+        if (this.press) this.cancelPress()
+        setNavigation(true)
         this.container.classList.add('mw-panning')
         try {
-          this.container.setPointerCapture(e.pointerId)
+          this.viewport.setPointerCapture(e.pointerId)
         } catch {
           // synthetic pointers (tests, automation) have no capturable id
         }
@@ -1608,7 +1669,7 @@ export class MermaidCanvasView {
       if (pan.moved) {
         this.pressHistory.moved()
         this.followFit = false
-        const scale = hostScale(this.container)
+        const scale = hostScale(this.viewport)
         this.zoomTx = pan.tx + dx / scale
         this.zoomTy = pan.ty + dy / scale
         this.cameraRevision++
@@ -1628,7 +1689,7 @@ export class MermaidCanvasView {
         this.suppressNextClick = true
         this.updatePopover()
       } else if (e.type === 'pointerup') {
-        if (this.submission?.refused) return
+        if (this.submission?.refused || this.handledPress) return
         this.commitEdit()
         // Background tap that never became a pan — treat as "tap outside" and
         // dismiss the current selection + popover. The SVG's own click handler
@@ -1653,37 +1714,155 @@ export class MermaidCanvasView {
 
     const controls = document.createElement('div')
     controls.className = 'mw-zoom-controls'
-    const btn = (title: string, iconMarkup: string, fn: () => void, fit = false) => {
+    const keepEditing = (e: PointerEvent) => {
+      e.stopPropagation()
+      if (this.openInput() || this.pendingInput) e.preventDefault()
+    }
+    const btn = (title: string, iconMarkup: string, fn: () => void) => {
       const b = document.createElement('button')
       b.type = 'button'
       b.className = 'mw-zoom-btn'
       b.title = title
       b.innerHTML = iconMarkup
-      b.addEventListener('pointerdown', (e) => {
-        e.stopPropagation()
-        if (this.inlineInput || this.inPlaceSession || this.pendingInput) e.preventDefault()
-      })
+      b.addEventListener('pointerdown', keepEditing)
       b.addEventListener('click', (e) => {
         e.stopPropagation()
-        if ((!fit && !this.writes.pending) ||
-          ((this.inlineInput || this.inPlaceSession) && !this.submission)) fn()
-        else this.gesture(fn, undefined, 'camera')
+        fn()
       })
+      b.setAttribute('aria-label', title)
       controls.appendChild(b)
+      return b
     }
-    btn('Zoom out', ICONS.minus, () => this.zoomBy(1 / 1.25))
-    btn('Zoom in', ICONS.plus, () => this.zoomBy(1.25))
-    btn('Fit diagram', ICONS.maximize, () => this.fitView(), true)
-    this.container.appendChild(controls)
+    const camera = (action: () => void, fit = false) => {
+      if ((!fit && !this.writes.pending) || (this.openInput() && !this.submission)) action()
+      else this.gesture(action, undefined, 'camera')
+    }
+    const fit = () => camera(() => this.fitView(), true)
+    btn('Zoom out', ICONS.minus, () => camera(() => this.zoomBy(1 / 1.25)))
+    btn('Zoom in', ICONS.plus, () => camera(() => this.zoomBy(1.25)))
+    btn('Fit diagram', ICONS.maximize, fit)
+    const overview = new DiagramOverview((x, y) => {
+      if (!this.svgSize) return
+      const scale = hostScale(this.viewport)
+      this.shiftCamera(
+        scale * (this.viewport.clientWidth / 2 - this.zoomTx - x * this.svgSize.width * this.zoomScale),
+        scale * (this.viewport.clientHeight / 2 - this.zoomTy - y * this.svgSize.height * this.zoomScale),
+      )
+    })
+    overview.button.addEventListener('pointerdown', keepEditing)
+    this.overview = overview
+    const phone = window.matchMedia?.(PHONE_QUERY)
+    let exitRequest = 0
+    const leave = () => {
+      if (!this.navigating) return
+      setNavigation(false)
+      toggle.focus({ preventScroll: true })
+    }
+    const enter = () => {
+      if (this.navigating) return
+      if (phone?.matches) {
+        const dialog = document.createElement('dialog')
+        dialog.className = 'mw-canvas mw-panzoom mw-exploring mw-expanded'
+        dialog.setAttribute('aria-label', 'Diagram')
+        dialog.addEventListener('keydown', e => {
+          if (e.key === 'Escape' && !isCompositionKey(e)) exitRequest++
+        }, true)
+        dialog.oncancel = e => {
+          if (this.openInput() || this.pendingInput) {
+            exitRequest++
+            e.preventDefault()
+          }
+        }
+        dialog.onclose = () => {
+          if (this.expanded === dialog) leave()
+        }
+        this.container.append(dialog)
+        dialog.append(this.svgHost, this.overlayHost, this.errorBadge, controls, overview.button)
+        this.expanded = dialog
+        dialog.showModal()
+        this.fitView()
+        if (this.zoomScale < 1) this.zoomBy(Math.min(3, 1 / this.zoomScale))
+      }
+      setNavigation(true)
+      this.focusCanvas()
+    }
+    const toggle = btn('Pan & zoom', '', () => {
+      const dialog = this.expanded
+      if (!dialog) return camera(this.navigating ? leave : enter)
+      const request = ++exitRequest
+      if (this.pendingInput) this.pendingInput.submit()
+      else if (this.openInput()) void this.commitEdit()
+      this.gesture(() => {
+        if (this.expanded === dialog && request === exitRequest && !this.pendingInput) leave()
+      })
+    })
+    toggle.classList.add('mw-navigate')
+    this.container.append(controls, overview.button)
     this.zoomControls = controls
+    const setNavigation = (active: boolean) => {
+      this.navigating = active
+      this.container.classList.toggle('mw-exploring', active)
+      const title = active ? 'Done' : 'Pan & zoom'
+      toggle.textContent = toggle.title = title
+      toggle.setAttribute('aria-label', title)
+      if (!active) {
+        this.panSession = null
+        touchPts.clear()
+        this.container.classList.remove('mw-panning')
+        if (this.expanded) {
+          this.expanded.onclose = null
+          this.expanded.close()
+          this.container.append(this.svgHost, this.overlayHost, this.errorBadge, controls, overview.button)
+          this.expanded.remove()
+          this.expanded = undefined
+          if (!this.destroyed) {
+            this.clearSelection()
+            this.fitView()
+          }
+        }
+      }
+      this.updateOverview()
+    }
+    setNavigation(false)
+    const outside = (event: Event) => {
+      if (this.navigating && !this.expanded && !event.composedPath().includes(this.container)) setNavigation(false)
+    }
+    const keys = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return
+      if (e.target instanceof Element && e.target.closest('input, textarea, .mw-popover')) return
+      if (!this.navigating || e.metaKey || e.ctrlKey || e.altKey || this.inPlaceSession || this.inlineInput) return
+      const actions: Record<string, () => void> = {
+        ArrowLeft: () => camera(() => this.shiftCamera(48, 0)), ArrowRight: () => camera(() => this.shiftCamera(-48, 0)),
+        ArrowUp: () => camera(() => this.shiftCamera(0, 48)), ArrowDown: () => camera(() => this.shiftCamera(0, -48)),
+        '+': () => camera(() => this.zoomBy(1.25)), '=': () => camera(() => this.zoomBy(1.25)), '-': () => camera(() => this.zoomBy(.8)),
+        '0': fit, Escape: () => toggle.click(),
+      }
+      if (!Object.hasOwn(actions, e.key)) return
+      e.preventDefault()
+      e.stopPropagation()
+      actions[e.key]()
+    }
+    document.addEventListener('pointerdown', outside, true)
+    document.addEventListener('focusin', outside, true)
+    document.addEventListener('scroll', outside, true)
+    this.container.addEventListener('keydown', keys)
+    this.disposers.push(() => {
+      setNavigation(false)
+      overview.button.remove()
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('focusin', outside, true)
+      document.removeEventListener('scroll', outside, true)
+      this.container.removeEventListener('keydown', keys)
+    })
 
     if (typeof ResizeObserver !== 'undefined') {
-      let { clientWidth: width, clientHeight: height } = this.container
+      let { clientWidth: width, clientHeight: height } = this.viewport
       const ro = new ResizeObserver(() => {
-        const { clientWidth, clientHeight } = this.container
+        const { clientWidth, clientHeight } = this.viewport
         const resized = clientWidth !== width || clientHeight !== height
         width = clientWidth
         height = clientHeight
+        if (resized) this.updateOverview()
         if (!resized && !this.needsFit) return
         const label = this.inPlaceSession?.label
         if (!this.inPlaceSession && !this.inlineInput) {
@@ -1695,21 +1874,21 @@ export class MermaidCanvasView {
         this.revealOverlay?.()
         if (label) this.revealEdit(label, label)
       })
-      ro.observe(this.container)
+      ro.observe(this.svgHost)
       this.disposers.push(() => ro.disconnect())
     }
   }
 
   /** zoom about the canvas center (used by the corner controls) */
   zoomBy(factor: number) {
-    const rect = this.container.getBoundingClientRect()
+    const rect = this.viewport.getBoundingClientRect()
     this.zoomAt(rect.left + rect.width / 2, rect.top + rect.height / 2, factor)
   }
 
   private zoomAt(clientX: number, clientY: number, factor: number) {
     if (!this.panZoomEnabled) return
-    const rect = this.container.getBoundingClientRect()
-    const scale = hostScale(this.container)
+    const rect = this.viewport.getBoundingClientRect()
+    const scale = hostScale(this.viewport)
     const px = (clientX - rect.left) / scale
     const py = (clientY - rect.top) / scale
     const minimum = this.svgSize ? Math.min(0.1, this.fitScale(this.svgSize)) : 0.1
@@ -1727,8 +1906,8 @@ export class MermaidCanvasView {
   }
 
   private fitScale({ width, height }: { width: number; height: number }) {
-    const cw = this.container.clientWidth
-    const ch = this.container.clientHeight
+    const cw = this.viewport.clientWidth
+    const ch = this.viewport.clientHeight
     const pad = Math.min(28, cw / 4, ch / 4)
     return Math.min((cw - pad * 2) / width, (ch - pad * 2) / height, 2)
   }
@@ -1736,8 +1915,8 @@ export class MermaidCanvasView {
   /** scale + center the diagram to the canvas (the default view) */
   fitView() {
     if (!this.panZoomEnabled || !this.svg || !this.svgSize) return
-    const cw = this.container.clientWidth
-    const ch = this.container.clientHeight
+    const cw = this.viewport.clientWidth
+    const ch = this.viewport.clientHeight
     if (!cw || !ch) return
     const { width, height } = this.svgSize
     this.zoomScale = this.fitScale(this.svgSize)
@@ -1760,11 +1939,34 @@ export class MermaidCanvasView {
     })
   }
 
+  private shiftCamera(dx: number, dy: number) {
+    this.pressHistory.moved()
+    const scale = hostScale(this.viewport)
+    this.zoomTx += dx / scale
+    this.zoomTy += dy / scale
+    this.cameraRevision++
+    this.followFit = false
+    this.applyViewTransform()
+    this.updatePopover()
+  }
+
+  private updateOverview() {
+    if (!this.overview) return
+    if (!this.navigating || !this.svg || !this.svgSize || this.zoomScale <= this.fitScale(this.svgSize)) {
+      if (!this.destroyed && document.activeElement === this.overview.button) this.focusCanvas()
+      this.overview.button.hidden = true
+      return
+    }
+    this.overview.update(this.svg, this.zoomTx, this.zoomTy, this.svgSize.width * this.zoomScale,
+      this.svgSize.height * this.zoomScale, this.viewport)
+  }
+
   private applyViewTransform() {
     if (!this.svg) return
     this.clearLifelineUi()
     this.applyingOwnTransform = true
     this.svg.style.transform = `translate(${this.zoomTx}px, ${this.zoomTy}px) scale(${this.zoomScale})`
+    this.updateOverview()
     this.positionOverlay?.()
     // mutation records for this write are delivered in a microtask queued at
     // mutation time — before this one — so the observer still sees the flag
@@ -1798,13 +2000,13 @@ export class MermaidCanvasView {
     const outside = (offset: number, size: number, viewport: number) =>
       offset >= viewport || offset + size * this.zoomScale <= 0
     const refit = this.checkVisibilityAfterChange && !this.inPlaceSession && !this.inlineInput &&
-      (this.followFit || outside(this.zoomTx, width, this.container.clientWidth) || outside(this.zoomTy, height, this.container.clientHeight))
+      (this.followFit || outside(this.zoomTx, width, this.viewport.clientWidth) || outside(this.zoomTy, height, this.viewport.clientHeight))
     this.checkVisibilityAfterChange = false
     if (this.needsFit || refit) this.fitView()
     else {
       if (this.preserveFitAt === this.cameraRevision && !this.inlineInput && !this.pendingReveal) {
-        const right = this.container.clientWidth - width * this.zoomScale
-        const bottom = this.container.clientHeight - height * this.zoomScale
+        const right = this.viewport.clientWidth - width * this.zoomScale
+        const bottom = this.viewport.clientHeight - height * this.zoomScale
         if (right >= 0 && bottom >= 0) {
           this.zoomTx = Math.min(this.zoomTx, right)
           this.zoomTy = Math.min(this.zoomTy, bottom)
@@ -1936,7 +2138,7 @@ export class MermaidCanvasView {
           const selected = this.selectionAnchor(id) ?? this.entityElement(id)
           if (selected) {
             const box = selected.getBoundingClientRect()
-            const viewport = this.container.getBoundingClientRect()
+            const viewport = this.viewport.getBoundingClientRect()
             const x = box.left + box.width / 2
             const y = box.top + box.height / 2
             if (x < viewport.left || x > viewport.right || y < viewport.top || y > viewport.bottom) {
@@ -2012,6 +2214,8 @@ export class MermaidCanvasView {
     this.correlation = correlateDiagram(svg, parsed, this.renderer)
     markHatching(svg)
     this.seqCorrelation = sequence ? correlateEvents(svg, sequence, this.renderer) : null
+    this.overview?.invalidate()
+    this.updateOverview()
     this.clearLifelineUi()
     this.armVisibilityRetry(svg, sequence)
 
@@ -2175,6 +2379,7 @@ export class MermaidCanvasView {
     this.backgroundPress = undefined
     const svg = this.svg
     const target = down.target
+    if (target instanceof Element && target.closest('.mw-zoom-controls, .mw-overview')) return
     if (this.press || !down.isPrimary || down.button !== 0 || !svg || !(target instanceof Element)) {
       this.cancelPress()
       return
@@ -2293,7 +2498,7 @@ export class MermaidCanvasView {
           const line = down.target.closest('tspan') ?? label
           line.setAttribute('data-mw-selecting', '')
         }
-        input.focusLabel(this.submission?.input ?? this.container)
+        input.focusLabel(this.submission?.input ?? this.viewport)
         placeCaretAt(label, input.anchor)
         if (input.anchor !== input.focusOffset) placeCaretAt(label, input.focusOffset, true)
       } else down.preventDefault()
@@ -2326,7 +2531,7 @@ export class MermaidCanvasView {
   private resumeSelection(input: QueuedLabel, label: Element) {
     const line = label.querySelector('[data-mw-selecting]') ?? label
     line.removeAttribute('data-mw-selecting')
-    input.resume(label instanceof HTMLElement ? label : this.container)
+    input.resume(label instanceof HTMLElement ? label : this.viewport)
   }
 
   private finishPress = (e: PointerEvent) => {
@@ -2680,8 +2885,8 @@ export class MermaidCanvasView {
         this.popover.hide()
       }
       if (this.dragging) {
-        const host = this.container.getBoundingClientRect()
-        const y = (e.clientY - host.top) / hostScale(this.container) + this.container.scrollTop
+        const host = this.viewport.getBoundingClientRect()
+        const y = (e.clientY - host.top) / hostScale(this.viewport) + this.viewport.scrollTop
         const slot = this.nearestSlot(y)
         if (slot) this.showDropIndicator(slot.y)
       }
@@ -2714,8 +2919,8 @@ export class MermaidCanvasView {
         this.focusCanvas()
         this.suppressNextClick = true
         if (this.stalePeleDiagram || this.changingIds.size) return this.explainRefusal('move while the diagram updates')
-        const host = this.container.getBoundingClientRect()
-        const slot = this.nearestSlot((e.clientY - host.top) / hostScale(this.container) + this.container.scrollTop)
+        const host = this.viewport.getBoundingClientRect()
+        const slot = this.nearestSlot((e.clientY - host.top) / hostScale(this.viewport) + this.viewport.scrollTop)
         if (slot) this.dispatch({ type: 'seq.moveEvent', eventId: dragged, afterEvent: slot.afterEvent }, 'move this event')
       }
       return
@@ -3284,6 +3489,7 @@ export class MermaidCanvasView {
         if (!this.submission?.refused) this.focusCanvas()
         finish('commit')
       } else if (e.key === 'Escape') {
+        e.preventDefault()
         const written = session.opened !== session.original
         finish('revert')
         if (written) this.writes.causing(this, () => this.editor.isolateListeners(() => this.editor.dispatch(session.operation(session.original))))
@@ -3592,7 +3798,7 @@ export class MermaidCanvasView {
     let top = Math.max(0, host.top)
     let right = Math.min(window.innerWidth, host.right)
     let bottom = Math.min(window.innerHeight, host.bottom)
-    for (let parent = this.container.parentElement; parent && parent !== document.scrollingElement; parent = parent.parentElement) {
+    for (let parent = this.expanded ? null : this.container.parentElement; parent && parent !== document.scrollingElement; parent = parent.parentElement) {
       const style = getComputedStyle(parent)
       if (style.overflowX === 'visible' && style.overflowY === 'visible') continue
       const box = parent.getBoundingClientRect()
@@ -3635,7 +3841,7 @@ export class MermaidCanvasView {
       if (dy < above && dy > below) dy = Math.abs(above) <= Math.abs(below) ? above : below
     }
     if (!dx && !dy) return false
-    const scale = hostScale(this.container)
+    const scale = hostScale(this.viewport)
     this.zoomTx += dx / scale
     this.zoomTy += dy / scale
     this.applyViewTransform()
@@ -3665,6 +3871,8 @@ export class MermaidCanvasView {
     this.svgSize = { width, height }
     this.svg.style.width = `${width}px`
     this.svg.style.height = `${height}px`
+    this.overview?.invalidate()
+    this.updateOverview()
   }
 
   /** re-attach a live in-place editing session after a render replaced the DOM */
@@ -3857,14 +4065,14 @@ export class MermaidCanvasView {
         div.style.opacity = opacity
       }
       if (full) {
-        const width = this.container.clientWidth
-        const height = this.container.clientHeight
+        const width = this.viewport.clientWidth
+        const height = this.viewport.clientHeight
         if (sourceEditor) {
           const zoom = this.panZoomEnabled ? this.zoomScale : 1
           div.style.fontSize = 14 * zoom + 'px'
           if (fitSource) {
             const padding = parseFloat(getComputedStyle(div).paddingLeft) + parseFloat(getComputedStyle(div).paddingRight)
-            const scale = this.svg ? diagramScale(this.svg) / hostScale(this.container) : 1
+            const scale = this.svg ? diagramScale(this.svg) / hostScale(this.viewport) : 1
             div.style.maxWidth = (sourceWrap === null ? width : Math.min(width, sourceWrap * scale + padding)) + 'px'
           } else div.style.maxWidth = (line ? width : Math.min(width, Math.max(120 * zoom, box.width))) + 'px'
         }
@@ -3879,7 +4087,7 @@ export class MermaidCanvasView {
       const paintSource = anchor.querySelector('tspan') ?? anchor
       const cs = window.getComputedStyle(paintSource)
       const graphic = anchor.closest<SVGGraphicsElement>('text, foreignObject, svg')
-      const hostZoom = hostScale(this.container)
+      const hostZoom = hostScale(this.viewport)
       const screen = graphic && screenMatrix(graphic)
       const matrix = screen && hostZoom !== 1 ? screen.scale(1 / hostZoom) : screen
       const scale = matrix ? Math.hypot(matrix.a, matrix.b) : 1
@@ -4305,6 +4513,7 @@ export class MermaidCanvasView {
         commit(true)
       }
       if (e.key === 'Escape') {
+        e.preventDefault()
         const restore = base !== current && intent(current)
         this.overlayDraft?.cancel(true)
         if (restore) this.writes.causing(this, () => applyEdit(this.editor, restore))
@@ -4365,7 +4574,7 @@ export class MermaidCanvasView {
   }
 
   private focusCanvas() {
-    this.container.focus({ preventScroll: true })
+    this.viewport.focus({ preventScroll: true })
     this.clearOutsideSelection()
   }
 
@@ -4477,7 +4686,7 @@ export class MermaidCanvasView {
       const end = endPoint(input)
       placeSelection(input, { anchor: end, focus: end })
     }
-    if (document.activeElement === this.container) focus()
+    if (document.activeElement === this.viewport) focus()
     else if (document.activeElement === document.body || document.activeElement === input) {
       setTimeout(() => {
         if (!this.destroyed && this.submission?.input === input && this.submission.refused &&
@@ -4610,7 +4819,7 @@ export class MermaidCanvasView {
       if (this.readOnly || (!target && selection.length !== 1)) return
       const focused = document.activeElement
       queued?.release()
-      if (retained && document.activeElement === this.container) submitted.focus({ preventScroll: true })
+      if (retained && document.activeElement === this.viewport) submitted.focus({ preventScroll: true })
       if (queued?.dismissed) return
       if (!retained) open(target?.entityId ?? selection[0])
       if (!queued) return
@@ -4657,7 +4866,7 @@ export class MermaidCanvasView {
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (this.readOnly || (!this.editor.selection.length && !this.writes.pending)) {
-        if (e.target === this.container) e.preventDefault()
+        if (e.target === this.viewport) e.preventDefault()
         return
       }
       e.preventDefault()
@@ -4729,11 +4938,11 @@ export class MermaidCanvasView {
   private geometryRect(el: SVGGraphicsElement) {
     const screen = screenMatrix(el)
     if (!screen) return this.hostRect(el)
-    const hostZoom = hostScale(this.container)
+    const hostZoom = hostScale(this.viewport)
     const matrix = hostZoom === 1 ? screen : new DOMMatrix().scale(1 / hostZoom).multiply(screen)
-    const host = this.container.getBoundingClientRect()
-    const x = host.left / hostZoom + this.container.clientLeft - this.container.scrollLeft
-    const y = host.top / hostZoom + this.container.clientTop - this.container.scrollTop
+    const host = this.viewport.getBoundingClientRect()
+    const x = host.left / hostZoom + this.viewport.clientLeft - this.viewport.scrollLeft
+    const y = host.top / hostZoom + this.viewport.clientTop - this.viewport.scrollTop
     const { x: left, y: top, width, height } = el.getBBox()
     const corners = [[left, top], [left + width, top], [left, top + height], [left + width, top + height]]
       .map(([cx, cy]) => new DOMPoint(cx, cy).matrixTransform(matrix))
@@ -4744,11 +4953,11 @@ export class MermaidCanvasView {
 
   private hostRect(el: Element): { left: number; top: number; width: number; height: number } {
     const rect = el.getBoundingClientRect()
-    const host = this.container.getBoundingClientRect()
-    const scale = hostScale(this.container)
+    const host = this.viewport.getBoundingClientRect()
+    const scale = hostScale(this.viewport)
     return {
-      left: (rect.left - host.left) / scale - this.container.clientLeft + this.container.scrollLeft,
-      top: (rect.top - host.top) / scale - this.container.clientTop + this.container.scrollTop,
+      left: (rect.left - host.left) / scale - this.viewport.clientLeft + this.viewport.scrollLeft,
+      top: (rect.top - host.top) / scale - this.viewport.clientTop + this.viewport.scrollTop,
       width: rect.width / scale,
       height: rect.height / scale,
     }
@@ -4778,7 +4987,7 @@ export class MermaidCanvasView {
     width: number
     height: number
   } {
-    const host = this.container.getBoundingClientRect()
+    const host = this.viewport.getBoundingClientRect()
     // Probe both DOM methods before calling either — jsdom sets neither on
     // `SVGPathElement.prototype`, and calling an undefined method throws a
     // TypeError that the null-check below would never see.
@@ -4793,12 +5002,12 @@ export class MermaidCanvasView {
     const len = path.getTotalLength()
     const local = path.getPointAtLength(len / 2)
     const screen = new DOMPoint(local.x, local.y).matrixTransform(ctm)
-    const scale = hostScale(this.container)
+    const scale = hostScale(this.viewport)
     const zoom = this.panZoomEnabled ? this.zoomScale : 1
     const height = 20 * zoom
     return {
-      left: (screen.x - host.left) / scale - this.container.clientLeft + this.container.scrollLeft,
-      top: (screen.y - host.top) / scale - this.container.clientTop + this.container.scrollTop - height / 2,
+      left: (screen.x - host.left) / scale - this.viewport.clientLeft + this.viewport.scrollLeft,
+      top: (screen.y - host.top) / scale - this.viewport.clientTop + this.viewport.scrollTop - height / 2,
       width: 0,
       height,
     }
@@ -4821,13 +5030,13 @@ export class MermaidCanvasView {
     const style = getComputedStyle(shape)
     const width = style.stroke === 'none' ? 0 : parseFloat(style.strokeWidth)
     const matrix = width ? screenMatrix(shape) : null
-    return matrix ? width * Math.hypot(matrix.a, matrix.b) / hostScale(this.container) / 2 : 0
+    return matrix ? width * Math.hypot(matrix.a, matrix.b) / hostScale(this.viewport) / 2 : 0
   }
 
   private strokeObstacles(path: SVGGeometryElement, strokeWidth: number) {
     const screen = screenMatrix(path)
     if (!screen) return []
-    const hostZoom = hostScale(this.container)
+    const hostZoom = hostScale(this.viewport)
     const matrix = hostZoom === 1 ? screen : new DOMMatrix().scale(1 / hostZoom).multiply(screen)
     const scale = Math.hypot(matrix.a, matrix.b)
     const pad = Math.max(1, strokeWidth * scale / 2) + 1
@@ -4837,9 +5046,9 @@ export class MermaidCanvasView {
     }
     const length = path.getTotalLength()
     const count = Math.min(256, Math.ceil(length * scale / 12))
-    const host = this.container.getBoundingClientRect()
-    const x = host.left / hostZoom + this.container.clientLeft - this.container.scrollLeft
-    const y = host.top / hostZoom + this.container.clientTop - this.container.scrollTop
+    const host = this.viewport.getBoundingClientRect()
+    const x = host.left / hostZoom + this.viewport.clientLeft - this.viewport.scrollLeft
+    const y = host.top / hostZoom + this.viewport.clientTop - this.viewport.scrollTop
     const segments = []
     const pointAt = (distance: number) => {
       const point = path.getPointAtLength(distance)
@@ -4862,7 +5071,7 @@ export class MermaidCanvasView {
   private updatePopover() {
     const focused = this.overlayHost.querySelector('.mw-popover:focus-within') ? document.activeElement : null
     if (focused instanceof HTMLElement) this.toolbarFocus = focused.title
-    else if (document.activeElement !== this.container) this.toolbarFocus = null
+    else if (document.activeElement !== this.viewport) this.toolbarFocus = null
     this.refreshPopover()
     const kept = this.popover.isOpen && this.toolbarFocus !== null
       ? [...this.overlayHost.querySelectorAll<HTMLElement>('.mw-popover button')].find(el => el.title === this.toolbarFocus && !el.closest('[inert]'))
@@ -4905,7 +5114,7 @@ export class MermaidCanvasView {
     if (!point && anchor === band) {
       const matrix = screenMatrix(band)
       if (matrix) {
-        const radius = parseFloat(getComputedStyle(band).strokeWidth) * Math.hypot(matrix.a, matrix.b) / 2 / hostScale(this.container)
+        const radius = parseFloat(getComputedStyle(band).strokeWidth) * Math.hypot(matrix.a, matrix.b) / 2 / hostScale(this.viewport)
         target.left -= radius
         target.top -= radius
         target.width += radius * 2

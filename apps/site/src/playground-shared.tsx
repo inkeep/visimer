@@ -141,7 +141,7 @@ export function CodeMirrorPane({ editor }: { editor: MermaidWysiwygEditor }) {
 export function useCanvasControlTracking() {
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      const btn = (e.target as Element | null)?.closest?.('.mw-zoom-btn')
+      const btn = (e.target as Element | null)?.closest?.('.mw-zoom-btn:not(.mw-navigate)')
       if (!btn) return
       const title = btn.getAttribute('title') ?? ''
       const control = /out/i.test(title) ? 'zoom-out' : /in\b/i.test(title) ? 'zoom-in' : 'fit'
