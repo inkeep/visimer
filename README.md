@@ -91,7 +91,11 @@ export function DiagramEditor() {
 
 ### Use as a read-only viewer
 
-The same canvas renders a diagram without editing affordances. `panZoom` fits the diagram on load and adds drag-pan, pinch and ctrl-wheel zoom with corner controls. Canvas edits, Undo and Redo preserve zoom. Each canvas pans only as needed to reveal the target or keep a previously fitting diagram in view. Escape restores the opening view. In Fit mode the canvas refits after each code-pane or API change. Panning or zooming keeps that view’s camera across source changes unless the entire diagram would be off-screen. Choose **Fit diagram** to resume automatic fitting.
+The same canvas renders a diagram without editing controls. With `panZoom`, scrolling over an embedded diagram moves the page. Choose **Pan & zoom** or drag the background to explore it in place. Swipe on a trackpad to pan and pinch to zoom. On a phone, tap anywhere on the diagram to expand it, then drag or pinch. **Done** returns to the page.
+
+While exploring, use the arrow keys to pan, `+` and `-` to zoom, and `0` to fit. Zoom past Fit to see an overview. Click a spot in it to center the view there. Escape exits navigation and keeps the current view on desktop.
+
+The diagram fits its canvas on load. Canvas edits, Undo and Redo preserve zoom. Each canvas pans only as needed to reveal the target or keep a previously fitting diagram in view. In Fit mode the canvas refits after each code-pane or API change. Panning or zooming keeps that view’s camera across source changes unless the entire diagram would be off-screen. Choose **Fit diagram** to resume automatic fitting.
 
 ```tsx
 <MermaidWysiwyg code={code} mermaid={mermaid} readOnly panZoom />

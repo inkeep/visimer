@@ -109,8 +109,16 @@ typed text and the caret stay on top of neighbouring shapes, over a background
 in the label's own fill, and the view follows the caret.
 
 As a viewer, pass `readOnly: true` (toggle later with `view.setReadOnly(false)`) and
-`panZoom: true` for drag-pan and zoom with corner controls. The canvas fits the
-diagram when it loads. Editing keeps the current zoom, including when you press
+`panZoom: true` for navigation. Drag the background or choose **Pan & zoom** to
+pan with the trackpad or arrow keys. Pinch or press `+` or `-` to zoom. When
+zoomed past Fit, click the overview to center the view there. Press `0` to
+fit or Escape to leave navigation.
+
+On touch screens with a coarse primary pointer and a shorter side of 640 CSS
+pixels or less, a swipe scrolls the page and a tap expands the diagram.
+Drag with one finger and pinch with two. Choose **Done** to return to the page.
+
+The canvas fits the diagram when it loads. Editing keeps the current zoom, including when you press
 Enter. The canvas pans just enough to reveal the edited element, or the caret if
 the element is larger than the canvas. You can pan or zoom without closing the
 editor. Escape restores the zoom and pan from when editing began. Undo and

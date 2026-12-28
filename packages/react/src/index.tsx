@@ -73,7 +73,6 @@ interface MermaidWysiwygSettings {
   onCodeChange?: (code: string) => void
   accentColor?: string
   readOnly?: boolean
-  /** fit-to-canvas + drag-pan + pinch/ctrl-wheel zoom with corner controls */
   panZoom?: boolean
   tool?: Tool
   hooks?: ViewHooks
@@ -213,7 +212,6 @@ interface MermaidCanvasSettings {
   editor: MermaidWysiwygEditor
   accentColor?: string
   readOnly?: boolean
-  /** fit-to-canvas + drag-pan + pinch/ctrl-wheel zoom with corner controls */
   panZoom?: boolean
   hooks?: ViewHooks
   onReady?: (view: MermaidCanvasView) => void

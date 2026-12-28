@@ -30,8 +30,9 @@ What the current suite cannot catch:
   renames an unreferenced element so no relationship refers to its old name.
 - **Other labels, layouts and gestures.** A correct count does not guarantee
   that every label is mapped correctly. The suite edits representative
-  targets, not every entity. It does not cover touch, drag thresholds, all
-  popovers or other renderers beyond Mermaid and Pele. CI runs the whole
+  targets, not every entity. Continuous touch gestures use Chromium's
+  emulation, not a physical phone or trackpad. The suite does not cover
+  every drag threshold, popover or renderer. CI runs the whole
   suite in every engine, one worker per job: Chromium in 9 shards, Firefox
   in 16 and WebKit in 12. `tests/browser/shard.mjs` deals the listed tests
   out round-robin, so the slower Mermaid 12 cases spread over every shard,

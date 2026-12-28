@@ -84,12 +84,16 @@ typing a label.
 
 ## Read-only viewer
 
-Render a Mermaid diagram without editing affordances, with fit-to-canvas, drag-pan
-and pinch or ctrl-wheel zoom:
+Render a Mermaid diagram without editing controls and fit it to the canvas:
 
 ```tsx
 <MermaidWysiwyg code={code} mermaid={mermaid} readOnly panZoom />
 ```
+
+Scrolling over the diagram moves the page. Choose **Pan & zoom** or drag the
+background to pan with the trackpad. Pinch or use Ctrl+wheel to zoom. On a
+phone, tap the diagram to expand it, then drag or pinch. Choose **Done** to
+return to the page.
 
 ## In a markdown editor
 

@@ -137,6 +137,14 @@ textarea {
 .pg-hint-short {
   display: none;
 }
+@media (pointer: coarse) and ((max-width: 640px) or (max-height: 640px)) {
+  .pg-hint-long {
+    display: none;
+  }
+  .pg-hint-short {
+    display: inline;
+  }
+}
 @media (max-width: 720px) {
   .pg-toolbar {
     flex-direction: column;
@@ -172,12 +180,6 @@ textarea {
   .pg-code-pane {
     border-right: none !important;
     border-bottom: 1px solid var(--pg-border, #e6e0d4);
-  }
-  .pg-hint-long {
-    display: none;
-  }
-  .pg-hint-short {
-    display: inline;
   }
   .pg-expand-btn,
   .pg-share-btn {

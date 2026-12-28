@@ -4,7 +4,7 @@ export class HeldCaret {
   private readonly marker = document.createElement('span')
   private rect: DOMRect | null = null
 
-  constructor(private readonly container: HTMLElement) {
+  constructor(private readonly viewport: () => HTMLElement) {
     this.marker.setAttribute('data-mw-held-caret', '')
     this.marker.setAttribute('aria-hidden', 'true')
     this.marker.style.cssText = 'position:absolute;pointer-events:none;width:1px;z-index:11;background:var(--mw-accent,#6366f1)'
@@ -30,12 +30,13 @@ export class HeldCaret {
 
   show() {
     if (!this.rect) return
-    const host = this.container.getBoundingClientRect()
-    const scale = hostScale(this.container)
-    this.marker.style.left = `${(this.rect.left - host.left) / scale - this.container.clientLeft + this.container.scrollLeft}px`
-    this.marker.style.top = `${(this.rect.top - host.top) / scale - this.container.clientTop + this.container.scrollTop}px`
+    const container = this.viewport()
+    const host = container.getBoundingClientRect()
+    const scale = hostScale(container)
+    this.marker.style.left = `${(this.rect.left - host.left) / scale - container.clientLeft + container.scrollLeft}px`
+    this.marker.style.top = `${(this.rect.top - host.top) / scale - container.clientTop + container.scrollTop}px`
     this.marker.style.height = `${this.rect.height / scale}px`
-    if (!this.marker.isConnected) this.container.append(this.marker)
+    if (this.marker.parentElement !== container) container.append(this.marker)
   }
 
   hide() {
@@ -63,7 +64,7 @@ export class QueuedLabel {
       if (!input.selectionStart && input.selectionEnd === input.value.length) this.replaced = true
     })
     input.addEventListener('input', () => { this.changed = true })
-    input.onblur = () => this.finish('submitted')
+    input.onblur = () => this.submit()
     input.addEventListener('keydown', event => {
       event.stopPropagation()
       if (isCompositionKey(event)) return
@@ -105,6 +106,10 @@ export class QueuedLabel {
     if (!selection) return this.finish('outside')
     const [start, end] = selection
     this.input.setSelectionRange(Math.min(start, end), Math.max(start, end), start > end ? 'backward' : 'forward')
+  }
+
+  submit() {
+    this.finish('submitted')
   }
 
   private finish(state: 'submitted' | 'cancelled' | 'outside') {

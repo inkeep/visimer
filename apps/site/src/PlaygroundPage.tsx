@@ -271,10 +271,10 @@ export default function PlaygroundPage() {
           >
             <span style={{ fontSize: 12.5, fontWeight: 600, color: paneText }}>Preview</span>
             <span className="pg-hint-long" style={chromeLabel}>
-              click to select · double-click to edit · alt + drag to connect · pinch to zoom
+              double-click to edit · alt + drag to connect · Pan &amp; zoom to explore
             </span>
             <span className="pg-hint-short" style={chromeLabel}>
-              tap to select · double-tap to edit · pinch to zoom
+              tap to expand · drag or pinch · double-tap to edit
             </span>
           </div>
           <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
