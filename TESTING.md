@@ -32,11 +32,12 @@ What the current suite cannot catch:
   that every label is mapped correctly. The suite edits representative
   targets, not every entity. It does not cover touch, drag thresholds, all
   popovers or other renderers beyond Mermaid and Pele. CI runs the whole
-  suite in every engine, one worker per job: Chromium in 6 shards, Firefox
-  in 10 and WebKit in 13. `tests/browser/shard.mjs` deals the listed tests
+  suite in every engine, one worker per job: Chromium in 9 shards, Firefox
+  in 16 and WebKit in 12. `tests/browser/shard.mjs` deals the listed tests
   out round-robin, so the slower Mermaid 12 cases spread over every shard,
   and refuses a shard whose test list would select anything else. Sized
-  from CI's 4-vCPU runners, each job should take about 9 minutes.
+  from CI's 4-vCPU runners, each job should take about 9 of its 15 minutes.
+  Add shards when an engine's jobs pass 12.
 - **Pixel-level text fit.** The font-settled re-measure
   is pinned at the contract level (does the view re-render, and only when it
   should), not at the pixel level: jsdom cannot tell us whether a label
