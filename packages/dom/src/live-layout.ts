@@ -1,3 +1,5 @@
+import { screenMatrix } from './screen-matrix'
+
 export interface WarpAxis {
   lo: number
   hi: number
@@ -119,18 +121,9 @@ export function warpPathData(d: string, ax: WarpAxis, ay: WarpAxis, frame: Frame
   return out.join('')
 }
 
-const RIGID_SELECTOR = 'g.node, g.edgeLabel, g.cluster-label'
+const LABEL_OWNER = 'g.node, g.rough-node, g.edgeLabel, g.cluster-label'
 const SHAPE_SELECTOR = 'path, rect, polygon, polyline, line, circle, ellipse'
 const SHAPE_ATTRS = ['d', 'x', 'y', 'width', 'height', 'points', 'x1', 'y1', 'x2', 'y2', 'cx', 'cy', 'r', 'rx', 'ry'] as const
-
-interface RigidItem {
-  el: SVGGraphicsElement
-  transform: string | null
-  cx: number
-  cy: number
-  parentScaleX: number
-  parentScaleY: number
-}
 
 interface ShapeItem {
   el: SVGGraphicsElement
@@ -139,18 +132,15 @@ interface ShapeItem {
 }
 
 export interface LiveLayout {
-  svg: SVGSVGElement
   span: { x0: number; x1: number; y0: number; y1: number }
-  viewBox: { x: number; y: number; width: number; height: number }
   labelGroup: { el: SVGGraphicsElement; transform: string | null; parentScaleX: number; parentScaleY: number }
   labelBox: { el: SVGForeignObjectElement; width: number; height: number; scaleX: number; scaleY: number }
-  rigid: RigidItem[]
   shapes: ShapeItem[]
 }
 
 function frameOf(rootInverse: DOMMatrix, el: Element | null): Frame | null {
   if (!(el instanceof SVGGraphicsElement)) return null
-  const ctm = el.getScreenCTM()
+  const ctm = screenMatrix(el)
   if (!ctm) return null
   const m = rootInverse.multiply(ctm)
   if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6 || !m.a || !m.d) return null
@@ -158,11 +148,11 @@ function frameOf(rootInverse: DOMMatrix, el: Element | null): Frame | null {
 }
 
 export function captureLiveLayout(svg: SVGSVGElement, label: HTMLElement): LiveLayout | null {
-  if (typeof svg.getScreenCTM !== 'function' || !svg.querySelector('g.root')) return null
-  const rootCtm = svg.getScreenCTM()
+  if (!svg.querySelector('g.root, g.mermaid-html-label')) return null
+  const rootCtm = screenMatrix(svg)
   const fo = label.closest('foreignObject')
   const labelGroup = fo?.parentElement
-  const focus = label.closest(RIGID_SELECTOR)
+  const focus = label.closest(LABEL_OWNER)
   if (!rootCtm || !(fo instanceof SVGForeignObjectElement) || !(labelGroup instanceof SVGGraphicsElement)) return null
   if (!(focus instanceof SVGGraphicsElement) || !svg.contains(focus) || !focus.contains(labelGroup)) return null
   const vb = svg.viewBox?.baseVal
@@ -180,29 +170,10 @@ export function captureLiveLayout(svg: SVGSVGElement, label: HTMLElement): LiveL
   const foFrame = frameOf(inverse, fo)
   if (!labelParentFrame || !foFrame) return null
 
-  const rigid: RigidItem[] = []
-  for (const el of svg.querySelectorAll<SVGGraphicsElement>(RIGID_SELECTOR)) {
-    if (el === focus || el.contains(focus)) continue
-    const bb = el.getBBox()
-    if (!bb.width && !bb.height) continue
-    const frame = frameOf(inverse, el)
-    const parentFrame = frameOf(inverse, el.parentElement)
-    if (!frame || !parentFrame) continue
-    rigid.push({
-      el,
-      transform: el.getAttribute('transform'),
-      cx: frame.a * (bb.x + bb.width / 2) + frame.e,
-      cy: frame.d * (bb.y + bb.height / 2) + frame.f,
-      parentScaleX: parentFrame.a,
-      parentScaleY: parentFrame.d,
-    })
-  }
-
   const shapes: ShapeItem[] = []
-  for (const el of svg.querySelectorAll<SVGGraphicsElement>(SHAPE_SELECTOR)) {
+  for (const el of focus.querySelectorAll<SVGGraphicsElement>(SHAPE_SELECTOR)) {
     if (el.closest('defs, marker, foreignObject, clipPath, mask, pattern, symbol')) continue
-    const block = el.closest(RIGID_SELECTOR)
-    if (block && block !== focus) continue
+    if (el.closest(LABEL_OWNER) !== focus) continue
     if (labelGroup.contains(el)) continue
     if (el.localName === 'rect' && !el.hasAttribute('width')) continue
     const frame = frameOf(inverse, el)
@@ -213,9 +184,7 @@ export function captureLiveLayout(svg: SVGSVGElement, label: HTMLElement): LiveL
   }
 
   return {
-    svg,
     span,
-    viewBox: { x: vb.x, y: vb.y, width: vb.width, height: vb.height },
     labelGroup: {
       el: labelGroup,
       transform: labelGroup.getAttribute('transform'),
@@ -229,12 +198,12 @@ export function captureLiveLayout(svg: SVGSVGElement, label: HTMLElement): LiveL
       scaleX: foFrame.a,
       scaleY: foFrame.d,
     },
-    rigid,
     shapes,
   }
 }
 
 function setOrRemove(el: Element, name: string, value: string | null) {
+  if (el.getAttribute(name) === value) return
   if (value === null) el.removeAttribute(name)
   else el.setAttribute(name, value)
 }
@@ -308,30 +277,18 @@ function warpShape(item: ShapeItem, ax: WarpAxis, ay: WarpAxis) {
   }
 }
 
-export function applyLiveLayout(layout: LiveLayout, dx: number, dy: number) {
+export function applyLiveLayout(layout: LiveLayout, dx: number, dy: number, labelDx = dx) {
   const ax: WarpAxis = { lo: layout.span.x0, hi: layout.span.x1, delta: dx }
   const ay: WarpAxis = { lo: layout.span.y0, hi: layout.span.y1, delta: dy }
-  const vb = layout.viewBox
-  const vx0 = warpCoord(vb.x, ax)
-  const vy0 = warpCoord(vb.y, ay)
-  const width = warpCoord(vb.x + vb.width, ax) - vx0
-  const height = warpCoord(vb.y + vb.height, ay) - vy0
-  layout.svg.setAttribute('viewBox', `${fmt(vx0)} ${fmt(vy0)} ${fmt(width)} ${fmt(height)}`)
-
   const { labelGroup, labelBox } = layout
   setOrRemove(
     labelGroup.el,
     'transform',
-    prependTranslate(labelGroup.transform, -dx / 2 / labelGroup.parentScaleX, -dy / 2 / labelGroup.parentScaleY),
+    prependTranslate(labelGroup.transform, -labelDx / 2 / labelGroup.parentScaleX, -dy / 2 / labelGroup.parentScaleY),
   )
-  labelBox.el.setAttribute('width', fmt(Math.max(0, labelBox.width + dx / labelBox.scaleX)))
+  labelBox.el.setAttribute('width', fmt(Math.max(0, labelBox.width + labelDx / labelBox.scaleX)))
   labelBox.el.setAttribute('height', fmt(Math.max(0, labelBox.height + dy / labelBox.scaleY)))
 
-  for (const item of layout.rigid) {
-    const tx = (warpCoord(item.cx, ax) - item.cx) / item.parentScaleX
-    const ty = (warpCoord(item.cy, ay) - item.cy) / item.parentScaleY
-    setOrRemove(item.el, 'transform', prependTranslate(item.transform, tx, ty))
-  }
   for (const item of layout.shapes) warpShape(item, ax, ay)
 }
 
@@ -339,15 +296,17 @@ const GEOMETRY_ATTRS = ['transform', ...SHAPE_ATTRS] as const
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
 function isLiveOnly(el: Element): boolean {
-  return el.localName === 'style' || el.hasAttribute('data-mw-hit-overlay') || el.classList.contains('mw-ghost-edge')
+  return el.localName === 'style' || el.hasAttribute('data-mw-hit-overlay') ||
+    el.hasAttribute('data-mw-buffered-input') || el.classList.contains('mw-ghost-edge')
 }
 
 function pairTrees(live: Element, fresh: Element, keep: Element, out: Array<[Element, Element]>): boolean {
   if (live.localName !== fresh.localName || live.namespaceURI !== fresh.namespaceURI) return false
+  if (!live.contains(keep) && live.isEqualNode(fresh)) return true
   out.push([live, fresh])
-  if (live === keep) return true
+  if (live === keep || live.localName === 'text') return true
   const liveKids = [...live.children].filter((c) => !isLiveOnly(c))
-  const freshKids = [...fresh.children].filter((c) => c.localName !== 'style')
+  const freshKids = [...fresh.children].filter(c => !isLiveOnly(c))
   if (liveKids.length !== freshKids.length) return false
   return liveKids.every((child, i) => pairTrees(child, freshKids[i], keep, out))
 }
@@ -356,9 +315,29 @@ export function transplantGeometry(live: SVGSVGElement, fresh: SVGSVGElement, ke
   const pairs: Array<[Element, Element]> = []
   if (!pairTrees(live, fresh, keep, pairs) || !pairs.some(([el]) => el === keep)) return false
   for (const [liveEl, freshEl] of pairs) {
-    if (liveEl === live || liveEl === keep) continue
+    if (liveEl === live) continue
+    if (liveEl === keep && liveEl instanceof HTMLElement && freshEl instanceof HTMLElement) {
+      if (liveEl.isContentEditable || liveEl.getAttribute('contenteditable') === 'true') {
+        liveEl.style.minWidth = freshEl.style.minWidth
+        liveEl.style.width = freshEl.style.width
+      } else {
+        liveEl.replaceChildren(...freshEl.childNodes)
+        const visibility = liveEl.style.visibility
+        liveEl.style.cssText = freshEl.style.cssText
+        liveEl.style.visibility = visibility
+      }
+      continue
+    }
+    if (liveEl.localName === 'text' && (liveEl.childNodes.length !== freshEl.childNodes.length ||
+      [...liveEl.childNodes].some((child, i) => !child.isEqualNode(freshEl.childNodes[i])))) {
+      liveEl.replaceChildren(...freshEl.childNodes)
+    }
     if (liveEl.namespaceURI === SVG_NS) {
       for (const name of GEOMETRY_ATTRS) setOrRemove(liveEl, name, freshEl.getAttribute(name))
+      if (liveEl.localName === 'path' && liveEl instanceof SVGElement && freshEl instanceof SVGElement &&
+        liveEl.style.strokeDasharray !== freshEl.style.strokeDasharray) {
+        liveEl.style.setProperty('stroke-dasharray', freshEl.style.strokeDasharray, freshEl.style.getPropertyPriority('stroke-dasharray'))
+      }
     } else {
       setOrRemove(liveEl, 'style', freshEl.getAttribute('style'))
       const leaf = liveEl.childElementCount === 0 && freshEl.childElementCount === 0
@@ -367,8 +346,10 @@ export function transplantGeometry(live: SVGSVGElement, fresh: SVGSVGElement, ke
   }
   for (const overlay of live.querySelectorAll('[data-mw-hit-overlay]')) {
     const visible = overlay.nextElementSibling
+    const owner = visible?.getAttribute('data-mw-entity')
+    if (owner && owner !== overlay.getAttribute('data-mw-hit-overlay')) continue
     const d = visible?.getAttribute('d')
-    if (d) overlay.setAttribute('d', d)
+    if (d) setOrRemove(overlay, 'd', d)
   }
   setOrRemove(live, 'viewBox', fresh.getAttribute('viewBox'))
   return true

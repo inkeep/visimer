@@ -1,9 +1,10 @@
+import { labelDisplayText, literalLabel } from '../flowchart/label'
 import type { LineInfo, Span, TextEdit } from '../types'
 
 export interface PieSlice {
-  /** entity id: `slice:<lineIndex>` */
   entityId: string
   label: string
+  source: string
   value: number
   lineIndex: number
   labelSpan: Span
@@ -34,7 +35,8 @@ export function buildPieGraph(lines: LineInfo[], headerIndex: number): PieGraph 
     const valueStart = line.start + line.text.lastIndexOf(m[2])
     slices.push({
       entityId: `slice:${line.index}`,
-      label: m[1],
+      label: labelDisplayText(m[1]),
+      source: m[1],
       value: Number(m[2]),
       lineIndex: line.index,
       labelSpan: { start: labelStart, end: labelStart + m[1].length },
@@ -73,14 +75,15 @@ export function compilePieOp(ctx: PieOpContext, op: PieOp): { edits: TextEdit[];
     }
     case 'pie.setLabel': {
       const s = find(op.sliceId)
-      if (!s) return null
-      return { edits: [{ start: s.labelSpan.start, end: s.labelSpan.end, text: op.label.replace(/"/g, "'") }] }
+      if (!s || !op.label.trim()) return null
+      const text = literalLabel(op.label, ctx.code.slice(s.labelSpan.start, s.labelSpan.end))
+      return { edits: [{ ...s.labelSpan, text }] }
     }
     case 'pie.addSlice': {
       const anchorIndex = graph.slices.length ? graph.slices[graph.slices.length - 1].lineIndex : graph.lastContentLine
       const anchor = lines[anchorIndex]
       const indent = graph.slices.length ? anchor.indent : '  '
-      const label = (op.label ?? 'New slice').replace(/"/g, "'")
+      const label = literalLabel(op.label ?? 'New slice')
       const text = `${indent}"${label}" : ${op.value ?? 10}`
       return {
         edits: [{ start: anchor.end, end: anchor.end, text: `\n${text}` }],
@@ -89,7 +92,7 @@ export function compilePieOp(ctx: PieOpContext, op: PieOp): { edits: TextEdit[];
     }
     case 'pie.deleteSlice': {
       const s = find(op.sliceId)
-      if (!s) return null
+      if (!s || graph.slices.length <= 1) return null
       const line = lines[s.lineIndex]
       if (line.end < ctx.code.length) return { edits: [{ start: line.start, end: line.end + 1, text: '' }] }
       return { edits: [{ start: Math.max(0, line.start - 1), end: line.end, text: '' }] }

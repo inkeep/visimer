@@ -1,4 +1,6 @@
+import { attributeLabel } from './attribute-label'
 import type { LineInfo, Span } from '../types'
+import { metadataFields } from '../metadata'
 
 /** Node shapes expressible with bracket syntax. */
 export type ShapeId =
@@ -16,6 +18,7 @@ export type ShapeId =
   | 'trap_t'
   | 'trap_b'
   | 'odd'
+  | 'ellipse'
 
 interface ShapeDef {
   open: string
@@ -33,6 +36,7 @@ const SHAPE_OPENS: ShapeDef[] = [
   { open: '((', close: ['))'] },
   { open: '{{', close: ['}}'] },
   { open: '{', close: ['}'] },
+  { open: '(-', close: ['-)'] },
   { open: '(', close: [')'] },
   { open: '[', close: [']'] },
   { open: '>', close: [']'] },
@@ -53,6 +57,7 @@ const SHAPE_BY_DELIMS: Record<string, ShapeId> = {
   '(|)': 'round',
   '[|]': 'rect',
   '>|]': 'odd',
+  '(-|-)': 'ellipse',
 }
 
 export const SHAPE_DELIMS: Record<ShapeId, { open: string; close: string }> = {
@@ -70,9 +75,23 @@ export const SHAPE_DELIMS: Record<ShapeId, { open: string; close: string }> = {
   trap_t: { open: '[\\', close: '/]' },
   trap_b: { open: '[/', close: '\\]' },
   odd: { open: '>', close: ']' },
+  ellipse: { open: '(-', close: '-)' },
+}
+
+export const SHAPE_NAMES: Record<ShapeId, string> = {
+  rect: 'rect', round: 'rounded', stadium: 'stadium', subroutine: 'fr-rect',
+  cylinder: 'cyl', circle: 'circle', doublecircle: 'dbl-circ', diamond: 'diam',
+  hexagon: 'hex', lean_r: 'lean-r', lean_l: 'lean-l', trap_t: 'trap-t', trap_b: 'trap-b', odd: 'odd', ellipse: 'ellipse',
+}
+
+const shapesByName = new Map<string, ShapeId>()
+for (const shape of Object.keys(SHAPE_NAMES) as ShapeId[]) {
+  shapesByName.set(SHAPE_NAMES[shape], shape)
+  shapesByName.set(shape, shape)
 }
 
 export interface NodeRef {
+  shapeAttrSpan?: Span
   id: string
   /** full ref span (id + shape + attrs + :::classes), absolute offsets */
   span: Span
@@ -85,6 +104,7 @@ export interface NodeRef {
   quoted: boolean
   /** raw @{...} attribute blob, if present */
   attrsRaw: string | null
+  attrLabel?: { text: string | null; span: Span }
   classNames: string[]
 }
 
@@ -92,6 +112,8 @@ export type EdgeLine = 'solid' | 'thick' | 'dotted' | 'invisible'
 export type EdgeArrow = 'arrow' | 'open' | 'circle' | 'cross'
 
 export interface EdgeSeg {
+  id: string | null
+  prefixSpan: Span | null
   /** span covering operator plus any label form, absolute offsets */
   span: Span
   raw: string
@@ -120,7 +142,7 @@ export interface SubgraphOpenStmt {
 }
 
 export interface SimpleStmt {
-  kind: 'end' | 'direction' | 'classDef' | 'classAssign' | 'style' | 'linkStyle' | 'click' | 'unknown'
+  kind: 'end' | 'direction' | 'classDef' | 'classAssign' | 'style' | 'linkStyle' | 'click' | 'metadata' | 'unknown'
   lineIndex: number
   /** for 'classAssign': node id list; for 'style'/'click': [targetId]; for 'direction': [dir] */
   ids: string[]
@@ -128,9 +150,148 @@ export interface SimpleStmt {
   idsSpan: Span | null
 }
 
-export type FlowStmt = ChainStmt | SubgraphOpenStmt | SimpleStmt
+export type FlowStmt = (ChainStmt | SubgraphOpenStmt | SimpleStmt) & { endLine?: number }
 
-const ID_CHAR = /[A-Za-z0-9_.]/
+const CONTINUED_CHAIN = /^\s*(?:<?(?:-{2,}|={2,}|-\.+-)|~{3,})/
+const ENDS_IN_LINK = /(?:-{2,}[>xo]?|={2,}[>xo]?|-\.+-[>xo]?|~{3,})\s*$/
+const OPENS_PIPE = /(?:(?<!-)-{2,}[>xo]?|(?<!=)={2,}[>xo]?|(?<!\.)\.+-[>xo]?|(?<!~)~{3,})$/
+const MAY_STAY_OPEN = /(?<!-)--(?![->xo])|(?<!=)==(?![=>xo])|-\.(?!\.*-)|[[({][^[\](){}]*$|[\p{L}\p{N}_]>[^\]>]*$/u
+const KEYWORD_STATEMENT = /^\s*(?:style|classDef|class|linkStyle|click|subgraph|end|direction)\b/
+
+const between = (line: LineInfo) => line.kind === 'blank' || line.kind === 'comment' || line.kind === 'directive'
+
+function nextStatement(lines: LineInfo[], after: number): number {
+  let next = after + 1
+  while (next < lines.length && between(lines[next])) next++
+  return next < lines.length && lines[next].kind === 'statement' ? next : -1
+}
+
+export interface Unclosed {
+  brace: number
+  quote: Set<number>
+  attributeQuote: Set<number>
+  ahead: Map<RegExp, number>
+}
+
+export const nothingUnclosed = (): Unclosed => ({ brace: Infinity, quote: new Set(), attributeQuote: new Set(), ahead: new Map() })
+
+class QuoteReader {
+  quoted = false
+  private attributes = false
+  private failed = false
+  private read: number
+
+  constructor(private readonly lines: LineInfo[], first: number, private readonly unclosed: Unclosed) {
+    this.read = first - 1
+  }
+
+  private next() {
+    for (const [token] of this.lines[++this.read].text.matchAll(/@\{|\}|\\.|"/g)) {
+      if (token === '@{' || token === '}') this.attributes = this.quoted ? this.attributes : token === '@{'
+      else if (token === '"' || (token === '\\"' && !(this.attributes && this.quoted))) this.quoted = !this.quoted
+    }
+  }
+
+  closesAt(last: number): number {
+    if (this.failed) return last
+    while (this.read < last) this.next()
+    const passed: Array<[Set<number>, number]> = []
+    while (this.quoted) {
+      const unclosed = this.attributes ? this.unclosed.attributeQuote : this.unclosed.quote
+      passed.push([unclosed, this.read])
+      if (this.read + 1 < this.lines.length && !unclosed.has(this.read)) {
+        this.next()
+        continue
+      }
+      this.failed = true
+      for (const [set, index] of passed) set.add(index)
+      return last
+    }
+    return this.read
+  }
+}
+
+function pipeOpen(lines: LineInfo[], first: number, pipe: number): boolean {
+  let text = lines[pipe].text.slice(0, lines[pipe].text.lastIndexOf('|')).trimEnd()
+  for (let index = pipe - 1; !text && index >= first; index--) text = lines[index].text.trimEnd()
+  return OPENS_PIPE.test(text)
+}
+
+export function flowStatementLine(lines: LineInfo[], first: LineInfo, unclosed: Unclosed): LineInfo {
+  const chain = !CONTINUED_CHAIN.test(first.text) && !KEYWORD_STATEMENT.test(first.text)
+  const quotes = new QuoteReader(lines, first.index, unclosed)
+  const pipeAfter = (after: number) => {
+    let index = after + 1
+    while (index < lines.length && !lines[index].text.includes('|')) index++
+    return index
+  }
+  const written = (index: number) => (between(lines[index]) && lines[index] !== first ? ' '.repeat(lines[index].text.length) : lines[index].text)
+  const nextWith = (part: RegExp, after: number) => {
+    let index = unclosed.ahead.get(part) ?? 0
+    if (index <= after) {
+      index = after + 1
+      while (index < lines.length && (between(lines[index]) || !part.test(lines[index].text))) index++
+      unclosed.ahead.set(part, index)
+    }
+    return index
+  }
+  let tail = ''
+  let copied = first.index
+  let checked = first.index - 1
+  let last = first.index
+  let open = false
+  let seen = first.index - 1
+  let ahead = -1
+  for (;;) {
+    while (/@\{\s*$/.test(lines[last].text) && last < unclosed.brace) {
+      let next = last + 1
+      while (next < lines.length && !/^\s*\}/.test(lines[next].text)) next++
+      if (next === lines.length) {
+        unclosed.brace = last
+        break
+      }
+      last = next
+    }
+    const closed = quotes.closesAt(last)
+    if (closed !== last) {
+      last = closed
+      continue
+    }
+    while (seen < last) if (lines[++seen].text.includes('|')) open = pipeOpen(lines, first.index, seen)
+    if (chain && open) {
+      if (ahead <= last) ahead = pipeAfter(last)
+      if (ahead < lines.length) {
+        last++
+        continue
+      }
+    }
+    const from = checked
+    checked = last
+    if (chain && lines.slice(from + 1, last + 1).some((line) => !between(line) && MAY_STAY_OPEN.test(line.text))) {
+      while (copied <= last) tail += (copied === first.index ? '' : '\n') + written(copied++)
+      const parser = new LineParser({ ...first, text: tail })
+      if (!parser.parseChain() && parser.closer) {
+        const end = nextWith(parser.closer, last)
+        if (end < lines.length) {
+          last = end
+          tail = tail.slice(parser.groupStart)
+          continue
+        }
+      }
+      tail = tail.slice(parser.groupStart)
+    }
+    const next = chain ? nextStatement(lines, last) : -1
+    if (next >= 0 && (ENDS_IN_LINK.test(lines[last].text) || CONTINUED_CHAIN.test(lines[next].text))) last = next
+    else break
+  }
+  if (last === first.index) return first
+  const text = lines.slice(first.index, last + 1).map((line) => written(line.index)).join('\n')
+  return { ...first, text, end: lines[last].end }
+}
+
+const NODE_ID = /^(?:(?![xo](?=-[-.]|==)(?<=(?:^|[^\w.+-])\d*[xo]))[\p{L}\p{N}_.+]|:(?!:)|-(?![-.]))+/u
+const BRACKET = /[[\](){}|"]/
+const LINK_CLOSERS: Record<string, RegExp> = { '--': /--/, '==': /==/, '.-': /\.-/ }
 const DIRECTIONS = ['TB', 'TD', 'BT', 'RL', 'LR']
 
 class LineParser {
@@ -138,7 +299,8 @@ class LineParser {
   pos = 0
   end: number
   base: number
-  private readonly closersNotAhead = new Set<string>()
+  groupStart = 0
+  closer: RegExp | null = null
   private readonly nextCloser = new Map<string, number>()
 
   constructor(line: LineInfo) {
@@ -163,7 +325,7 @@ class LineParser {
   }
 
   skipWs() {
-    while (this.pos < this.end && /[ \t]/.test(this.text[this.pos])) this.pos++
+    while (this.pos < this.end && /[ \t\r\n]/.test(this.text[this.pos])) this.pos++
   }
 
   atEnd() {
@@ -177,9 +339,9 @@ class LineParser {
   parseNodeRef(): NodeRef | null {
     const start = this.pos
     const idStart = this.pos
-    while (this.pos < this.end && ID_CHAR.test(this.text[this.pos])) this.pos++
-    if (this.pos === idStart) return null
-    const id = this.text.slice(idStart, this.pos)
+    const id = NODE_ID.exec(this.text.slice(start, this.end))?.[0]
+    if (!id) return null
+    this.pos += id.length
     const idSpan: Span = { start: this.abs(idStart), end: this.abs(this.pos) }
 
     let shape: ShapeId | null = null
@@ -218,7 +380,10 @@ class LineParser {
               closeStr = c
             }
           }
-          if (best === -1 || !closeStr) return null
+          if (best === -1 || !closeStr) {
+            if (!BRACKET.test(this.text.slice(openEnd, this.end))) this.closer = BRACKET
+            return null
+          }
           labelStart = openEnd
           labelEnd = best
           this.pos = best + closeStr.length
@@ -232,18 +397,28 @@ class LineParser {
 
     // v11 `@{ shape: ..., label: ... }` attribute object — preserved raw
     let attrsRaw: string | null = null
-    if (this.text.startsWith('@{', this.pos)) {
-      const close = this.text.indexOf('}', this.pos + 2)
-      if (close === -1 || close >= this.end + 1) return null
-      attrsRaw = this.text.slice(this.pos, close + 1)
-      this.pos = close + 1
+    let shapeAttrSpan: Span | undefined
+    let attrLabel: NodeRef['attrLabel']
+    const attrs = /^[ \t]*(@\{(?:[^"{}]|"(?:\\.|[^"\\])*")*\})/.exec(this.text.slice(this.pos, this.end))
+    if (attrs) {
+      attrsRaw = attrs[1]
+      this.pos += attrs[0].length
+      const at = this.abs(this.pos - attrsRaw.length)
+      const named = attributeLabel(attrsRaw)
+      if (named) attrLabel = { text: named.text, span: { start: at + named.start, end: at + named.end } }
+      const field = metadataFields(attrsRaw).find((f) => f.key === 'shape')
+      if (field?.value) {
+        const end = this.abs(this.pos - attrsRaw.length + 2 + field.end)
+        shapeAttrSpan = { start: end - field.value.length, end }
+        shape = shapesByName.get(field.value) ?? shape
+      }
     }
 
     const classNames: string[] = []
     while (this.text.startsWith(':::', this.pos)) {
       let p = this.pos + 3
       const cStart = p
-      while (p < this.end && /[A-Za-z0-9_-]/.test(this.text[p])) p++
+      while (p < this.end && (/[A-Za-z0-9_]/.test(this.text[p]) || (this.text[p] === '-' && !/[-.]/.test(this.text[p + 1] ?? '')))) p++
       if (p === cStart) return null
       classNames.push(this.text.slice(cStart, p))
       this.pos = p
@@ -254,10 +429,12 @@ class LineParser {
       span: { start: this.abs(start), end: this.abs(this.pos) },
       idSpan,
       shape,
+      shapeAttrSpan,
       label,
       labelSpan,
       quoted,
       attrsRaw,
+      attrLabel,
       classNames,
     }
   }
@@ -283,14 +460,39 @@ class LineParser {
     return refs
   }
 
+  parseChain(): { groups: NodeRef[][]; edges: EdgeSeg[] } | null {
+    const groups: NodeRef[][] = []
+    const edges: EdgeSeg[] = []
+    for (;;) {
+      this.skipWs()
+      this.groupStart = this.pos
+      const group = this.parseGroup()
+      if (!group) return null
+      groups.push(group)
+      this.skipWs()
+      if (this.atEnd()) return { groups, edges }
+      const edge = this.parseEdge()
+      if (!edge) return null
+      edges.push(edge)
+    }
+  }
+
   parseEdge(): EdgeSeg | null {
+    const prefix = /^([^\s"[\](){}|]+)@(?=[^{"])/.exec(this.text.slice(this.pos, this.end))
+    let prefixSpan: Span | null = null
+    if (prefix) {
+      const start = this.abs(this.pos)
+      this.pos += prefix[0].length
+      prefixSpan = { start, end: this.abs(this.pos) }
+      this.skipWs()
+    }
     const start = this.pos
     const rest = this.text.slice(this.pos, this.end)
-    const m = /^(?:(x|o|<)(?=[-=.~]))?(-{2,}|={2,}|-\.+-+|-\.+|~{3,})(>|x|o)?/.exec(rest)
+    const m = /^(?:(x|o|<)(?=[-=.~]))?(-{2,}|={2,}|-\.+-+|-\.+|\.{1,16}-+|~{3,}(?![>xo]?~))((?<!~)[>xo])?/.exec(rest)
     if (!m) return null
     let raw = m[0]
     this.pos += raw.length
-    const startDec: string | null = m[1] ?? null
+    let startDec: string | null = m[1] ?? null
     let endDec: string | null = m[3] ?? null
     const body = m[2]
 
@@ -316,26 +518,29 @@ class LineParser {
     }
 
     // mid-label form: `-- text -->`, `== text ==>`, `-. text .->`
-    if (!endDec && /^(-{2}|={2}|-\.+-*)$/.test(body) && this.text[this.pos] === ' ') {
-      const closeRe =
-        body[0] === '='
-          ? /\s(={2,}(>|x|o)?)/
-          : body.includes('.')
-            ? /\s((?:\.*-+)?\.+->|\.+-+(>|x|o)?|\.->)/
-            : /\s(-{2,}(>|x|o)?)/
-      const tail = this.text.slice(this.pos, this.end)
-      const cm = this.closersNotAhead.has(closeRe.source) ? null : closeRe.exec(tail)
-      if (!cm) this.closersNotAhead.add(closeRe.source)
-      if (cm && cm.index >= 0) {
-        const lStart = this.pos + 1
-        const lEnd = this.pos + cm.index
-        if (lEnd > lStart - 1) {
-          setParsedLabel(lStart, lEnd)
-          const closeRaw = cm[1]
-          this.pos = this.pos + cm.index + cm[0].length
-          endDec = /[>xo]$/.test(closeRaw) ? closeRaw[closeRaw.length - 1] : null
-        }
+    if (!endDec && /^(?:--|==|-\.+)$/.test(body)) {
+      this.skipWs()
+      const textEnd = this.text[this.pos] === '"' ? this.text.indexOf('"', this.pos + 1) : this.pos
+      if (textEnd < 0) return null
+      const mark = body[1] === '.' ? '.-' : body
+      let close = this.text.indexOf(mark, textEnd)
+      if (close < 0 || close >= this.end) {
+        this.closer = LINK_CLOSERS[mark]
+        return null
       }
+      while (mark === '.-' && this.text[close - 1] === '.') close--
+      const closing = /^(?:-{2,}[>xo-]|={2,}[>xo=]|\.+-[>xo]?)/.exec(this.text.slice(close, this.end))?.[0]
+      if (!closing) return null
+      let labelEnd = close
+      if (mark === '.-' && this.text[labelEnd - 1] === '-') labelEnd--
+      const head = /[<xo]/.exec(this.text[labelEnd - 1])?.[0]
+      if (head) labelEnd--
+      while (labelEnd > this.pos && /\s/.test(this.text[labelEnd - 1])) labelEnd--
+      if (labelEnd <= this.pos) return null
+      setParsedLabel(this.pos, labelEnd)
+      startDec ??= head ?? null
+      this.pos = close + closing.length
+      endDec = /[>xo]$/.exec(closing)?.[0] ?? null
     }
 
     // pipe label form: `-->|text|`
@@ -360,11 +565,13 @@ class LineParser {
       d === '>' ? 'arrow' : d === 'x' ? 'cross' : d === 'o' ? 'circle' : 'open'
 
     return {
+      id: prefix?.[1] ?? null,
+      prefixSpan,
       span: { start: this.abs(start), end: this.abs(this.pos) },
       raw,
       line,
       arrowEnd: dec(endDec),
-      arrowStart: startDec ? (startDec === '<' ? 'arrow' : dec(startDec)) : 'open',
+      arrowStart: startDec === (endDec === '>' ? '<' : endDec) ? dec(endDec) : 'open',
       label,
       labelSpan,
       labelQuoted,
@@ -387,8 +594,10 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
     p.pos = line.text.indexOf('subgraph') + 'subgraph'.length
     p.skipWs()
     const idStart = p.pos
-    while (p.pos < p.end && /[^\s[]/.test(line.text[p.pos])) p.pos++
-    const id = line.text.slice(idStart, p.pos)
+    const quoteEnd = line.text[idStart] === '"' ? line.text.indexOf('"', idStart + 1) : -1
+    const bracket = line.text.indexOf('[', Math.max(idStart, quoteEnd))
+    p.pos = bracket === -1 ? p.end : Math.min(bracket, p.end)
+    const id = line.text.slice(idStart, p.pos).trimEnd()
     let title: string | null = null
     let titleSpan: Span | null = null
     p.skipWs()
@@ -411,7 +620,7 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
   if (/^classDef\b/.test(t)) return { kind: 'classDef', lineIndex, ids: [], idsSpan: null }
   if (/^linkStyle\b/.test(t)) return { kind: 'linkStyle', lineIndex, ids: [], idsSpan: null }
 
-  const classM = /^class\s+([A-Za-z0-9_.,]+(?:\s+[A-Za-z0-9_.,]+)*?)\s+([A-Za-z0-9_-]+)\s*(?:;\s*)?$/.exec(t)
+  const classM = /^class\s+([^\s;]+(?:\s+[^\s;]+)*?)\s+([A-Za-z0-9_-]+)\s*(?:;\s*)?$/.exec(t)
   if (classM) {
     const ids = classM[1].split(',').map((s) => s.trim()).filter(Boolean)
     const listStart = line.text.indexOf(classM[1])
@@ -423,39 +632,15 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
     }
   }
 
-  const styleM = /^style\s+([A-Za-z0-9_.]+)\b/.exec(t)
+  const styleM = /^style\s+([^\s;]+)/.exec(t)
   if (styleM) return { kind: 'style', lineIndex, ids: [styleM[1]], idsSpan: null }
 
-  const clickM = /^click\s+([A-Za-z0-9_.]+)\b/.exec(t)
+  const clickM = /^click\s+([^\s;]+)/.exec(t)
   if (clickM) return { kind: 'click', lineIndex, ids: [clickM[1]], idsSpan: null }
 
   // chain (nodes and edges)
-  const p = new LineParser(line)
-  const groups: NodeRef[][] = []
-  const edges: EdgeSeg[] = []
-  const first = p.parseGroup()
-  if (first) {
-    groups.push(first)
-    let ok = true
-    while (true) {
-      p.skipWs()
-      if (p.atEnd()) break
-      const edge = p.parseEdge()
-      if (!edge) {
-        ok = false
-        break
-      }
-      p.skipWs()
-      const g = p.parseGroup()
-      if (!g) {
-        ok = false
-        break
-      }
-      edges.push(edge)
-      groups.push(g)
-    }
-    if (ok) return { kind: 'chain', lineIndex, groups, edges }
-  }
+  const chain = new LineParser(line).parseChain()
+  if (chain) return { kind: 'chain', lineIndex, ...chain }
 
   return { kind: 'unknown', lineIndex, ids: [], idsSpan: null }
 }

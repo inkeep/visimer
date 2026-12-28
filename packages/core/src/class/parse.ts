@@ -1,3 +1,4 @@
+import { labelDisplayText } from '../flowchart/label'
 import type { LineInfo, Span } from '../types'
 
 /** mermaid class relation operators, longest-first for unambiguous matching */
@@ -19,6 +20,7 @@ export const RELATION_OPS = [
 ] as const
 
 export type RelationOp = (typeof RELATION_OPS)[number]
+export type RelationArrow = `${'' | '<|' | '*' | 'o' | '<' | '()'}${'--' | '..'}${'' | '|>' | '*' | 'o' | '>' | '()'}`
 
 export interface ClRelationStmt {
   kind: 'relation'
@@ -27,7 +29,7 @@ export interface ClRelationStmt {
   sourceSpan: Span
   target: string
   targetSpan: Span
-  op: RelationOp
+  op: RelationArrow
   opSpan: Span
   label: string | null
   labelSpan: Span | null
@@ -47,6 +49,7 @@ export interface ClClassDeclStmt {
   label: string | null
   labelSpan: Span | null
   opensBlock: boolean
+  body: Span | null
 }
 
 export interface ClMemberStmt {
@@ -66,23 +69,29 @@ export interface ClSimpleStmt {
 
 export type ClStmt = ClRelationStmt | ClClassDeclStmt | ClMemberStmt | ClSimpleStmt
 
-const ID = String.raw`[\w.~]+`
-const OP_ALT = RELATION_OPS.map((o) => o.replace(/[|*.]/g, (c) => `\\${c}`)).join('|')
+const CIRCLE = String.raw`(?<!\w)o(?!\w)`
+const PLAIN = String.raw`(?:(?!${CIRCLE})[\p{L}\p{N}_.]|-(?![-.]))+`
+export const CLASS_NAME = '(?:`[^`\\n]+`|' + PLAIN + ')(?:~[^~\\n]*~)?'
+const ID = CLASS_NAME
+const OP_ALT = String.raw`(?:<\||\*|${CIRCLE}|<|\(\))?(?:--|\.\.)(?:\|>|\*|${CIRCLE}|>|\(\))?`
 const RELATION_RE = new RegExp(
-  String.raw`^(${ID})\s*(?:"([^"]*)"\s*)?(${OP_ALT})\s*(?:"([^"]*)"\s*)?(${ID})\s*(?::\s*((?:\S.*)?))?$`,
+  String.raw`(${ID})\s*(?:"([^"]*)"\s*)?(${OP_ALT})\s*(?:"([^"]*)"\s*)?(${ID})\s*(?::\s*((?:\S.*)?))?$`,
+  'uy',
 )
-const CLASS_DECL_RE = /^class\s+([\w.~]+)(?:\["([^"]*)"\])?\s*(?:(\{)\s*)?$/
-const MEMBER_ONELINE_RE = /^([\w.~]+)\s*:\s*(\S.*)$/
+const CLASS_DECL_RE = new RegExp(String.raw`^class\s+(${ID})(?:\["([^"]*)"\])?(?::::[\w-]+)?(?:\s*<<[^<>]+>>)?\s*(?:(\{)(?:([^{}]*)(\}))?\s*)?$`, 'u')
+const MEMBER_ONELINE_RE = new RegExp(String.raw`^(${ID})\s*:\s*(\S.*)$`, 'u')
+const ANNOTATION_RE = new RegExp(String.raw`^<<\s*(\w+)\s*>>\s*(${ID})$`, 'u')
+const NOTE_FOR_RE = new RegExp(String.raw`^note\s+for\s+(${ID})\s+(?:"([^"]*)")?`, 'iu')
 
-const SOURCE_RUN_RE = new RegExp(`^${ID}`)
-const SINGLE_RUN_RE = new RegExp(String.raw`^${ID}\s*(?::.*)?$`)
-const MAX_OP_LENGTH = Math.max(...RELATION_OPS.map((op) => op.length))
+const PLAIN_RUN_RE = new RegExp('^' + PLAIN, 'u')
+const SINGLE_RUN_RE = new RegExp(String.raw`^${ID}\s*(?::.*)?$`, 'u')
+const MAX_OP_LENGTH = 6
 
 function matchRelation(trimmed: string): RegExpExecArray | null {
-  const run = SOURCE_RUN_RE.exec(trimmed)
-  if (!run) return null
-  const settled = SINGLE_RUN_RE.test(trimmed) ? 0 : Math.max(0, run[0].length - MAX_OP_LENGTH)
-  const rel = RELATION_RE.exec(trimmed.slice(settled))
+  const run = PLAIN_RUN_RE.exec(trimmed)
+  const settled = !run || SINGLE_RUN_RE.test(trimmed) ? 0 : Math.max(0, run[0].length - MAX_OP_LENGTH)
+  RELATION_RE.lastIndex = settled
+  const rel = RELATION_RE.exec(trimmed)
   if (rel) rel[1] = trimmed.slice(0, settled) + rel[1]
   return rel
 }
@@ -90,6 +99,16 @@ function matchRelation(trimmed: string): RegExpExecArray | null {
 function span(line: LineInfo, relStart: number, relEnd: number): Span {
   return { start: line.start + relStart, end: line.start + relEnd }
 }
+
+export function className(token: string) {
+  const name = token.startsWith('`') ? token.slice(1, token.indexOf('`', 1)) : token
+  const generic = name.indexOf('~')
+  return generic > 0 ? name.slice(0, generic) : name
+}
+
+const nameStart = (token: string) => (token.startsWith('`') ? 1 : 0)
+
+export const closesBlock = (text: string) => text.trimEnd().endsWith('}')
 
 export function parseClassStatement(line: LineInfo, inBlockOf: string | null): ClStmt {
   const raw = line.text
@@ -100,27 +119,32 @@ export function parseClassStatement(line: LineInfo, inBlockOf: string | null): C
   if (inBlockOf !== null) {
     if (t === '}') return { kind: 'blockClose', lineIndex, parts: [] }
     // any other line inside a class block is a member (annotations included)
-    if (/^<<\w+>>$/.test(t)) return { kind: 'annotation', lineIndex, parts: [t] }
-    return { kind: 'member', lineIndex, classId: null, text: t, textSpan: span(line, indent, raw.length) }
+    const text = closesBlock(raw) ? t.slice(0, -1).trimEnd() : t
+    if (/^<<[^<>]+>>$/.test(text)) return { kind: 'annotation', lineIndex, parts: [text] }
+    return { kind: 'member', lineIndex, classId: null, text, textSpan: span(line, indent, closesBlock(raw) ? indent + text.length : raw.length) }
   }
 
   if (t === '}') return { kind: 'blockClose', lineIndex, parts: [] }
   if (/^direction\s+(TB|TD|BT|RL|LR)\s*$/.test(t)) return { kind: 'direction', lineIndex, parts: [t.split(/\s+/)[1]] }
-  if (/^note\b/i.test(t)) return { kind: 'note', lineIndex, parts: [] }
-  if (/^(classDef|style|cssClass|click|callback|link|namespace)\b/.test(t)) {
+  if (/^note\b/i.test(t)) {
+    const owner = NOTE_FOR_RE.exec(t)
+    return { kind: 'note', lineIndex, parts: owner ? [className(owner[1]), labelDisplayText(owner[2] ?? '')] : [] }
+  }
+  if (/^(classDef|style|cssClass|click|callback|link|namespace)\b|^acc(?:Title|Descr)\s*(?::|\{)/.test(t)) {
     return { kind: 'passthrough', lineIndex, parts: [] }
   }
-  const anno = /^<<(\w+)>>\s+([\w.~]+)$/.exec(t)
-  if (anno) return { kind: 'annotation', lineIndex, parts: [anno[1], anno[2]] }
+  const anno = ANNOTATION_RE.exec(t)
+  if (anno) return { kind: 'annotation', lineIndex, parts: [anno[1], className(anno[2])] }
 
   const decl = CLASS_DECL_RE.exec(t)
   if (decl) {
-    const id = decl[1]
-    const idStart = raw.indexOf(id, indent + 5)
+    const id = className(decl[1])
+    const idStart = raw.indexOf(decl[1], indent + 5) + nameStart(decl[1])
+    const bodyEnd = raw.lastIndexOf('}')
     let label: string | null = null
     let labelSpan: Span | null = null
     if (decl[2] !== undefined) {
-      const lStart = raw.indexOf('"', idStart + id.length) + 1
+      const lStart = raw.indexOf('"', idStart - nameStart(decl[1]) + decl[1].length) + 1
       label = decl[2]
       labelSpan = span(line, lStart, lStart + decl[2].length)
     }
@@ -131,16 +155,19 @@ export function parseClassStatement(line: LineInfo, inBlockOf: string | null): C
       idSpan: span(line, idStart, idStart + id.length),
       label,
       labelSpan,
-      opensBlock: !!decl[3],
+      opensBlock: !!decl[3] && !decl[5],
+      body: decl[5] ? span(line, bodyEnd - decl[4].length, bodyEnd) : null,
     }
   }
 
   const rel = matchRelation(t)
   if (rel) {
-    const [, source, srcCard, opRaw, tgtCard, target, labelRaw] = rel
-    const srcStart = indent + t.indexOf(source)
+    const [, sourceToken, srcCard, opRaw, tgtCard, targetToken, labelRaw] = rel
+    const source = className(sourceToken)
+    const target = className(targetToken)
+    const srcStart = indent + t.indexOf(sourceToken) + nameStart(sourceToken)
     let sourceCardSpan: Span | null = null
-    let searchFrom = srcStart + source.length
+    let searchFrom = srcStart - nameStart(sourceToken) + sourceToken.length
     if (srcCard !== undefined) {
       const q = raw.indexOf(`"${srcCard}"`, searchFrom)
       sourceCardSpan = span(line, q + 1, q + 1 + srcCard.length)
@@ -154,11 +181,11 @@ export function parseClassStatement(line: LineInfo, inBlockOf: string | null): C
       targetCardSpan = span(line, q + 1, q + 1 + tgtCard.length)
       searchFrom = q + tgtCard.length + 2
     }
-    const tgtStart = raw.indexOf(target, searchFrom)
+    const tgtStart = raw.indexOf(targetToken, searchFrom) + nameStart(targetToken)
     let label: string | null = null
     let labelSpan: Span | null = null
     if (labelRaw !== undefined) {
-      const colon = raw.indexOf(':', tgtStart + target.length)
+      const colon = raw.indexOf(':', tgtStart - nameStart(targetToken) + targetToken.length)
       label = raw.slice(colon + 1).trim()
       labelSpan = span(line, colon + 1, raw.length)
     }
@@ -169,13 +196,13 @@ export function parseClassStatement(line: LineInfo, inBlockOf: string | null): C
       sourceSpan: span(line, srcStart, srcStart + source.length),
       target,
       targetSpan: span(line, tgtStart, tgtStart + target.length),
-      op: opRaw as RelationOp,
+      op: opRaw as RelationArrow,
       opSpan: span(line, opStart, opStart + opRaw.length),
       label,
       labelSpan,
-      sourceCard: srcCard ?? null,
+      sourceCard: srcCard === undefined ? null : labelDisplayText(srcCard),
       sourceCardSpan,
-      targetCard: tgtCard ?? null,
+      targetCard: tgtCard === undefined ? null : labelDisplayText(tgtCard),
       targetCardSpan,
     }
   }
@@ -186,7 +213,7 @@ export function parseClassStatement(line: LineInfo, inBlockOf: string | null): C
     return {
       kind: 'member',
       lineIndex,
-      classId: member[1],
+      classId: className(member[1]),
       text: member[2].trim(),
       textSpan: span(line, colon + 1, raw.length),
     }

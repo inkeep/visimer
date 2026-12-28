@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { MermaidWysiwygEditor, parse, type ParseResult } from '../src'
+import { MermaidWysiwygEditor, parse, type EditorOp, type ParseResult } from '../src'
+import { statements } from './statements'
+
+interface CpuTime { user: number; system: number }
+declare const process: { threadCpuUsage(since?: CpuTime): CpuTime }
 
 const BUDGET_MS = 1000
 const TAB = '\t'
@@ -27,6 +31,7 @@ const longLines: Array<[name: string, graph: keyof ParseResult, header: string, 
   ['class relation label with a carriage return', 'classGraph', 'classDiagram', `a --> b :${TAB.repeat(100000)}c\rd`],
   ['class declaration', 'classGraph', 'classDiagram', `class a${TAB.repeat(100000)}b`],
   ['class member with a carriage return', 'classGraph', 'classDiagram', `a :${TAB.repeat(100000)}b\rc`],
+  ['class method with a carriage return', 'classGraph', 'classDiagram', `a : go()${' '.repeat(100000)}b\rc`],
   ['entity declaration', 'er', 'erDiagram', `a${TAB.repeat(100000)}b`],
   ['entity relation', 'er', 'erDiagram', `${'oo--'.repeat(50000)}!`],
   ['entity relation label with a carriage return', 'er', 'erDiagram', `a ||--o{ b :${TAB.repeat(100000)}c\rd`],
@@ -36,9 +41,10 @@ const longLines: Array<[name: string, graph: keyof ParseResult, header: string, 
 ]
 
 function elapsed(run: () => void): number {
-  const started = Date.now()
+  const started = process.threadCpuUsage()
   run()
-  return Date.now() - started
+  const { user, system } = process.threadCpuUsage(started)
+  return (user + system) / 1000
 }
 
 describe('long statement lines', () => {
@@ -58,6 +64,82 @@ describe('long statement lines', () => {
     const editor = new MermaidWysiwygEditor({ code: `flowchart TD\n  A --> B\n${text}x` })
     expect(elapsed(() => editor.dispatch({ type: 'setFlowCurve', value: 'linear' }))).toBeLessThan(BUDGET_MS)
     expect(editor.code).toContain("'curve': 'linear'")
+  })
+})
+
+describe.each(Object.entries(statements))('a long run anywhere in a %s statement', (_type, [header, lines]) => {
+  const boundaries = (line: string) => Array.from({ length: line.length + 1 }, (_, at) => at)
+    .filter((at) => !/^\w\w$/.test(line.slice(Math.max(0, at - 1), at + 1)))
+
+  it.each(lines)('reads %s promptly', (line) => {
+    for (const size of [1000, 20000]) {
+      const spent = elapsed(() => {
+        for (const at of boundaries(line)) {
+          for (const run of [' ', '"', '~', '-', '[', 'a']) {
+            const start = `${header}\n${line.slice(0, at)}${run.repeat(size)}`
+            for (const end of [line.slice(at), `${line.slice(at)}\rb`, '!']) parse(start + end)
+          }
+        }
+      })
+      expect(spent).toBeLessThan(BUDGET_MS)
+    }
+  })
+})
+
+describe('many lines that leave something open', () => {
+  it.each(['A@{"\\"', 'A@{', 'A["x', 'A -->', 'A -->|x', 'A -->|', 'B -- "x', '| B -->', 'A -- x', 'x --> A -- y', 'A == x', 'A -. x', 'A[x', 'x] --> A[y', 'A>x'])('opens a flowchart of 10,000 lines of %s promptly', (line) => {
+    const code = `flowchart LR\n${Array.from({ length: 10000 }, () => line).join('\n')}`
+    expect(elapsed(() => parse(code))).toBeLessThan(BUDGET_MS)
+  })
+})
+
+describe('operations on a diagram of 2,000 lines', () => {
+  const ring = (header: string, row: (from: string, to: string) => string, ...extra: string[]) =>
+    [header, ...extra, ...Array.from({ length: 2000 }, (_, i) => row(`n${i}`, `n${(i + 1) % 2000}`))].join('\n')
+  const rows = (header: string, row: (i: number) => string) => [header, ...Array.from({ length: 2000 }, (_, i) => row(i))].join('\n')
+
+  const cases: Array<[name: string, code: string, op: EditorOp]> = [
+    ['delete a class', ring('classDiagram', (a, b) => `${a}~T~ --> ${b} : x`), { type: 'cl.deleteClass', id: 'n5' }],
+    ['rename a class', ring('classDiagram', (a, b) => `${a}~T~ --> ${b} : x`), { type: 'cl.renameClass', id: 'n5', name: 'Van' }],
+    ['connect a class', ring('classDiagram', (a, b) => `${a}~T~ --> ${b} : x`), { type: 'cl.connect', source: 'n5', target: 'n900' }],
+    ['delete an entity', ring('erDiagram', (a, b) => `"${a}":::hot ||--|| "${b}" : x`), { type: 'er.deleteEntity', id: 'n5' }],
+    ['rename an entity', ring('erDiagram', (a, b) => `"${a}":::hot ||--|| "${b}" : x`), { type: 'er.renameEntity', id: 'n5', name: 'Big van' }],
+    ['delete a state', ring('stateDiagram-v2', (a, b) => `${a}:::hot --> ${b} : x`), { type: 'st.deleteState', id: 'n5' }],
+    ['reverse a transition', ring('stateDiagram-v2', (a, b) => `${a}:::hot --> ${b} : x`), { type: 'st.reverseTransition', transId: 'trans:n5->n6#0' }],
+    ['delete a participant', ring('sequenceDiagram', (a, b) => `${a}->>${b}: x`), { type: 'seq.deleteParticipant', id: 'n5' }],
+    ['rename a participant', ring('sequenceDiagram', (a, b) => `${a}->>${b}: x`), { type: 'seq.renameParticipant', id: 'n5', name: 'Van' }],
+    ['delete a node', ring('flowchart LR', (a, b) => `${a} --> ${b}`), { type: 'deleteNode', id: 'n5' }],
+    ['connect a node', ring('flowchart LR', (a, b) => `${a} --> ${b}`), { type: 'connect', source: 'n5', target: 'n900' }],
+    ['delete a requirement', ring('requirementDiagram', (a, b) => `${a} - traces -> ${b}`, 'requirement n5 {', 'id: 1', '}'), { type: 'li.deleteItem', itemId: 'item:1' }],
+    ['rename a requirement', ring('requirementDiagram', (a, b) => `${a} - traces -> ${b}`, 'requirement n5 {', 'id: 1', '}'), { type: 'li.setLabel', itemId: 'item:1', label: 'Goal' }],
+    ['delete a block', ring('block-beta', (a, b) => `${a} --> ${b}`, 'n5', 'n6'), { type: 'li.deleteItem', itemId: 'item:1' }],
+    ['delete a card', rows('kanban', (i) => (i ? `  n${i}[Card ${i}]` : 'col[Column]')), { type: 'li.deleteItem', itemId: 'item:5' }],
+    ['delete a service', ring('architecture-beta', (a, b) => `${a}:R -- L:${b}`, 'service n5(server)[Five]'), { type: 'li.deleteItem', itemId: 'item:1' }],
+    ['rename a Sankey node', ring('sankey-beta', (a, b) => `${a},${b},10`), { type: 'li.setLabel', itemId: 'item:6', label: 'Van' }],
+  ]
+
+  it.each(cases)('%s promptly', (_name, code, op) => {
+    const editor = new MermaidWysiwygEditor({ code })
+    let result: unknown = null
+    expect(elapsed(() => (result = editor.dispatch(op)))).toBeLessThan(BUDGET_MS)
+    expect(result).not.toBeNull()
+  })
+
+  const gap = ' '.repeat(20000)
+  const long: Array<[name: string, code: string, op: EditorOp]> = [
+    ['a destroy line', `sequenceDiagram\nA->>B: x\ndestroy C${gap}!\nlinks C${gap}!`, { type: 'seq.renameParticipant', id: 'A', name: 'Van' }],
+    ['a requirement relation', `requirementDiagram\nrequirement a {\n}\nb${gap}! - x\nclass b${gap},c`, { type: 'li.setLabel', itemId: 'item:1', label: 'Goal' }],
+    ['a class annotation', `classDiagram\nclass A${gap}\nA --> B`, { type: 'cl.setAnnotation', id: 'A', annotation: 'interface' }],
+    ['a state style line', `stateDiagram-v2\nA --> B\nclass A,B${gap}hot\nstyle A,B${gap}fill:red`, { type: 'st.deleteState', id: 'A' }],
+    ['a link style', `flowchart LR\nA --> B\nlinkStyle 0 stroke:red${gap},x:y;${gap}`, { type: 'setEdgeColor', edgeId: 'edge:A->B#0', value: 'blue' }],
+    ['a node style', `flowchart LR\nA --> B\nstyle A fill:red${gap},x:y;${gap}`, { type: 'setNodeColor', id: 'A', prop: 'fill', value: 'blue' }],
+    ['a spaced participant name', 'sequenceDiagram\nBig box->>B: x', { type: 'seq.renameParticipant', id: 'Big box', name: 'a-'.repeat(20000) + '!' }],
+    ['a branch setting', `---\nconfig:\n  gitGraph:\n    mainBranchName: a${gap}b\n---\ngitGraph\ncommit\nbranch dev`, { type: 'li.setLabel', itemId: 'item:7', label: 'van' }],
+  ]
+
+  it.each(long)('edits a diagram with a long run in %s promptly', (_name, code, op) => {
+    const editor = new MermaidWysiwygEditor({ code })
+    expect(elapsed(() => editor.dispatch(op))).toBeLessThan(BUDGET_MS)
   })
 })
 
@@ -89,7 +171,9 @@ describe('statement boundaries', () => {
     ['participant A   as   Alice Smith ;', 'A', 'Alice Smith', 'participant'],
     ['participant A as B as C', 'A', 'B as C', 'participant'],
     ['participant A@{ "type" : "queue" }', 'A', 'A', 'queue'],
-    ['participant A as Alice @{ "type" : "queue" } ;', 'A', 'Alice', 'queue'],
+    ['participant A as Alice @{ "type" : "queue" } ;', 'A', 'Alice @{ "type" : "queue" }', 'participant'],
+    ['participant A as Main store@{ "type": "queue" }', 'A', 'Main store@{ "type": "queue" }', 'participant'],
+    ['participant A@{ "type": "queue" } as Main store', 'A', 'Main store', 'queue'],
     ['actor A@{ "note" : "x as y" }', 'A', 'A', 'actor'],
   ])('reads %s', (line, id, label, ptype) => {
     const [participant] = parse(`sequenceDiagram\n  ${line}`).sequence!.participants
@@ -104,7 +188,7 @@ describe('statement boundaries', () => {
 
   it.each([
     ['CUSTOMER ||--o{ ORDER : places', 'CUSTOMER', 'ORDER'],
-    ['foo--oobar : x', 'f', 'bar'],
+    ['zoo}o--o{oops : x', 'zoo', 'oops'],
     ['CUSTOMER||--o{ORDER : places', 'CUSTOMER', 'ORDER'],
   ])('splits the entity relation %s', (line, source, target) => {
     const [relation] = parse(`erDiagram\n  ${line}`).er!.relations
@@ -112,10 +196,17 @@ describe('statement boundaries', () => {
   })
 
   it('locates the id, alias and attributes in the source', () => {
-    const code = 'sequenceDiagram\n  participant A  as  Alice  @{ "type" : "queue" } ;'
-    const { decl } = parse(code).sequence!.participants[0]
-    const text = (span: { start: number; end: number } | null) => span && code.slice(span.start, span.end)
-    expect([text(decl!.idSpan), text(decl!.aliasSpan), text(decl!.attrsSpan)]).toEqual([
+    const text = (code: string, span: { start: number; end: number } | null) => span && code.slice(span.start, span.end)
+    const after = 'sequenceDiagram\n  participant A  as  Alice  @{ "type" : "queue" } ;'
+    const trailing = parse(after).sequence!.participants[0].decl!
+    expect([text(after, trailing.idSpan), text(after, trailing.aliasSpan), text(after, trailing.attrsSpan)]).toEqual([
+      'A',
+      'Alice  @{ "type" : "queue" }',
+      null,
+    ])
+    const before = 'sequenceDiagram\n  participant A@{ "type" : "queue" }  as  Alice ;'
+    const leading = parse(before).sequence!.participants[0].decl!
+    expect([text(before, leading.idSpan), text(before, leading.aliasSpan), text(before, leading.attrsSpan)]).toEqual([
       'A',
       'Alice',
       '@{ "type" : "queue" }',

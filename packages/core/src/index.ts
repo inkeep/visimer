@@ -1,3 +1,5 @@
+export type { IdRemap } from './identity'
+export { editLabelSource, labelDisplayText } from './flowchart/label'
 export * from './types'
 export { bindTextPane, type TextPaneAdapter, type TextPaneBinding } from './textpane'
 export { DIAGRAM_TYPES, detectDiagramType } from './registry'
@@ -16,17 +18,19 @@ export {
 } from './flowchart/parse'
 export {
   buildFlowGraph,
+  edgeAnimationFor,
   entitySpans,
   entityAtOffset,
   type FlowGraph,
   type FlowNode,
   type FlowEdge,
+  type FlowMetadata,
   type FlowSubgraph,
 } from './flowchart/graph'
 export {
   compileFlowchartOp,
   type FlowchartOp,
-  type OpResult,
+  type CompiledOp,
   type EdgeAnimation,
   type FlowCurve,
 } from './flowchart/ops'
@@ -34,8 +38,10 @@ export {
   parseSequenceStatement,
   PARTICIPANT_TYPES,
   MESSAGE_OPS,
+  MESSAGE_ARROWS,
   type ParticipantType,
   type MessageOp,
+  type MessageArrow,
   type NotePlacement,
   type SeqStmt,
   type SeqMessageStmt,
@@ -57,10 +63,13 @@ export {
   stateEntitySpans,
   stateEntityAt,
   type StateGraph,
+  type StDescription,
   type StState,
+  type StNote,
   type StTransition,
 } from './state/graph'
 export { compileStateOp, type StateOp, type StateType } from './state/ops'
+export { classMemberDisplayText } from './class/member'
 export { parseClassStatement, RELATION_OPS, type RelationOp, type ClStmt } from './class/parse'
 export {
   buildClassGraph,
@@ -72,6 +81,7 @@ export {
   type ClMember,
 } from './class/graph'
 export { compileClassOp, type ClassOp } from './class/ops'
+export type { ErAttributeCell } from './er/attribute'
 export { parseErStatement, type ErStmt } from './er/parse'
 export { buildErGraph, erEntitySpans, erEntityAt, type ErGraph, type ErEntity, type ErRelation } from './er/graph'
 export { compileErOp, cardinalityFromGlyph, type ErOp, type ErCardinality } from './er/ops'
@@ -91,7 +101,10 @@ export {
   type ChangeEvent,
   type SelectionEvent,
   type EditorOptions,
+  type EditSession,
+  type StagedWrite,
   type EditorOp,
+  type OpResult,
 } from './editor'
 export {
   buildGanttGraph,
@@ -102,6 +115,7 @@ export {
   type GanttTask,
   type GanttOp,
 } from './gantt/index'
+export { parseSankeyRow, requirementEnds, requirementName } from './lineitems/label'
 export {
   buildLineItemsGraph,
   compileLineItemOp,

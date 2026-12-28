@@ -1,3 +1,4 @@
+import { labelDisplayText } from '../flowchart/label'
 import type { LineInfo, Span } from '../types'
 import {
   parseSequenceStatement,
@@ -15,6 +16,7 @@ export interface SeqParticipant {
   /** display label (alias if declared) */
   label: string
   ptype: ParticipantType
+  refLines: number[]
   /** declaration statement, if explicitly declared */
   decl: SeqParticipantStmt | null
   /** left-to-right order as mermaid will render it (first mention) */
@@ -54,6 +56,7 @@ export function buildSequenceGraph(lines: LineInfo[], headerIndex: number): Sequ
         id,
         label: id,
         ptype: 'participant',
+        refLines: [],
         decl: null,
         order: participants.size,
       }
@@ -68,6 +71,7 @@ export function buildSequenceGraph(lines: LineInfo[], headerIndex: number): Sequ
       continue
     }
     const stmt = parseSequenceStatement(line)
+    if (stmt.kind === 'message' || stmt.kind === 'note') stmt.text = labelDisplayText(stmt.text)
     statements.set(line.index, stmt)
     lastContentLine = line.index
 
@@ -76,18 +80,18 @@ export function buildSequenceGraph(lines: LineInfo[], headerIndex: number): Sequ
         const p = touch(stmt.id)
         p.decl = stmt
         p.ptype = stmt.ptype
-        if (stmt.alias) p.label = stmt.alias
-        lastDeclLine = stmt.lineIndex
+        if (stmt.alias) p.label = labelDisplayText(stmt.alias)
+        if (!stmt.created) lastDeclLine = stmt.lineIndex
         break
       }
       case 'message': {
-        touch(stmt.source)
-        touch(stmt.target)
+        touch(stmt.source).refLines.push(line.index)
+        touch(stmt.target).refLines.push(line.index)
         events.push({ kind: 'message', entityId: `event:${stmt.lineIndex}`, lineIndex: stmt.lineIndex, stmt })
         break
       }
       case 'note': {
-        for (const t of stmt.targets) touch(t)
+        for (const t of stmt.targets) touch(t).refLines.push(line.index)
         events.push({ kind: 'note', entityId: `event:${stmt.lineIndex}`, lineIndex: stmt.lineIndex, stmt })
         break
       }

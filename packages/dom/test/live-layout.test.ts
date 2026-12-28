@@ -86,12 +86,18 @@ describe('transplantGeometry', () => {
       diagram({ aLabel: 'Write a doc and', bLabel: 'Finish', width: 360, edge: 'M120,35L270,35' }),
     )
     const nodeA = live.querySelector('g.node')!
+    const edge = live.querySelector<SVGElement>('path.flowchart-link')!
+    edge.style.stroke = 'red'
+    edge.style.strokeDasharray = '0 0 116 4'
+    fresh.querySelector<SVGElement>('path.flowchart-link')!.style.strokeDasharray = '0 0 146 4'
     nodeA.querySelector('rect')!.setAttribute('width', '95')
     nodeA.querySelector('foreignObject')!.parentElement!.setAttribute('transform', 'translate(-50, -12) translate(-30, -12)')
 
     expect(transplantGeometry(live, fresh, editing)).toBe(true)
 
     expect(live.getAttribute('viewBox')).toBe('0 0 360 70')
+    expect(edge.style.strokeDasharray).toBe('0 0 146 4')
+    expect(edge.style.stroke).toBe('red')
     expect(live.querySelector('path.flowchart-link')!.getAttribute('d')).toBe('M120,35L270,35')
     expect(overlay.getAttribute('d')).toBe('M120,35L270,35')
     expect(nodeA.querySelector('rect')!.getAttribute('width')).toBe('80')
@@ -101,6 +107,21 @@ describe('transplantGeometry', () => {
     expect(editing.getAttribute('contenteditable')).toBe('true')
     expect(editing.style.whiteSpace).toBe('nowrap')
     expect(live.querySelectorAll('.nodeLabel p')[1].textContent).toBe('Finish')
+  })
+
+  it('leaves unchanged text runs, paths and attributes untouched on a typing frame', () => {
+    const { live, editing } = liveDiagram()
+    const caption = document.createElementNS(SVG_NS, 'text')
+    caption.textContent = 'Still here'
+    live.append(caption)
+    const fresh = live.cloneNode(true)
+    if (!(fresh instanceof SVGSVGElement)) throw Error('Missing diagram')
+    const observer = new MutationObserver(() => {})
+    observer.observe(live, { subtree: true, childList: true, attributes: true })
+    expect(transplantGeometry(live, fresh, editing)).toBe(true)
+    const mutations = observer.takeRecords()
+    observer.disconnect()
+    expect(mutations.map(record => record.attributeName ?? record.type)).toEqual([])
   })
 
   it('changes nothing when the fresh render has a different shape', () => {
@@ -130,31 +151,28 @@ describe('applyLiveLayout', () => {
     const labelBox = nodeA.querySelector('foreignObject')!
     const attrsOf = (el: Element, names: string[]) => new Map(names.map((n) => [n, el.getAttribute(n)]))
     const layout = {
-      svg,
       span: { x0: 10, x1: 90, y0: 8, y1: 62 },
-      viewBox: { x: 0, y: 0, width: 300, height: 70 },
       labelGroup: { el: labelGroup, transform: labelGroup.getAttribute('transform'), parentScaleX: 1, parentScaleY: 1 },
       labelBox: { el: labelBox, width: 60, height: 24, scaleX: 1, scaleY: 1 },
-      rigid: [{ el: svg.querySelector('#b')!, transform: 'translate(250, 35)', cx: 250, cy: 35, parentScaleX: 1, parentScaleY: 1 }],
       shapes: [
         { el: rect, frame: { a: 1, d: 1, e: 50, f: 35 }, attrs: attrsOf(rect, ['x', 'y', 'width', 'height']) },
-        { el: edge, frame: { a: 1, d: 1, e: 100, f: 0 }, attrs: attrsOf(edge, ['d']) },
       ],
     } as unknown as LiveLayout
     return { svg, layout, rect, edge, labelGroup, labelBox }
   }
 
-  it('widens the edited shape around its centre and moves the rest of the diagram apart', () => {
+  it('widens the edited shape without moving neighbors, paths or the viewport before render', () => {
     const { svg, layout, rect, edge, labelGroup, labelBox } = handBuiltLayout()
+    const path = edge.getAttribute('d')
     applyLiveLayout(layout, 40, 0)
 
-    expect(svg.getAttribute('viewBox')).toBe('-20 0 340 70')
+    expect(svg.getAttribute('viewBox')).toBe('0 0 300 70')
     expect(rect.getAttribute('x')).toBe('-60')
     expect(rect.getAttribute('width')).toBe('120')
     expect(labelGroup.getAttribute('transform')).toBe('translate(-20, 0) translate(-30, -12)')
     expect(labelBox.getAttribute('width')).toBe('100')
-    expect(svg.querySelector('#b')!.getAttribute('transform')).toBe('translate(20, 0) translate(250, 35)')
-    expect(edge.getAttribute('d')).toBe('M10,35L130,35')
+    expect(svg.querySelector('#b')!.getAttribute('transform')).toBe('translate(250, 35)')
+    expect(edge.getAttribute('d')).toBe(path)
   })
 
   it('puts every attribute back when the growth returns to zero', () => {

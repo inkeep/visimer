@@ -17,7 +17,10 @@ const labels: Record<string, Record<string, string>> = {
   },
   journey: items(2, 's:Go to work', 't:1', 't:2', 't:3', 's:Go home', 't:4', 't:5'),
   quadrant: items(8, 'Campaign A', 'Campaign B', 'Campaign C'),
-  requirement: { 'item:1': 'test_req', 'item:7': 'test_entity' },
+  requirement: {
+    ...items(1, 'test_req', 'test_req', 'test_req', 'test_req', 'test_req'),
+    ...items(7, 'test_entity', 'test_entity'),
+  },
   gitgraph: { 'item:1': 'Init', 'item:3': 'develop', 'item:7': 'main' },
   c4: items(2, 'customerA', 'SystemAA', 'SystemE', 'customerA->SystemAA', 'SystemAA->SystemE'),
   mindmap: items(
@@ -34,7 +37,18 @@ const labels: Record<string, Record<string, string>> = {
     'n:Interaction overlay',
   ),
   timeline: items(2, 'ev:1.1', 'ev:2.1', 'ev:2.2', 'ev:3.1', 'ev:4.1'),
-  sankey: items(1, "node:Agricultural 'waste'", 'node:Bio-conversion'),
+  architecture: {
+    'item:1': 'group:api',
+    ...items(3, 'service:db', 'service:disk1', 'service:disk2', 'service:server'),
+  },
+  sankey: items(
+    1,
+    "link:Agricultural 'waste'->Bio-conversion",
+    'link:Bio-conversion->Liquid',
+    'link:Bio-conversion->Losses',
+    'link:Bio-conversion->Solid',
+    'link:Bio-conversion->Gas',
+  ),
   xychart: items(1, 'title'),
   block: { 'item:2': 'db', ...items(5, 'A', 'B', 'C'), 'item:10': 'D' },
   packet: items(1, '0-15', '16-31', '32-63', '64-95'),
@@ -50,6 +64,10 @@ const labels: Record<string, Record<string, string>> = {
     'node:Products/Furniture/Chairs',
     'node:Products/Furniture/Tables',
   ),
+}
+
+export const firstOnRow: Record<string, string> = {
+  'axis:s': 'axis:m', 'axis:e': 'axis:m', 'axis:g': 'axis:h', 'axis:a': 'axis:h',
 }
 
 export function expectedIdentity(type: string, entity: string) {
@@ -74,6 +92,6 @@ export function correlations(elements: Element[]) {
         : null
     const key = edge?.getAttribute('data-ast') ?? ast
     const identity = key?.startsWith('e:') ? key : (id ?? key)
-    return { entity, identity, exists: window.canvas.editor.entityExists(entity) }
+    return { entity, identity, source: el.hasAttribute('data-mw-source'), sink: el.closest('.node-labels') !== null && el.hasAttribute('data-mw-value'), exists: window.canvas.editor.entityExists(entity) }
   })
 }

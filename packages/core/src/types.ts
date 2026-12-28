@@ -23,7 +23,7 @@ export interface DiagramTypeInfo {
   /** what this library can do with the type today */
   capability: Capability
   docsUrl: string
-  /** requires an external mermaid plugin to render */
+  /** npm package that adds the type to Mermaid 11 and 12; Mermaid 13 draws it without one */
   requiresPlugin?: string
 }
 
@@ -52,5 +52,5 @@ export interface Diagnostic {
   message: string
   span: Span | null
   severity: 'error' | 'warning'
-  source: 'core' | 'mermaid'
+  source: 'core' | 'mermaid' | 'pele'
 }

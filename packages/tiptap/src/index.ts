@@ -3,12 +3,13 @@ import { type Attrs, type DOMOutputSpec, DOMSerializer, type NodeType, type Node
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { EditorView, NodeView, ViewMutationRecord } from '@tiptap/pm/view'
 import { applyEdits, type ChangeEvent, diffText, MermaidWysiwygEditor, type TextEdit } from '@visimer/core'
-import { MermaidCanvasView, type MermaidLike } from '@visimer/dom'
+import { MermaidCanvasView, type MermaidLike, type RendererAdapter, type RendererOptions } from '@visimer/dom'
 
 export type { MermaidLike } from '@visimer/dom'
 
 export interface MermaidOptions {
   mermaid: MermaidLike | null
+  renderer?: RendererAdapter
   mermaidConfig: Record<string, unknown>
   readOnly: boolean
   accentColor: string | null
@@ -27,7 +28,7 @@ type ToDOM = (node: ProseMirrorNode) => DOMOutputSpec
 
 interface DiagramSettings {
   editor: Editor
-  mermaid: MermaidLike
+  rendering: RendererOptions
   mermaidConfig: Record<string, unknown>
   readOnly: boolean
   accentColor: string | null
@@ -68,6 +69,10 @@ function historyCommand(editor: Editor, direction: 'undo' | 'redo'): (() => unkn
   return typeof command === 'function' ? () => command() : null
 }
 
+function closeDiagrams(editor: Editor): void {
+  for (const view of settingsByEditor.get(editor)?.views ?? []) view.close()
+}
+
 function editsFor(text: string, code: string, edits: TextEdit[]): TextEdit[] {
   if (applyEdits(text, edits).text === code) return edits
   const edit = diffText(text, code)
@@ -80,6 +85,7 @@ class MermaidCodeBlockView implements NodeView {
   private readonly canvasHost: HTMLElement
   private readonly diagram: MermaidWysiwygEditor
   private readonly canvas: MermaidCanvasView
+  private readonly stopWriteBack: () => void
   private readOnly: boolean
 
   constructor(
@@ -99,12 +105,12 @@ class MermaidCodeBlockView implements NodeView {
 
     this.readOnly = this.shouldBeReadOnly()
     this.diagram = new MermaidWysiwygEditor({ code: node.textContent })
-    this.diagram.on('change', this.writeBack)
+    this.stopWriteBack = this.diagram.on('change', this.writeBack)
+    const { mermaid, renderer } = settings.rendering
     this.canvas = new MermaidCanvasView({
       editor: this.diagram,
       container: this.canvasHost,
-      mermaid: settings.mermaid,
-      mermaidConfig: settings.mermaidConfig,
+      ...(renderer ? { renderer } : { mermaid, mermaidConfig: settings.mermaidConfig }),
       readOnly: this.readOnly,
       ...(settings.accentColor ? { accentColor: settings.accentColor } : {}),
     })
@@ -127,10 +133,19 @@ class MermaidCodeBlockView implements NodeView {
     return this.canvasHost.contains(mutation.target)
   }
 
+  close(): void {
+    this.canvas.destroy()
+  }
+
   destroy(): void {
     this.settings.views.delete(this)
     this.dom.removeEventListener('keydown', this.routeHistoryKeys, true)
+    this.stopWriteBack()
+    const { code } = this.diagram
     this.canvas.destroy()
+    if (this.diagram.code === code) return
+    const place = this.placeInDocument()
+    queueMicrotask(() => this.handOverLabel(place))
   }
 
   syncReadOnly(): void {
@@ -172,6 +187,16 @@ class MermaidCodeBlockView implements NodeView {
     this.syncDiagramToDocument()
   }
 
+  private placeInDocument(): number {
+    return [...this.view.dom.querySelectorAll('.visimer-mermaid')].indexOf(this.dom)
+  }
+
+  private handOverLabel(place: number): void {
+    const copies = [...this.settings.views].filter((view) => view.node === this.node)
+    const redrawn = copies.length > 1 ? copies.find((view) => view.placeInDocument() === place) : copies[0]
+    redrawn?.diagram.setCode(this.diagram.code, 'canvas')
+  }
+
   private readonly routeHistoryKeys = (event: KeyboardEvent): void => {
     const target = event.target
     if (!(target instanceof Element) || !this.canvasHost.contains(target)) return
@@ -179,11 +204,14 @@ class MermaidCodeBlockView implements NodeView {
     if (textEntry && this.canvasHost.contains(textEntry)) return
     const direction = historyDirection(event)
     if (!direction) return
-    const command = this.shouldBeReadOnly() ? () => false : historyCommand(this.settings.editor, direction)
-    if (!command) return
+    const { editor } = this.settings
+    if (!this.shouldBeReadOnly() && !historyCommand(editor, direction)) return
     event.preventDefault()
     event.stopPropagation()
-    command()
+    void this.canvas.whenWritesSettle().then(written => {
+      if (!written || editor.isDestroyed || this.shouldBeReadOnly()) return
+      historyCommand(editor, direction)?.()
+    })
   }
 }
 
@@ -205,7 +233,7 @@ export const Mermaid = Extension.create<MermaidOptions>({
         (config) =>
         ({ editor, dispatch }) => {
           const settings = settingsByEditor.get(editor)
-          if (!settings) return false
+          if (!settings?.rendering.mermaid) return false
           if (!dispatch) return true
           settings.mermaidConfig = { ...settings.mermaidConfig, ...config }
           for (const view of settings.views) view.setMermaidConfig(config)
@@ -224,22 +252,41 @@ export const Mermaid = Extension.create<MermaidOptions>({
     }
   },
 
-  addProseMirrorPlugins() {
-    const { mermaid, mermaidConfig, readOnly, accentColor } = this.options
-    if (!mermaid) {
-      throw new Error("@visimer/tiptap: pass your mermaid instance, e.g. Mermaid.configure({ mermaid }) with `import mermaid from 'mermaid'`")
+  onBeforeCreate() {
+    const { editor } = this
+    const unmount = editor.unmount.bind(editor)
+    editor.unmount = () => {
+      closeDiagrams(editor)
+      // UPSTREAM(@tiptap/core@3.0.1): until 3.30 unmount() keeps the document last read through editor.state
+      void editor.state
+      unmount()
     }
+  },
+
+  onDestroy() {
+    closeDiagrams(this.editor)
+  },
+
+  addProseMirrorPlugins() {
+    const { mermaid, renderer, mermaidConfig, readOnly, accentColor } = this.options
+    if (mermaid && renderer) throw new Error('@visimer/tiptap: pass only one of mermaid or renderer')
+    let rendering: RendererOptions
+    if (renderer) {
+      if (Object.keys(mermaidConfig).length) throw new Error('@visimer/tiptap: pass mermaidConfig to the renderer when you create it')
+      rendering = { renderer }
+    } else if (mermaid) rendering = { mermaid }
+    else throw new Error('@visimer/tiptap: pass a mermaid instance or renderer')
     const codeBlock: NodeType | undefined = this.editor.schema.nodes[CODE_BLOCK]
     const toDOM = codeBlock?.spec.toDOM
     if (!toDOM) return []
     const settings: DiagramSettings = {
       editor: this.editor,
-      mermaid,
+      rendering,
       mermaidConfig,
       readOnly,
       accentColor,
       toDOM,
-      views: new Set(),
+      views: settingsByEditor.get(this.editor)?.views ?? new Set(),
     }
     settingsByEditor.set(this.editor, settings)
     return [

@@ -1,7 +1,13 @@
+import { readMember } from './member'
+import { labelDisplayText } from '../flowchart/label'
 import type { LineInfo, Span } from '../types'
-import { parseClassStatement, type ClClassDeclStmt, type ClRelationStmt, type ClStmt } from './parse'
+import { classNames } from './names'
+import { closesBlock, parseClassStatement, type ClClassDeclStmt, type ClRelationStmt, type ClStmt } from './parse'
 
 export interface ClMember {
+  kind: 'attribute' | 'method'
+  classifier: '*' | '$' | null
+  displayText: string
   lineIndex: number
   text: string
   textSpan: Span
@@ -12,6 +18,7 @@ export interface ClClass {
   entityId: string
   id: string
   label: string
+  generic: string | null
   decl: ClClassDeclStmt | null
   /** open/close line indexes when declared with a `{ }` block */
   block: { open: number; close: number } | null
@@ -59,6 +66,7 @@ export function buildClassGraph(lines: LineInfo[], headerIndex: number): ClassGr
         entityId: `class:${id}`,
         id,
         label: id,
+        generic: null,
         decl: null,
         block: null,
         members: [],
@@ -80,12 +88,28 @@ export function buildClassGraph(lines: LineInfo[], headerIndex: number): ClassGr
     statements.set(line.index, stmt)
     lastContentLine = line.index
 
+    const owner = blockOwner
+    if (owner && stmt.kind !== 'blockClose' && closesBlock(line.text)) {
+      const block = classes.get(owner)?.block
+      if (block) block.close = line.index
+      blockOwner = null
+    }
+
     switch (stmt.kind) {
       case 'classDecl': {
         const c = touch(stmt.id, stmt.lineIndex)
-        c.decl = stmt
-        if (stmt.label !== null) c.label = stmt.label
+        if (!c.decl?.labelSpan || stmt.labelSpan) c.decl = stmt
+        if (stmt.label !== null) c.label = labelDisplayText(stmt.label)
         c.refLines.push(stmt.lineIndex)
+        if (stmt.body) {
+          c.block ??= { open: stmt.lineIndex, close: stmt.lineIndex }
+          const source = line.text.slice(stmt.body.start - line.start, stmt.body.end - line.start)
+          const text = source.trim()
+          if (text && !/^<<[^<>]+>>$/.test(text)) {
+            const start = stmt.body.start + source.indexOf(text)
+            c.members.push({ lineIndex: stmt.lineIndex, text, textSpan: { start, end: start + text.length }, ...readMember(text) })
+          }
+        }
         if (stmt.opensBlock) {
           c.block = { open: stmt.lineIndex, close: -1 }
           blockOwner = stmt.id
@@ -101,10 +125,10 @@ export function buildClassGraph(lines: LineInfo[], headerIndex: number): ClassGr
         break
       }
       case 'member': {
-        const owner = stmt.classId ?? blockOwner
-        if (owner) {
-          const c = touch(owner, stmt.lineIndex)
-          c.members.push({ lineIndex: stmt.lineIndex, text: stmt.text, textSpan: stmt.textSpan })
+        const name = stmt.classId ?? owner
+        if (name) {
+          const c = touch(name, stmt.lineIndex)
+          c.members.push({ lineIndex: stmt.lineIndex, text: stmt.text, textSpan: stmt.textSpan, ...readMember(stmt.text) })
           if (stmt.classId) c.extraLines.push(stmt.lineIndex)
         }
         break
@@ -130,7 +154,7 @@ export function buildClassGraph(lines: LineInfo[], headerIndex: number): ClassGr
           target: stmt.target,
           lineIndex: stmt.lineIndex,
           stmt,
-          label: stmt.label,
+          label: stmt.label === null ? null : labelDisplayText(stmt.label),
           order: relations.length,
         })
         break
@@ -143,7 +167,7 @@ export function buildClassGraph(lines: LineInfo[], headerIndex: number): ClassGr
     }
   }
 
-  return {
+  const graph: ClassGraph = {
     headerLine: headerIndex,
     classes: [...classes.values()],
     classById: classes,
@@ -152,6 +176,11 @@ export function buildClassGraph(lines: LineInfo[], headerIndex: number): ClassGr
     direction,
     lastContentLine,
   }
+  for (const site of classNames(graph, lines)) {
+    const c = classes.get(site.id)
+    if (c && site.generic) c.generic ??= site.generic
+  }
+  return graph
 }
 
 export function classEntitySpans(graph: ClassGraph, lines: LineInfo[], entityId: string): Span[] {

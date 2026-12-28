@@ -1,6 +1,9 @@
-import type { LineInfo, TextEdit } from '../types'
+import { literalLabel } from '../flowchart/label'
+import { deleteLines, mentions, survivingDeclarations, withoutSemicolon } from '../text'
+import type { LineInfo, Span, TextEdit } from '../types'
 import type { SequenceGraph, SeqEvent } from './graph'
-import { type MessageOp, type NotePlacement, type ParticipantType } from './parse'
+import { metadataFields } from '../metadata'
+import type { MessageOp, NotePlacement, ParticipantType, SeqStmt } from './parse'
 
 export type FragmentKind = 'loop' | 'alt' | 'opt' | 'par' | 'critical' | 'break' | 'rect'
 
@@ -96,6 +99,33 @@ function attrsForType(ptype: ParticipantType): { keyword: 'participant' | 'actor
   return { keyword: 'participant', attrs: `@{ "type" : "${ptype}" }` }
 }
 
+const RESERVED = /^(?:participant|actor|end|loop|alt|opt|par|par_over|and|else|option|critical|break|rect|box|title|links?|properties|details|note|over|activate|deactivate|as|create|destroy|autonumber|off|accTitle|accDescr|sequenceDiagram)\b/i
+
+function participantId(name: string) {
+  return /^[A-Za-z_]\w*$/.test(name) && !RESERVED.test(name)
+}
+
+function spacedParticipantId(name: string) {
+  const words = name.split(' ')
+  return !/^\d[\d.]*$/.test(words[0]) && !RESERVED.test(words[0]) &&
+    words.every(word => /^[\p{L}\p{N}_.']+(?:-(?!x)[\p{L}\p{N}_.']+)*$/iu.test(word) && !/^as$/i.test(word))
+}
+
+function placeName(ctx: SeqOpContext, span: Span, name: string): TextEdit {
+  const gap = /^\d[\d.]*$/.test(name) ? /^[ \t]*/.exec(ctx.code.slice(span.end))?.[0].length ?? 0 : 0
+  return { start: span.start, end: span.end + gap, text: name }
+}
+
+function unreadMention(ctx: SeqOpContext, id: string) {
+  const unread = [...ctx.graph.statements.values()].flatMap(({ kind, lineIndex }) => {
+    const text = ctx.lines[lineIndex].text
+    if (kind === 'unknown') return [text]
+    const next = text.replace(/[#&]#?\w+;/g, '').indexOf(';')
+    return next < 0 ? [] : [text.replace(/[#&]#?\w+;/g, '').slice(next + 1)]
+  })
+  return mentions(unread, id)
+}
+
 function generateParticipantName(graph: SequenceGraph, preferred?: string): string {
   const existing = new Set(graph.participants.map((p) => p.id))
   if (preferred && !existing.has(preferred)) return preferred
@@ -104,14 +134,105 @@ function generateParticipantName(graph: SequenceGraph, preferred?: string): stri
   return `P${i}`
 }
 
+function removeEvents(
+  ctx: SeqOpContext,
+  doomed: Set<number>,
+  options: { removed?: string; move?: { event: SeqEvent; after: number; indent: string } } = {},
+): SeqOpResult | null {
+  const { move, removed } = options
+  const ordered = [...ctx.graph.statements.values()]
+  if (move) {
+    ordered.splice(ordered.indexOf(move.event.stmt), 1)
+    const index = ordered.findIndex(stmt => stmt.lineIndex > move.after)
+    ordered.splice(index < 0 ? ordered.length : index, 0, move.event.stmt)
+  }
+
+  const edits: TextEdit[] = []
+  const active = new Map<string, SeqStmt[]>()
+  for (const stmt of ordered) {
+    if (stmt.kind !== 'activation' && !(stmt.kind === 'message' && stmt.activation)) continue
+    const open = stmt.kind === 'message' ? stmt.activation === '+' : stmt.parts[0] === 'activate'
+    const id = stmt.kind === 'message' ? (open ? stmt.target : stmt.source) : stmt.parts[1]
+    const stack = active.get(id) ?? []
+    if (open) {
+      stack.push(stmt)
+      active.set(id, stack)
+      continue
+    }
+    const start = stack.pop()
+    if (!start) return null
+    if (move || doomed.has(start.lineIndex) === doomed.has(stmt.lineIndex)) continue
+    const surviving = doomed.has(start.lineIndex) ? stmt : start
+    if (surviving.kind === 'message') {
+      const at = ctx.code.indexOf(surviving.activation ?? '', surviving.opSpan.end)
+      edits.push({ start: at, end: at + 1, text: '' })
+    } else doomed.add(surviving.lineIndex)
+  }
+  if (move && [...active.values()].some(stack => stack.length)) return null
+
+  const survivors = ctx.graph.participants.filter(p => p.id !== removed && !p.decl)
+  const declarations = survivingDeclarations(doomed, move ? [] : survivors, 'participant ')
+  const blocks: { markers: number[]; box: boolean; populated: boolean }[] = []
+  for (const stmt of ordered) {
+    if (doomed.has(stmt.lineIndex) && stmt !== move?.event.stmt) continue
+    const block = blocks.at(-1)
+    if (stmt.kind === 'blockOpen') {
+      blocks.push({ markers: [stmt.lineIndex], box: stmt.parts[0] === 'box', populated: false })
+    } else if (stmt.kind === 'blockMid') {
+      if (!block) return null
+      block.markers.push(stmt.lineIndex)
+    } else if (stmt.kind === 'end') {
+      if (!block) return null
+      blocks.pop()
+      if (!block.populated && [...doomed].some(i => i > block.markers[0] && i < stmt.lineIndex)) {
+        for (const index of block.markers) doomed.add(index)
+        doomed.add(stmt.lineIndex)
+        const names: string[] = []
+        for (let i = block.markers[0] + 1; i < stmt.lineIndex; i++) {
+          const at = declarations.get(i)
+          if (at) names.push(...at)
+          declarations.delete(i)
+        }
+        if (names.length) declarations.set(block.markers[0], names)
+      } else if (blocks.length) blocks[blocks.length - 1].populated = true
+    } else if (block && (block.box || stmt.kind !== 'participant')) block.populated = true
+  }
+  if (blocks.length) return null
+
+  if (move) {
+    const line = ctx.lines[move.event.lineIndex]
+    edits.push(insertAfterLine(ctx, move.after, [move.indent + line.text.trim()]))
+  }
+  edits.push(...deleteLines(ctx.lines, doomed, declarations))
+  if (!move) return { edits }
+  const lineIndex = move.after + 1 - [...doomed].filter(i => i <= move.after).length
+  return { edits, created: [`event:${lineIndex}`] }
+}
+
+function detailSites(ctx: SeqOpContext, id: string) {
+  const sites: Array<{ lineIndex: number; start: number; end: number }> = []
+  for (const [lineIndex, stmt] of ctx.graph.statements) {
+    if (stmt.kind !== 'other') continue
+    const line = ctx.lines[lineIndex]
+    const match = /^(\s*destroy\s+)(\S.*)/.exec(line.text) ?? /^(\s*(?:links?|properties|details)\s+)([^\s:][^:]*):/.exec(line.text)
+    if (match && withoutSemicolon(match[2]) === id) sites.push({ lineIndex, start: line.start + match[1].length, end: line.start + match[1].length + id.length })
+  }
+  return sites
+}
+
 export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResult | null {
   const { graph, lines } = ctx
 
   switch (op.type) {
     case 'seq.addParticipant': {
-      const name = generateParticipantName(graph, op.name)
+      const explicit = /^(\w+)\s+as\s+(.+)$/.exec(op.name ?? '')
+      const preferred = explicit?.[1] ?? op.name
+      if (op.name !== undefined && !op.name.trim()) return null
+      const name = generateParticipantName(graph, preferred && participantId(preferred) ? preferred : undefined)
+      const label = explicit?.[2] ?? op.name
+      const alias = label && label !== name ? ' as ' + literalLabel(label) : ''
       const { keyword, attrs } = attrsForType(op.ptype ?? 'participant')
-      const text = `${bodyIndent(ctx)}${keyword} ${name}${attrs ? attrs : ''}`
+      const text = `${bodyIndent(ctx)}${keyword} ${name}${attrs ?? ''}${alias}`
       return {
         edits: [insertAfterLine(ctx, graph.lastDeclLine, [text])],
         created: [`participant:${name}`],
@@ -121,11 +242,23 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
     case 'seq.renameParticipant': {
       const p = graph.participantById.get(op.id)
       if (!p) return null
-      const name = op.name.trim().replace(/[:;]/g, '')
-      if (!name) return null
-      if (p.decl?.alias && p.decl.aliasSpan) {
-        return { edits: [{ start: p.decl.aliasSpan.start, end: p.decl.aliasSpan.end, text: name }] }
+      if (!op.name.trim()) return null
+      const name = literalLabel(op.name, p.decl?.alias ?? '')
+      if (p.decl?.aliasSpan) {
+        const { aliasSpan, attrsSpan } = p.decl
+        const text = attrsSpan && aliasSpan.end <= attrsSpan.end ? JSON.stringify(name.replaceAll('#quot;', '"')) : name
+        return { edits: [{ ...aliasSpan, text }] }
       }
+      const spaced = /\s/.test(p.id)
+      if (spaced && (!spacedParticipantId(name) || unreadMention(ctx, p.id))) return null
+      if (!spaced && (!participantId(name) || unreadMention(ctx, p.id))) {
+        if (p.decl) {
+          const at = p.decl.attrsSpan?.end ?? p.decl.idSpan.end
+          return { edits: [{ start: at, end: at, text: ' as ' + name }] }
+        }
+        return { edits: [insertAfterLine(ctx, graph.lastDeclLine, [bodyIndent(ctx) + 'participant ' + p.id + ' as ' + name])] }
+      }
+      if (graph.participantById.has(name)) return null
       // rewrite the id at every reference site
       const edits: TextEdit[] = []
       if (p.decl) edits.push({ start: p.decl.idSpan.start, end: p.decl.idSpan.end, text: name })
@@ -145,6 +278,7 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
           edits.push({ start: idStart, end: idStart + stmt.parts[1].length, text: name })
         }
       }
+      for (const site of detailSites(ctx, op.id)) edits.push({ ...site, text: name })
       return { edits: edits.map((e) => ({ start: e.start, end: e.end, text: e.text })) }
     }
 
@@ -152,19 +286,29 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
       const p = graph.participantById.get(op.id)
       if (!p) return null
       const { keyword, attrs } = attrsForType(op.ptype)
+      if (attrs && /\s/.test(p.id)) return null
       if (p.decl) {
-        const edits: TextEdit[] = [
-          { start: p.decl.keywordSpan.start, end: p.decl.keywordSpan.end, text: keyword },
-        ]
-        if (p.decl.attrsSpan) {
-          // replace or remove existing @{...} (including the space before it)
-          const start = p.decl.attrsSpan.start
-          const prevChar = ctx.code[start - 1]
-          const removeFrom = prevChar === ' ' && !attrs ? start - 1 : start
-          edits.push({ start: removeFrom, end: p.decl.attrsSpan.end, text: attrs ? attrs : '' })
+        const { keywordSpan, attrsSpan, attrsRaw, idSpan } = p.decl
+        const edits: TextEdit[] = []
+        if (keyword !== p.decl.keyword) edits.push({ ...keywordSpan, text: keyword })
+        if (attrsSpan && attrsRaw) {
+          const fields = metadataFields(attrsRaw)
+          const type = fields.find((f) => f.key === 'type')
+          if (type && attrs) {
+            const base = attrsSpan.start + 2
+            edits.push({ start: base + type.start, end: base + type.end, text: op.ptype })
+          } else if (attrs) {
+            const body = attrsRaw.slice(2, -1).trimEnd()
+            const at = attrsSpan.start + 2 + body.length
+            const separator = body && !body.endsWith(',') ? ', ' : ' '
+            edits.push({ start: at, end: at, text: `${separator}"type": "${op.ptype}"` })
+          } else if (type) {
+            const rest = fields.filter((f) => f !== type).map((f) => f.part).join(',').trim()
+            if (rest) edits.push({ ...attrsSpan, text: `@{ ${rest} }` })
+            else edits.push({ start: idSpan.end, end: attrsSpan.end, text: '' })
+          }
         } else if (attrs) {
-          const at = p.decl.aliasSpan ? p.decl.aliasSpan.end : p.decl.idSpan.end
-          edits.push({ start: at, end: at, text: attrs })
+          edits.push({ start: idSpan.end, end: idSpan.end, text: attrs })
         }
         return { edits }
       }
@@ -175,7 +319,7 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
 
     case 'seq.deleteParticipant': {
       const p = graph.participantById.get(op.id)
-      if (!p) return null
+      if (!p || unreadMention(ctx, p.id)) return null
       const doomed = new Set<number>()
       if (p.decl) doomed.add(p.decl.lineIndex)
       const edits: TextEdit[] = []
@@ -194,13 +338,14 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
       for (const [lineIndex, stmt] of graph.statements) {
         if (stmt.kind === 'activation' && stmt.parts[1] === op.id) doomed.add(lineIndex)
       }
-      for (const lineIndex of doomed) edits.push(deleteLine(ctx, lineIndex))
-      return { edits }
+      for (const site of detailSites(ctx, op.id)) doomed.add(site.lineIndex)
+      const result = removeEvents(ctx, doomed, { removed: op.id })
+      return result && { edits: [...edits, ...result.edits] }
     }
 
     case 'seq.addMessage': {
       const anchor = eventAnchor(ctx, op.afterEvent)
-      const text = `${anchor.indent}${op.source}${op.op ?? '->>'}${op.target}: ${op.text ?? 'message'}`
+      const text = `${anchor.indent}${op.source}${op.op ?? '->>'}${op.target}: ${literalLabel(op.text ?? 'message')}`
       const newLineIndex = anchor.lineIndex + 1
       return {
         edits: [insertAfterLine(ctx, anchor.lineIndex, [text])],
@@ -210,7 +355,7 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
 
     case 'seq.addNote': {
       const anchor = eventAnchor(ctx, op.afterEvent)
-      const text = `${anchor.indent}Note ${op.placement} ${op.participant}: ${op.text ?? 'note'}`
+      const text = `${anchor.indent}Note ${op.placement} ${op.participant}: ${literalLabel(op.text ?? 'note')}`
       return {
         edits: [insertAfterLine(ctx, anchor.lineIndex, [text])],
         created: [`event:${anchor.lineIndex + 1}`],
@@ -225,11 +370,11 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
 
     case 'seq.reverseMessage': {
       const ev = findEvent(graph, op.eventId)
-      if (!ev || ev.kind !== 'message') return null
+      if (!ev || ev.kind !== 'message' || ev.stmt.activation) return null
       return {
         edits: [
-          { start: ev.stmt.sourceSpan.start, end: ev.stmt.sourceSpan.end, text: ev.stmt.target },
-          { start: ev.stmt.targetSpan.start, end: ev.stmt.targetSpan.end, text: ev.stmt.source },
+          placeName(ctx, ev.stmt.sourceSpan, ev.stmt.target),
+          placeName(ctx, ev.stmt.targetSpan, ev.stmt.source),
         ],
       }
     }
@@ -237,15 +382,14 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
     case 'seq.setEventText': {
       const ev = findEvent(graph, op.eventId)
       if (!ev) return null
-      const text = ` ${op.text.trim().replace(/[;]/g, '')}`
-      const span = ev.kind === 'message' ? ev.stmt.textSpan : ev.stmt.textSpan
+      const span = ev.stmt.textSpan
+      const text = ' ' + literalLabel(op.text, ctx.code.slice(span.start, span.end).trim(), 'formulas and icons')
       return { edits: [{ start: span.start, end: span.end, text }] }
     }
 
     case 'seq.deleteEvent': {
       const ev = findEvent(graph, op.eventId)
-      if (!ev) return null
-      return { edits: [deleteLine(ctx, ev.lineIndex)] }
+      return ev && removeEvents(ctx, new Set([ev.lineIndex]))
     }
 
     case 'seq.moveEvent': {
@@ -254,13 +398,7 @@ export function compileSequenceOp(ctx: SeqOpContext, op: SequenceOp): SeqOpResul
       const anchor = eventAnchor(ctx, op.afterEvent)
       // dropping right above/below its current position is a no-op
       if (anchor.lineIndex === ev.lineIndex || anchor.lineIndex === ev.lineIndex - 1) return { edits: [] }
-      const line = ctx.lines[ev.lineIndex]
-      const moved = `${anchor.indent}${line.text.trim()}`
-      const newLineIndex = anchor.lineIndex < ev.lineIndex ? anchor.lineIndex + 1 : anchor.lineIndex
-      return {
-        edits: [deleteLine(ctx, ev.lineIndex), insertAfterLine(ctx, anchor.lineIndex, [moved])],
-        created: [`event:${newLineIndex}`],
-      }
+      return removeEvents(ctx, new Set([ev.lineIndex]), { move: { event: ev, after: anchor.lineIndex, indent: anchor.indent } })
     }
 
     case 'seq.wrapInFragment': {

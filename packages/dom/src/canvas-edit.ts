@@ -1,0 +1,164 @@
+import { mapOffset, type ChangeEvent, type EditorOp, type IdRemap, type MermaidWysiwygEditor, type ParseResult } from '@visimer/core'
+import type { LabelPreview } from './drawn-label'
+
+export type CanvasEdit =
+  | { op: EditorOp; label?: Omit<LabelPreview, 'op' | 'parsed'> }
+  | { batch: readonly EditorOp[] }
+  | { ids: readonly string[] }
+
+export type CanvasPreview = string | LabelPreview | null
+
+export function previewEdit(editor: MermaidWysiwygEditor, edit: CanvasEdit): CanvasPreview {
+  if ('ids' in edit) return editor.previewDelete(edit.ids)
+  if ('batch' in edit) return editor.previewBatch(edit.batch)
+  const { op, label } = edit
+  if (!label || op.type === 'pie.setValue') return editor.preview(op)
+  const parsed = editor.previewResult(op)
+  return parsed && { op, parsed, ...label }
+}
+
+export function alreadyApplied(editor: MermaidWysiwygEditor, edit: CanvasEdit) {
+  const preview = previewEdit(editor, edit)
+  return (typeof preview === 'string' ? preview : preview?.parsed.code) === editor.code
+}
+
+export function applyEdit(editor: MermaidWysiwygEditor, edit: CanvasEdit) {
+  if ('ids' in edit) return editor.deleteEntities(edit.ids)
+  if ('batch' in edit) return editor.dispatchBatch(edit.batch)
+  return editor.dispatch(edit.op)
+}
+
+export function remapSelection(ids: readonly string[], mapping: IdRemap): string[] | null {
+  const owners = new Map<string, string>()
+  for (const id of ids) {
+    const next = mapping.get(id)
+    const prefix = id.slice(0, id.indexOf(':') + 1)
+    if (!prefix || !next?.startsWith(prefix) || owners.has(next)) return null
+    owners.set(next, id)
+  }
+  for (const [before, after] of mapping) {
+    if (after && owners.has(after) && owners.get(after) !== before) return null
+  }
+  return [...owners.keys()]
+}
+
+export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: ChangeEvent): CanvasEdit | null {
+  if (change.sourceReplaced) return null
+  if ('ids' in edit) {
+    const ids = remapSelection(edit.ids, change.idRemap)
+    return ids && { ids }
+  }
+  if ('batch' in edit) {
+    const batch: EditorOp[] = []
+    for (const op of edit.batch) {
+      const next = rebaseOp(op, before, change)
+      if (!next) return null
+      batch.push(next)
+    }
+    return { batch }
+  }
+  const op = rebaseOp(edit.op, before, change)
+  return op && { ...edit, op }
+}
+
+function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent): EditorOp | null {
+  const ids = change.idRemap
+  const named = (prefix: string, id: string) => {
+    const next = ids.get(prefix + ':' + id)
+    return next?.startsWith(prefix + ':') ? next.slice(prefix.length + 1) : null
+  }
+  const row = (index: number, allowCellChange = false) => {
+    const line = before.lines[index]
+    if (!line || change.edits.some(e => e.start <= line.start && e.end >= line.end && !e.text)) return
+    const offset = mapOffset(line.start, change.edits)
+    return change.result.lines.find(l => l.start === offset && (allowCellChange || l.text === line.text))?.index
+  }
+  if ('edgeId' in op) {
+    const edgeId = ids.get(op.edgeId)
+    return edgeId ? { ...op, edgeId } : null
+  }
+  if ('transId' in op) {
+    const transId = ids.get(op.transId)
+    return transId ? { ...op, transId } : null
+  }
+  if ('relId' in op) {
+    const relId = ids.get(op.relId)
+    return relId ? { ...op, relId } : null
+  }
+  if ('noteId' in op) {
+    const noteId = ids.get(op.noteId)
+    return noteId ? { ...op, noteId } : null
+  }
+  if ('itemId' in op) {
+    const itemId = ids.get(op.itemId)
+    if (!itemId) return null
+    if (op.type === 'li.setLine') {
+      const line = (result: ParseResult, id: string) => result.lineItems?.items.find(item => item.entityId === id)?.text
+      if (line(before, op.itemId) !== line(change.result, itemId)) return null
+    }
+    return { ...op, itemId }
+  }
+  if ('taskId' in op) {
+    const taskId = ids.get(op.taskId)
+    return taskId ? { ...op, taskId } : null
+  }
+  if ('sliceId' in op) {
+    const sliceId = ids.get(op.sliceId)
+    return sliceId ? { ...op, sliceId } : null
+  }
+  if (op.type === 'seq.addMessage' || op.type === 'seq.addNote' || op.type === 'seq.moveEvent') {
+    const afterEvent = op.afterEvent ? ids.get(op.afterEvent) : null
+    if (op.afterEvent && !afterEvent) return null
+    if (op.type === 'seq.moveEvent') {
+      const eventId = ids.get(op.eventId)
+      return eventId ? { ...op, eventId, afterEvent: afterEvent ?? null } : null
+    }
+    if (op.type === 'seq.addNote') {
+      const participant = named('participant', op.participant)
+      return participant ? { ...op, participant, afterEvent } : null
+    }
+    const source = named('participant', op.source)
+    const target = named('participant', op.target)
+    return source && target ? { ...op, source, target, afterEvent } : null
+  }
+  if ('eventId' in op) {
+    const eventId = ids.get(op.eventId)
+    return eventId ? { ...op, eventId } : null
+  }
+  if ('source' in op) {
+    const prefix = op.type === 'connect' ? 'node' : op.type === 'st.connect' ? 'state'
+      : op.type === 'cl.connect' ? 'class' : 'entity'
+    const source = named(prefix, op.source)
+    const target = named(prefix, op.target)
+    return source && target ? { ...op, source, target } : null
+  }
+  if ('sectionLine' in op) {
+    const sectionLine = row(op.sectionLine)
+    return sectionLine === undefined ? null : { ...op, sectionLine }
+  }
+  if (!('id' in op) || op.type === 'addNode' || op.type === 'st.addState') return op
+  const prefix = op.type === 'renameSubgraph' ? 'subgraph' : op.type.startsWith('cl.') ? 'class'
+    : op.type.startsWith('er.') ? 'entity' : op.type.startsWith('seq.') ? 'participant'
+    : op.type.startsWith('st.') ? 'state' : 'node'
+  const id = named(prefix, op.id)
+  if (!id) return null
+  if ('memberLine' in op) {
+    const memberLine = row(op.memberLine)
+    return memberLine === undefined ? null : { ...op, id, memberLine }
+  }
+  if ('descLine' in op) {
+    const descLine = row(op.descLine)
+    return descLine === undefined ? null : { ...op, id, descLine }
+  }
+  if ('attrLine' in op) {
+    const attrLine = row(op.attrLine, op.type === 'er.setAttributeCell')
+    if (attrLine === undefined) return null
+    if (op.type === 'er.setAttributeCell') {
+      const original = before.er?.entityById.get(op.id)?.attributes.find(a => a.lineIndex === op.attrLine)?.cells
+      const next = change.result.er?.entityById.get(id)?.attributes.find(a => a.lineIndex === attrLine)?.cells
+      if (!original || !next || original.name !== next.name) return null
+    }
+    return { ...op, id, attrLine }
+  }
+  return { ...op, id }
+}

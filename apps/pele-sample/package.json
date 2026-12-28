@@ -1,0 +1,21 @@
+{
+  "name": "pele-sample",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "node ../../node_modules/@typescript/native/bin/tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@visimer/codemirror": "workspace:*",
+    "@visimer/core": "workspace:*",
+    "@visimer/dom": "workspace:*",
+    "pele": "1.13.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.4.3"
+  }
+}

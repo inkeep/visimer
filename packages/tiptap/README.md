@@ -7,7 +7,7 @@ Add one extension and every ` ```mermaid ` code block in your Tiptap editor rend
 ## Install
 
 ```bash
-npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid@12
+npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid
 ```
 
 ## Quick start
@@ -54,14 +54,15 @@ With [`tiptap-markdown`](https://github.com/aguingand/tiptap-markdown), read it 
 
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `mermaid` | `MermaidLike` | required | Your mermaid instance: `import mermaid from 'mermaid'`. |
-| `mermaidConfig` | `Record<string, unknown>` | `{}` | Passed to `mermaid.initialize`, for example `{ theme: 'dark' }`. |
+| `mermaid` | `MermaidLike` | required, unless you pass `renderer` | Your mermaid instance: `import mermaid from 'mermaid'`. |
+| `renderer` | `RendererAdapter` | none | A renderer to use instead of `mermaid`: `peleAdapter(pele, options)` or `mermaidAdapter(mermaid, config)` from `@visimer/dom`. Passing both throws. |
+| `mermaidConfig` | `Record<string, unknown>` | `{}` | Passed to `mermaid.initialize`, for example `{ theme: 'dark' }`. Only with `mermaid`: an adapter takes its config when you create it, so passing this with `renderer` throws. |
 | `readOnly` | `boolean` | `false` | Show diagrams without canvas editing. Diagrams are also read-only whenever the editor is not editable (`editor.setEditable(false)`). |
 | `accentColor` | `string \| null` | `null` | CSS color for the canvas selection, hover and connect highlights, for example `'#0e7c6b'` or `'var(--ring)'`. |
 
 ## Changing the theme
 
-Change `mermaidConfig` or the accent color on a live editor, for example when your app switches between light and dark, with the `setMermaidConfig` and `setAccentColor` commands. `setMermaidConfig` is merged into the current config and re-renders every diagram. Both apply to diagrams added later:
+Change `mermaidConfig` or the accent color on a live editor, for example when your app switches between light and dark, with the `setMermaidConfig` and `setAccentColor` commands. `setMermaidConfig` is merged into the current config and re-renders every diagram; with `renderer` it does nothing and returns `false`. Both apply to diagrams added later:
 
 ```ts
 editor.commands.setMermaidConfig({ theme: isDark ? 'dark' : 'default' })
@@ -72,8 +73,9 @@ editor.commands.setAccentColor(isDark ? '#5eead4' : '#0e7c6b')
 
 - **Canvas and source stay in sync.** Each mermaid block shows the diagram above its source text. Edit either one; the other follows. Canvas edits land as the engine's exact text edits, so the cursor and the rest of the source stay where they were.
 - **The document has the last word.** If the editor is not editable, or another extension rejects the change (for example a `CharacterCount` limit), the diagram goes back to the text in the document.
-- **Locking stops a label edit where it stands.** If the editor becomes read-only while a label is open for editing, the edit stops: text the canvas already wrote into the document (it writes a label you are typing after a short pause) stays there as a normal, undoable change, nothing more is written, and the diagram redraws from the document.
-- **One undo history.** Cmd+Z / Ctrl+Z and redo (Shift+Cmd+Z, Ctrl+Y) on the canvas run the editor's own `undo` / `redo` commands, so diagram edits and text edits share the document's history. StarterKit's undo/redo provides these commands; without any `undo` command, the canvas falls back to its own undo, which still writes through the document. While a label is open for editing on the canvas, Cmd+Z / Ctrl+Z is left to that label, where the browser's own text undo applies. While diagrams are read-only these keys do nothing on the canvas.
+- **Locking stops a label edit where it stands.** If the editor becomes read-only while a label is open for editing, the edit stops: text the canvas already wrote into the document (it writes a label you are typing after a short pause) stays there as a normal, undoable change, nothing more is written, the canvas names the label whose newer text it did not write, and the diagram redraws from the document.
+- **One undo history.** Cmd+Z / Ctrl+Z and redo (Shift+Cmd+Z, Ctrl+Y) on the canvas run the editor's own `undo` / `redo` commands, so diagram edits and text edits share the document's history. StarterKit's undo/redo provides these commands; without any `undo` command, the canvas falls back to its own undo, which still writes through the document. Pressed while a canvas edit is still being checked, these keys wait for the result, so the newest edit is undone first; if the check refuses the edit or a change to the document cancels it, they change nothing. While a label is open for editing on the canvas, Cmd+Z / Ctrl+Z is left to that label, which keeps its own undo history for the text typed into it. While diagrams are read-only these keys do nothing on the canvas.
+- **Closing keeps the text.** A label still open when you call `editor.unmount()` or `editor.destroy()` is in the document before the call returns, unless the check has already refused its text.
 - **The canvas keeps its own input.** Clicks and keys on the diagram stay with the diagram; they do not move the text cursor or edit the surrounding document.
 
 ## Styling
@@ -86,8 +88,8 @@ editor.commands.setAccentColor(isDark ? '#5eead4' : '#0e7c6b')
 
 ## Requirements
 
-- Tiptap 3 (`@tiptap/core` and `@tiptap/pm`).
-- `mermaid` 11.11 or later, or 12. Mermaid 13 is not supported yet: it changed the rendered SVG that Visimer maps back to your source.
+- Tiptap 3.0.1 or later (`@tiptap/core` and `@tiptap/pm`).
+- `mermaid` 11.13 or a later 11.x release, 12, or 13.
 - A code block node named `codeBlock` with a `language` attribute that does not set its own node view. StarterKit's code block qualifies. If your code block uses its own node view (for example a React node view), that view takes precedence and diagrams are not rendered.
 
 ## Related packages
