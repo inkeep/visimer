@@ -1,5 +1,21 @@
 # @visimer/monaco
 
+## 2.0.0
+
+### Patch Changes
+
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+  - @visimer/core@2.0.0
+
 ## 1.2.2
 
 ### Patch Changes

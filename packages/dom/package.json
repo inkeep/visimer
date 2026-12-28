@@ -1,6 +1,6 @@
 {
   "name": "@visimer/dom",
-  "version": "1.2.2",
+  "version": "2.0.0",
   "description": "Interactive WYSIWYG canvas and viewer for Mermaid diagrams in vanilla JS: renders through mermaid itself and overlays selection, drag-to-connect, inline label editing, pan/zoom, and code sync.",
   "type": "module",
   "main": "./src/index.ts",
@@ -68,8 +68,12 @@
   ],
   "sideEffects": false,
   "peerDependenciesMeta": {
-    "mermaid": { "optional": true },
-    "pele": { "optional": true }
+    "mermaid": {
+      "optional": true
+    },
+    "pele": {
+      "optional": true
+    }
   },
   "peerDependencies": {
     "pele": "^1.13.0",

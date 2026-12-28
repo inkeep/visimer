@@ -1,5 +1,47 @@
 # @visimer/react
 
+## 2.0.0
+
+### Major Changes
+
+- 06a6dad: Check these things when you upgrade from 1.x:
+
+  - **Canvas edits arrive later.** An edit is checked against a new drawing first, so `onCodeChange` and `change` fire a moment after the key or click. Await `view.commitEdit()` or `view.whenWritesSettle()` where your code reads the source right after an edit. Pressing outside the canvas or leaving the window still writes an open label at once; if the check then refuses it, a second `change` takes it back.
+  - **Mermaid 11.11 and 11.12 are no longer supported.** Use 11.13 or later, 12 or 13.
+  - **Tiptap needs 3.0.1 or later.** Tiptap's own 3.0.0 is a mispublished release that npm marks as deprecated.
+  - **The ID of a generic class has no type parameter.** `class:Box~T~` is now `class:Box`, as in Mermaid. Update entity IDs that you store.
+  - **`editor.deleteEntities` makes one change.** Deleting several items used to emit one `change` event for each. It now emits one, is one undo step, and returns the result. If one of the IDs doesn't exist or can't be deleted safely, it deletes nothing and returns `null`; 1.x skipped that ID. Leave out IDs that `editor.entityExists` doesn't find.
+  - **Three types changed in `@visimer/core`.** What `compileFlowchartOp` and the other compile functions return is now `CompiledOp`; `OpResult` is what `dispatch` returns and has an `idRemap`. The `op` of a parsed class relation or sequence message can now be an arrow that the edit operations don't take, such as `<|--|>`. Check it with `RELATION_OPS` or `MESSAGE_OPS` before you pass it on.
+
+### Minor Changes
+
+- a2b8d92: With `panZoom` enabled, scrolling over a diagram moves the page. Choose **Pan & zoom** or drag the background to pan with the trackpad and pinch to zoom. On phones, swipe to keep reading or tap to expand, then drag or pinch the diagram. **Done** returns to the document.
+- 06a6dad: Support Mermaid 13, alongside Mermaid 11.13 and later and Mermaid 12. The `mermaid` peer range is now `^11.13.0 || ^12.0.0 || ^13.0.0`. Labels, arrows, sequence participants and Sankey names can be selected and edited in Mermaid 13's SVG output and with its HTML labels, math, icons and hand-drawn plugins.
+
+  Mermaid 11.11 and 11.12 are no longer supported: they misread a sequence participant that has both an alias and a type.
+
+- 06a6dad: Edit diagrams drawn by Pele. Install `pele` and pass `renderer: peleAdapter(pele)` instead of `mermaid` to the canvas, the React components or the Tiptap extension. Apps that don't import `peleAdapter` ship none of its code. An adapter takes its settings when you create it, so `mermaidConfig` is only for use with `mermaid`; passing it with `renderer` throws. `ViewOptions`, `MermaidWysiwygProps` and `MermaidCanvasProps` keep their 1.2 shape; `RendererViewOptions`, `MermaidWysiwygRendererProps` and `MermaidCanvasRendererProps` type the renderer form.
+
+### Patch Changes
+
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [a2b8d92]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+  - @visimer/dom@2.0.0
+  - @visimer/core@2.0.0
+
 ## 1.2.2
 
 ### Patch Changes

@@ -1,5 +1,68 @@
 # @visimer/dom
 
+## 2.0.0
+
+### Major Changes
+
+- 06a6dad: Check these things when you upgrade from 1.x:
+
+  - **Canvas edits arrive later.** An edit is checked against a new drawing first, so `onCodeChange` and `change` fire a moment after the key or click. Await `view.commitEdit()` or `view.whenWritesSettle()` where your code reads the source right after an edit. Pressing outside the canvas or leaving the window still writes an open label at once; if the check then refuses it, a second `change` takes it back.
+  - **Mermaid 11.11 and 11.12 are no longer supported.** Use 11.13 or later, 12 or 13.
+  - **Tiptap needs 3.0.1 or later.** Tiptap's own 3.0.0 is a mispublished release that npm marks as deprecated.
+  - **The ID of a generic class has no type parameter.** `class:Box~T~` is now `class:Box`, as in Mermaid. Update entity IDs that you store.
+  - **`editor.deleteEntities` makes one change.** Deleting several items used to emit one `change` event for each. It now emits one, is one undo step, and returns the result. If one of the IDs doesn't exist or can't be deleted safely, it deletes nothing and returns `null`; 1.x skipped that ID. Leave out IDs that `editor.entityExists` doesn't find.
+  - **Three types changed in `@visimer/core`.** What `compileFlowchartOp` and the other compile functions return is now `CompiledOp`; `OpResult` is what `dispatch` returns and has an `idRemap`. The `op` of a parsed class relation or sequence message can now be an arrow that the edit operations don't take, such as `<|--|>`. Check it with `RELATION_OPS` or `MESSAGE_OPS` before you pass it on.
+
+### Minor Changes
+
+- 06a6dad: Save the label being typed when the canvas goes away. A press outside the canvas, `view.destroy()` and an unmount write the text before your own handlers run. Await `view.commitEdit()` when you need the edit checked against the drawing first, and `view.whenWritesSettle()` before reading the source if your app owns the undo history.
+- 06a6dad: Check every edit against the new drawing before writing it. An edit that Mermaid or Pele would draw differently is refused with a notice, and the text stays open to correct. Text in an open label is written at once when someone presses outside the canvas, switches windows or leaves the page, and is checked right after; a refused write is taken back with a second `change`. When the canvas is removed, open text is written without that check, so it isn't lost, unless the check had already refused it. Labels that a diagram needs, such as a node or pie slice name, can no longer be emptied. `editor.dispatch` and the new preview methods return `null` for an edit that can't be made safely.
+- a2b8d92: With `panZoom` enabled, scrolling over a diagram moves the page. Choose **Pan & zoom** or drag the background to pan with the trackpad and pinch to zoom. On phones, swipe to keep reading or tap to expand, then drag or pinch the diagram. **Done** returns to the document.
+- 06a6dad: Support Mermaid 13, alongside Mermaid 11.13 and later and Mermaid 12. The `mermaid` peer range is now `^11.13.0 || ^12.0.0 || ^13.0.0`. Labels, arrows, sequence participants and Sankey names can be selected and edited in Mermaid 13's SVG output and with its HTML labels, math, icons and hand-drawn plugins.
+
+  Mermaid 11.11 and 11.12 are no longer supported: they misread a sequence participant that has both an alias and a type.
+
+- 06a6dad: Edit more kinds of text on the canvas: ER attribute types, names, keys and comments, class methods with their modifiers, state notes, state descriptions, composite state titles, labels set with `@{ label: … }`, journey steps and Git branch names. Pressing the title of a state with a description edits the title, and pressing a description line edits that line. State notes can be deleted from the toolbar or keyboard. Shapes in the hand-drawn look can now be selected and edited on Mermaid 11 and 12 too, and both names of a database or queue participant open. Double-clicking a drawn value, such as a treemap number, opens its source line, as do a timeline period and a block diagram row that holds several blocks.
+- 06a6dad: Edit diagrams drawn by Pele. Install `pele` and pass `renderer: peleAdapter(pele)` instead of `mermaid` to the canvas, the React components or the Tiptap extension. Apps that don't import `peleAdapter` ship none of its code. An adapter takes its settings when you create it, so `mermaidConfig` is only for use with `mermaid`; passing it with `renderer` throws. `ViewOptions`, `MermaidWysiwygProps` and `MermaidCanvasProps` keep their 1.2 shape; `RendererViewOptions`, `MermaidWysiwygRendererProps` and `MermaidCanvasRendererProps` type the renderer form.
+- 06a6dad: Keep text in place while typing. The label stays where the renderer draws it, its box grows with the text, and neighboring shapes no longer jump between keystrokes. In a diagram that takes more than 100 ms to draw, the box grows when typing pauses. On Mermaid 13, boxes, arrows, states and transitions save as you type, as they do on Mermaid 11 and 12.
+
+  Each open label has its own undo history, so Cmd+Z or Ctrl+Z never reaches past the label into another edit or the page. Arrow keys and deletions stay inside the label when the canvas sits in an editable document. A change someone else makes to another part of the diagram leaves the label open. Enter and Escape during Japanese, Chinese or Korean input no longer close the editor.
+
+### Patch Changes
+
+- 06a6dad: Open and change the text that was double-clicked. Journey steps, timeline events, quadrant points, kanban cards, C4 elements and packet fields open their own name instead of the whole source line; **Edit line** in the toolbar still opens the line. An ER attribute cell opens that cell instead of the entity name, and a packet field or Gantt task no longer opens its neighbor. On Mermaid 11 and 12, every line of a sequence note opens that note; the second line used to open the next note, and saving rewrote it. After an arrow label is edited, Delete removes the arrow instead of a node. When several items share a text, on any supported Mermaid version, the one you press is the one that changes; if nothing tells them apart, neither opens. That covers Gantt tasks that share an ID, and on Mermaid 11 and 12 subgraphs with the same title, where renaming one used to change the other.
+
+  An edit or delete that would change any other text in the drawing is refused with a notice. A label the source writes once for several arrows, such as `A -->|go| B & C`, still changes on all of them. A multi-line `accDescr { … }` is left alone; a line in it that looked like a statement used to be rewritten by a rename or a color. Changing a class link written without spaces, such as `Car--Item`, to an aggregation no longer renames the class to `Caro`.
+
+- 06a6dad: Apply clicks, drags, shortcuts and toolbar actions to the item that was on screen when they were made, in order, even while an earlier edit is being checked or the diagram is being redrawn. The toolbar stays clear of the selected shape and its neighbors, and zoom and position survive edits, undo and redo.
+
+  Links in an editable diagram no longer navigate when a shape is clicked. A read-only canvas follows links as before.
+
+- 06a6dad: Keep Markdown, math and icons when editing labels that use them. Bold and italic markers, nested formatting, line breaks and entity codes keep their exact spelling outside the edited text. Math and icon labels open as their Mermaid source instead of the drawn glyphs. A duplicated node keeps its Markdown label.
+- 06a6dad: Read more of Mermaid's syntax, so the parts of a diagram that use it can be selected and edited:
+
+  - **Flowcharts:** links with their own ID (`A e1@--> B`), `@{ … }` labels, ellipses and multi-line directives.
+  - **Sequence diagrams:** two-way arrows (`<<->>`), half arrows and central connections (`->>()`). These used to show up as participants named `A<<` or `()B`.
+  - **Class diagrams:** two-way relations (`<-->`) and names in backticks.
+  - **ER diagrams:** quoted and non-English entity names, relationships written in words, classes on an entity and bodies on one line.
+  - **Others:** one-line state notes and labels on architecture links.
+
+  Renaming an ER entity that a style or class line also names adds an alias, so the other lines keep working.
+
+- 06a6dad: Make label editing in Safari and Firefox match Chrome. Backspace after a typed space deletes the space, spaces typed at the end of a label are kept, Cmd+Backspace deletes back to the start of the line, and labels no longer shift when they open. The Sankey toolbar appears in Firefox.
+- 06a6dad: Delete connected parts of a diagram together. Deleting a node, class, state, block or requirement also removes the connections, notes and styles that refer to it, and leaves unrelated items alone. What can't go without taking other items along is kept: a Git commit that a merge, cherry-pick or branch depends on, a row that holds several blocks, a kanban column with cards, and a mindmap's root. A link whose text runs over a line end goes as a whole; deleting its node used to leave the text behind as two new nodes. Deleting several items is one undo step. Check `canDeleteEntities` before offering Delete.
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+- Updated dependencies [06a6dad]
+  - @visimer/core@2.0.0
+
 ## 1.2.2
 
 ### Patch Changes
