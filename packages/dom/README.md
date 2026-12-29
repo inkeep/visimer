@@ -39,8 +39,10 @@ Canvas edits are asynchronous. Every view sharing the editor checks the proposed
 source with its renderer before the editor publishes a change. For a label edit
 each view also checks that the target draws the text entered, allowing line
 wrapping and renderer truncation marked by an ellipsis. A rejection leaves
-the source and undo history unchanged. Only text in a label that the person
-leaves is written first and checked right after; the next section says when.
+the source and undo history unchanged. Two kinds of edits are written first and
+checked right after: text in a label that the person leaves, as the next section
+says, and an edit that outside changes overtook while it waited: two of them, or
+one for a label that has waited for a second.
 
 ### History and host updates
 
@@ -97,11 +99,11 @@ leaving by keyboard, a window blur and `pagehide` write it and keep the label
 open. Text that the check has already refused is not written, and
 `view.destroy()` and an unmount discard it.
 
-Text that was not drawn yet is checked right after it is written, so a host
-that saves on every `change` can briefly hold text the diagram cannot draw:
+An edit that was written first is checked right after, so a host that saves on
+every `change` can briefly hold a source the diagram cannot draw:
 
 - **Refused while the write is still the newest step in history:** the canvas
-  takes the write back and reopens the draft. The host sees a second `change`,
+  takes the write back and reopens the draft of a label. The host sees a second `change`,
   back to the text before that write, which can be text the same label saved
   earlier. If an outside change came in between, the label goes back to the text
   it had when it was opened. In a history the host owns, that is a step like any other: undoing
