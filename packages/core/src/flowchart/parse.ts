@@ -585,10 +585,12 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
   const t = line.text.trim()
   const lineIndex = line.index
 
-  if (t === 'end') return { kind: 'end', lineIndex, ids: [], idsSpan: null }
+  if (/^end\s*(?:;\s*)?$/.test(t)) return { kind: 'end', lineIndex, ids: [], idsSpan: null }
 
   const dirM = /^direction\s+(TB|TD|BT|RL|LR)\s*(?:;\s*)?$/.exec(t)
   if (dirM) return { kind: 'direction', lineIndex, ids: [dirM[1]], idsSpan: null }
+
+  if (/^subgraph\s*(?:;\s*)?$/.test(t)) return { kind: 'unknown', lineIndex, ids: [], idsSpan: null }
 
   const sgM = /^subgraph\s+(?:\S.*)?$/.exec(t)
   if (sgM) {
