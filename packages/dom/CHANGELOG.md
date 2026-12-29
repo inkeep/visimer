@@ -1,5 +1,18 @@
 # @visimer/dom
 
+## 2.0.1
+
+### Patch Changes
+
+- ef3c05d: Lose fewer edits when two people change one diagram at the same moment. Before the canvas writes a checked edit, it now gives changes that arrived during the check a chance to reach `editor.setCode(code, 'external')`, and then makes the edit on the newest source. In 2.0.0 the edit was written first, so a host that stores the whole source kept only one of the two changes. A host's own `change` listener now also hears of an edit before the canvas measures the drawing for its toolbar, which could hold up a save by 30 ms. `whenWritesSettle()` and `commitEdit()` no longer return `false` for a label that an outside change interrupted and that was then written. A label typed while an earlier edit was still being checked is no longer called discarded when it is written.
+- e733d46: Keep edits made while someone else is changing the diagram. An edit that is still being checked, and a click or key that waits for the next drawing, now move onto the new source when `editor.setCode(code, 'external')` arrives. In 2.0.0 they were dropped without a notice, so nobody could open a label, delete, recolor or duplicate anything while a collaborator kept typing. While the collaborator's half-typed text can't be drawn, an edit is refused with a notice. If the change removes the edited item, or changes the label being typed, the canvas names what it discarded. `view.whenWritesSettle()` now returns `false` when an edit was dropped because the canvas turned read-only or was removed. It also clears the selection then: a Backspace typed a moment too late used to delete the node, along with the collaborator's new label. A diagram that is replaced by another one still drops waiting edits.
+- e733d46: Keep a click, a toolbar choice or a drag that is under way when someone else's change arrives. In 2.0.0 any `editor.setCode(code, 'external')` cancelled them without a notice, so a connection dragged while a collaborator typed was not written. A drag released right after a redraw now lands on what was under the pointer, even if the change moved the diagram, and its line follows the redraw. An open toolbar menu stays open and focused too. A drag whose item the change removes is cancelled with a notice. A drag released before the redraw is refused with a notice on Pele and, for a sequence message, when the change removed another message.
+- e733d46: Dragging from a lifeline's **+** button to another participant now works on pages that keep the canvas's pointer events from reaching the document. The drag ended without adding a message, and its line stayed on the drawing.
+- 6f5f69c: Undo never takes back someone else's change. A change set with `editor.setCode(code, 'external')` used to be the newest undo step, so Cmd+Z or Ctrl+Z on the canvas reverted it for everyone. It is no longer a step. Undo steps made on the canvas are moved past it, and it clears Redo. A step is dropped, together with the steps before it, when the change touches its text or a word it altered. This includes text that the same person types in the host's own text field or in the document around the canvas, so undo that with the host's own undo. Redo no longer writes in the wrong place after an unconfirmed edit could not be repeated.
+- Updated dependencies [e733d46]
+- Updated dependencies [6f5f69c]
+  - @visimer/core@2.0.1
+
 ## 2.0.0
 
 ### Major Changes
