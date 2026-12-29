@@ -18,7 +18,9 @@ The headless editor is synchronous. With a canvas attached, use the same
 `undo()` and `redo()` methods. Undo can cancel a submitted edit before it
 changes the source. The optional `historyChange` event reports
 `{ canUndo, canRedo }` on the next microtask, including changes that do not
-emit a source edit. See [canvas history and host updates](../dom/README.md#history-and-host-updates).
+emit a source edit. Undo and redo cover only changes made through this editor:
+a change set with `setCode(code, 'external')` is never a step of its own, and it
+clears redo. See [canvas history and host updates](../dom/README.md#history-and-host-updates).
 
 Canvas adapters use `stageWrite` to register a pending validation. Its
 `current` predicate distinguishes the active request from obsolete work;

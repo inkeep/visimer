@@ -136,8 +136,8 @@ it.each(['code', 'api', 'external'] as const)('signals a source replacement but 
   expect(events[0].idRemap.get('node:A')).toBe('node:A')
   expect(events[1].idRemap.get('node:A')).toBeNull()
   expect(events[2].idRemap.get('edge:X->Y#0')).toBeNull()
-  ed.undo()
-  expect(events[3].sourceReplaced).toBe(true)
+  expect(ed.undo()).toBe(origin !== 'external')
+  if (origin !== 'external') expect(events[3].sourceReplaced).toBe(true)
 })
 
 it.each(parallel)('follows raw reordered %s statements and coalesced history', (header, prefix, lines) => {
@@ -176,7 +176,7 @@ it.each([
 it('does not treat unrelated connections on a replaced body as the same edge', () => {
   const { ed, events } = setup('flowchart LR\n A[Before] --> B[Before]')
   ed.setSelection(['edge:A->B#0'])
-  ed.setCode('flowchart LR\n X[New] --> Y[New]', 'external')
+  ed.setCode('flowchart LR\n X[New] --> Y[New]')
   expect(events[0].sourceReplaced).toBe(true)
   expect(events[0].idRemap.get('edge:A->B#0')).toBeNull()
   expect(ed.selection).toEqual([])

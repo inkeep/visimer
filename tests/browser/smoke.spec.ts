@@ -2372,6 +2372,32 @@ test('text typed for a node that someone else deleted is named', async ({ page }
   expect(await settledCode(page)).toBe(outside)
 })
 
+test('undo and redo on the canvas leave what someone else changed since', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  await checkedEdits[0].act(page)
+  await settledCode(page)
+  await page.locator('[data-mw-entity="node:C"]').click()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('main [contenteditable=true], main .mw-inplace-editor').first()).toBeFocused()
+  await page.keyboard.insertText('Mine')
+  await page.keyboard.press('Enter')
+  const mine = await settledCode(page)
+  expect(mine).toContain('C[Mine]')
+  const theirs = (code: string) => code.replace('Start', 'Written by Ann') + '\n D[Added by Ann]'
+  for (const code of [mine.replace('Start', 'Written by Ann'), theirs(mine)]) {
+    await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), code)
+  }
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => settledCode(page)).toBe(theirs(mine.replace('Mine', 'End')))
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => settledCode(page)).toBe(theirs(heldChart))
+  await page.keyboard.press('ControlOrMeta+z')
+  expect(await settledCode(page)).toBe(theirs(heldChart))
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await page.keyboard.press('ControlOrMeta+Shift+z')
+  await expect.poll(() => settledCode(page)).toBe(theirs(mine))
+})
+
 test('text typed after Enter is kept when someone else changed that label before the first key', async ({ page }, { project }) => {
   await mountDiagram(page, project.name, heldChart, true)
   await page.locator('[data-mw-entity="node:C"]').click()
@@ -3536,9 +3562,10 @@ for (const kind of ['label', 'shape', 'delete'] as const) {
         await page.evaluate(code => {
           const { editor } = window.canvas
           editor.setCode(code.replace('End', 'Previous'), 'external')
-          editor.setCode(code, 'external')
-          editor.setCode(code.replace('End', 'Future'), 'external')
+          editor.setCode(code, 'api')
+          editor.setCode(code.replace('End', 'Future'), 'api')
           editor.undo()
+          if (!editor.canRedo) throw Error('Nothing to redo')
           editor.clearSelection()
         }, historyCode)
         await page.evaluate(() => window.canvas.view.render())
@@ -3575,9 +3602,10 @@ for (const kind of ['label', 'shape', 'delete'] as const) {
 
 test('host history: cancelling a pending refusal leaves the prior transaction intact', async ({ page }, { project }) => {
   await mountHistoryHost(page, project.name)
+  await page.evaluate(() => window.canvas.holdLiveWrites())
   await page.evaluate(() => window.canvas.share('Renamed'))
   const earlier = historyCode.replace('End', 'Earlier')
-  await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), earlier)
+  await page.evaluate(code => window.canvas.editor.setCode(code, 'api'), earlier)
   await page.evaluate(() => window.canvas.view.render())
   await submittedEdit(page, 'label', true)
   expect(await pressHeader(page, 'undo', 0)).toBe('true')

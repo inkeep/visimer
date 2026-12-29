@@ -104,6 +104,52 @@ export function applyEdits(code: string, edits: TextEdit[]): { text: string; inv
   return { text: out, inverse }
 }
 
+const inWord = (text = '') => /^[\p{L}\p{N}_]/u.test(text)
+
+export function touchesWord(code: string, own: TextEdit, other: TextEdit) {
+  const text = code.slice(own.start, own.end) || own.text
+  let { start, end } = own
+  if (inWord(text[0])) while (inWord(code[start - 1])) start--
+  if (inWord(text.at(-1))) while (inWord(code[end])) end++
+  if (other.start < end && other.end > start) return true
+  return (other.start === end && inWord(text.at(-1)) && inWord(other.text[0])) ||
+    (other.end === start && inWord(other.text.at(-1)) && inWord(text[0]))
+}
+
+export function slideClear(code: string, edit: TextEdit, own: TextEdit[]): TextEdit {
+  const removed = code.slice(edit.start, edit.end)
+  const movable = edit.text ? !removed
+    : removed.includes('\n') && !own.some(o => code.slice(o.start, o.end).trim() === removed.trim())
+  const clear = (at: TextEdit) => !own.some(o => touchesWord(code, o, at))
+  if (!movable) return edit
+  for (const left of [true, false]) {
+    let at = edit
+    while (!clear(at)) {
+      const turning = at.text || code.slice(at.start, at.end)
+      const turned = left ? turning[turning.length - 1] : turning[0]
+      if ((left ? code[at.start - 1] : code[at.end]) !== turned) break
+      const step = left ? -1 : 1
+      const text = at.text && (left ? turned + at.text.slice(0, -1) : at.text.slice(1) + turned)
+      at = { start: at.start + step, end: at.end + step, text }
+    }
+    if (clear(at)) return at
+  }
+  return edit
+}
+
+export function moveEdits(edits: TextEdit[], past: TextEdit[], ties: 'after' | 'before'): TextEdit[] | null {
+  const moved: TextEdit[] = []
+  for (const edit of edits) {
+    let shift = 0
+    for (const other of past) {
+      if (other.end <= edit.start && (ties === 'after' || edit.end > other.start)) shift += other.text.length - (other.end - other.start)
+      else if (other.start < edit.end) return null
+    }
+    moved.push({ ...edit, start: edit.start + shift, end: edit.end + shift })
+  }
+  return moved.sort((a, b) => a.start - b.start || a.end - b.end)
+}
+
 /** Minimal single-edit diff between two versions (common prefix/suffix trim). */
 export function diffText(oldText: string, newText: string): TextEdit | null {
   if (oldText === newText) return null
