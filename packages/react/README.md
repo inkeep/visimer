@@ -32,6 +32,24 @@ parent still holds. Any other `code`, including a value the parent already
 passed back, is an outside change, applied at once like
 `editor.setCode(code, 'external')`.
 
+`onCodeChange` reports the whole source, built on the text the canvas has at
+that moment. If a collaborator's change is still waiting for React to render,
+the reported source lacks it, and storing that source undoes the change. In an
+app with live collaboration, give each incoming change to the editor before you
+update your state:
+
+```tsx
+const editorRef = useRef<MermaidWysiwygEditor | null>(null)
+
+function onRemoteCode(next: string) {
+  editorRef.current?.setCode(next, 'external')
+  setCode(next)
+}
+
+<MermaidWysiwyg code={code} mermaid={mermaid} onCodeChange={setCode}
+  onReady={editor => { editorRef.current = editor }} />
+```
+
 When React removes the component, the label text still being typed is reported
 during that commit: before any `useEffect` cleanup and any effect of the new
 tree. Text that the check has already refused is not reported. Only the
