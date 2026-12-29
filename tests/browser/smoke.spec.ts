@@ -2505,6 +2505,82 @@ for (const { name, id, rows } of [
   expect(await notices()).toContain('Discarded "Tests"')
 })
 
+test('nothing is added under a mindmap node that someone has just replaced', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  const notices = await recordNotices(page)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await expect(page.getByTitle('Add child (Tab)', { exact: true })).toBeVisible()
+  const replaced = mindmap.replace('    Build\n', '    Alpha\n    Beta\n')
+  await page.evaluate(code => {
+    window.canvas.pauseRendering()
+    window.canvas.editor.setCode(code, 'external')
+  }, replaced)
+  await expect.poll(() => page.evaluate(() => window.canvas.renderHeld())).toBe(true)
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => {
+    while (window.canvas.renderHeld()) window.canvas.releaseRender()
+  })
+  expect(await settledCode(page)).toBe(replaced)
+  expect(await notices()).toContain('Discarded "Tests"')
+})
+
+test('a mindmap node takes a child again once a change to it has been taken back', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await expect(page.getByTitle('Add child (Tab)', { exact: true })).toBeVisible()
+  await page.evaluate(code => {
+    const { editor, view } = window.canvas
+    editor.setCode(code.replace('Colors', 'Colorz').replace('Build', 'Guild'), 'external')
+    editor.setCode(code, 'external')
+    return view.render()
+  }, mindmap)
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Colors\n    Build\n      Tests\n'))
+})
+
+test('a child goes under the node that is marked after changes have been taken back', async ({ page }, { project }) => {
+  const code = treeAfter('    Design\n      Colors\n    Build\n    Road\n')
+  await mountDiagram(page, project.name, code, true)
+  const { x, y } = await point(page, 'Build')
+  await page.mouse.click(x, y)
+  await expect(page.getByTitle('Add child (Tab)', { exact: true })).toBeVisible()
+  await page.evaluate(code => {
+    const { editor, view } = window.canvas
+    for (const rows of ['    Guild\n    Load\n', '    Load\n    Guild\n', '    Build\n    Road\n']) editor.setCode(code.replace('    Build\n    Road\n', rows), 'external')
+    return view.render()
+  }, code)
+  const marked = await page.evaluate(() => {
+    const id = window.canvas.editor.selection[0]
+    return document.querySelector(`main [data-mw-entity="${id}"]`)?.textContent?.trim()
+  })
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  expect(marked).toMatch(/^(Build|Road)$/)
+  expect(await settledCode(page)).toBe(code.replace(`    ${marked}\n`, `    ${marked}\n      Tests\n`))
+})
+
+test('a child that finds its mindmap node replaced counts as not written, also without a name', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await expect(page.getByTitle('Add child (Tab)', { exact: true })).toBeVisible()
+  await page.evaluate(code => {
+    window.canvas.pauseRendering()
+    window.canvas.editor.setCode(code, 'external')
+  }, mindmap.replace('    Build\n', '    Alpha\n    Beta\n'))
+  await expect.poll(() => page.evaluate(() => window.canvas.renderHeld())).toBe(true)
+  await page.keyboard.press('Tab')
+  expect(await page.evaluate(() => {
+    const written = window.canvas.view.whenWritesSettle()
+    while (window.canvas.renderHeld()) window.canvas.releaseRender()
+    return written
+  })).toBe(false)
+})
+
 for (const { kind, code, text, title, label, next = label, saved } of [
   { kind: 'mindmap node', code: mindmap, text: 'Build', title: 'Add sibling (Shift+Enter)', label: 'New idea', next: 'New idea 2', saved: / {4}Build\n {4}New idea\n {4}Second\n$/ },
   { kind: 'shape', code: 'flowchart LR\n A[Start] --> B[End]\n', text: 'Start', title: 'Add connected shape', label: 'New node', saved: / A --> (\w+)\[New node\]\n \1 --> \w+\[Second\]\n/ },
