@@ -109,7 +109,7 @@ Markdown editors built on Tiptap, ProseMirror, Milkdown, BlockNote or Lexical us
 
 1. In the code block's node view (or decorator), create a `MermaidWysiwygEditor` from the block's text and mount a `MermaidCanvasView` into an element of the node view's DOM marked `contenteditable="false"`, so the canvas and its label editors are not part of the surrounding editable document.
 2. On the editor's `change` event, write the new `code` back into the block with a transaction that replaces the block's text. Skip events whose `origin` is `'external'`: those came from step 3, and writing them back would echo the host's own change.
-3. When the block's text changes from outside (typing in the code view, undo, collaboration), call `editor.setCode(text, 'external')` so the canvas follows.
+3. When the block's text changes from outside (typing in the code view, undo, collaboration), call `editor.setCode(text, 'external')` so the canvas follows. Call it as soon as the text changes, not after your framework's next render: a canvas edit written in between is built on the old text, and step 2 would write that over the outside change.
 
 ```ts
 const offChange = editor.on('change', ({ code, origin }) => {
