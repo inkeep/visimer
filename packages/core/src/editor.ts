@@ -1,6 +1,6 @@
 import { changedIds, compose, extendChanges, identity, invert, matchLines, remap, remapIds, rows, sourceReplaced, type IdRemap } from './identity'
 import type { Diagnostic, DiagramTypeInfo, LineInfo, Origin, Span, TextEdit } from './types'
-import { applyEdits, classifyLines, composeEdits, diffText, scanLines } from './text'
+import { applyEdits, classifyLines, composeEdits, touchesWord, diffText, moveEdits, scanLines, slideClear } from './text'
 import { matchesLabel } from './label-match'
 import { writesEntityInFormula } from './flowchart/label'
 import { detectDiagramType } from './registry'
@@ -98,6 +98,7 @@ export interface Transaction {
   selectionBefore: string[]
   selectionAfter: string[]
   time: number
+  moved?: boolean
 }
 
 export interface ChangeEvent {
@@ -135,6 +136,8 @@ export interface StagedWrite {
   followsExternal?(): boolean
 }
 
+const NAMED = /^(node|subgraph|participant|class|state|entity):/
+
 type DeferredRedo = Pick<StagedWrite, 'replay' | 'rebase'> & { order: number }
 
 function deferred(order: number, write: StagedWrite): DeferredRedo {
@@ -161,6 +164,7 @@ export interface EditorOptions {
  */
 export class MermaidWysiwygEditor {
   private editVersion = 0
+  private drafting = false
   private nextRow: number
   private _code: string
   private _result: ParseResult
@@ -209,6 +213,7 @@ export class MermaidWysiwygEditor {
   }
 
   stageWrite(write: StagedWrite) {
+    const replayed = this.replaying !== undefined
     const order = this.replaying ?? ++this.nextOrder
     this.staged.set(write, order)
     this.notifyHistory()
@@ -220,7 +225,10 @@ export class MermaidWysiwygEditor {
     let redo: (Transaction | DeferredRedo)[] = []
     let redoAfter: (Transaction | DeferredRedo)[] = []
     return {
-      release,
+      release: () => {
+        if (replayed && this.staged.has(write)) this.dropRecordedRedos()
+        release()
+      },
       publish: <T>(apply: () => T, options: { unchecked?: boolean } = {}): T | null => {
         if (this.staged.get(write) !== order || !write.current()) return null
         release()
@@ -247,20 +255,25 @@ export class MermaidWysiwygEditor {
       },
       takeBack: (prepare?: () => void): boolean => {
         const txn = published
-        const newest = !!txn && this.undoStack.at(-1) === txn && this.redoStack.length === redoAfter.length &&
-          this.redoStack.every((entry, i) => entry === redoAfter[i])
+        const newest = !!txn && this.undoStack.at(-1) === txn && (txn.moved || (this.redoStack.length === redoAfter.length &&
+          this.redoStack.every((entry, i) => entry === redoAfter[i])))
         if (!txn || !newest) return false
         prepare?.()
+        const earlier = txn.moved ? undefined : replaced
         this.undoStack.pop()
-        if (replaced) this.undoStack.push(replaced)
+        if (earlier) this.undoStack.push(earlier)
         this.unchecked.delete(txn)
         published = undefined
-        this.redoStack = redo
-        this.revert(txn, replaced)
+        this.redoStack = txn.moved ? [] : redo
+        this.revert(txn, earlier)
         this.notifyHistory()
         return true
       },
     }
+  }
+
+  private dropRecordedRedos() {
+    this.redoStack = this.redoStack.filter(entry => 'order' in entry)
   }
 
   private laterRedos(order: number) {
@@ -272,6 +285,45 @@ export class MermaidWysiwygEditor {
     this.publishing = undefined
     this.redoStack = later
     for (const entry of later) entry.rebase?.(before, change)
+  }
+
+  private moveHistory(code: string, edits: TextEdit[]) {
+    this.redoStack = []
+    let past: TextEdit[] | null = edits
+    for (let i = this.undoStack.length - 1; i >= 0; i--) {
+      const step = this.undoStack[i]
+      const own = step.inverse
+      if (past.length === 1) past = [slideClear(code, past[0], own)]
+      const split = past.some(other => own.some(edit => touchesWord(code, edit, other)))
+      const moved = split ? null : moveEdits(own, past, 'after')
+      past = moveEdits(past, own, 'before')
+      if (!moved || !past) {
+        this.undoStack = this.undoStack.slice(i + 1)
+        return
+      }
+      code = applyEdits(code, own).text
+      step.inverse = moved
+      step.moved = true
+    }
+  }
+
+  private travel(step: Transaction, back: boolean) {
+    for (const other of [...this.undoStack, ...this.redoStack]) if (!('order' in other)) other.moved = true
+    const edits = back ? step.inverse : step.edits
+    const { text } = applyEdits(this._code, edits)
+    const before = this._result
+    const { result, idRemap } = this.reparse(text, edits)
+    this.editVersion++
+    this._code = text
+    this._result = result
+    for (const [id, next] of step.idChanges) {
+      const [from, to] = back ? [next, id] : [id, next]
+      if (from && to && NAMED.test(from) && idRemap.has(from) && this.entityExists(to)) idRemap.set(from, to)
+    }
+    this._selection = remapIds(this._selection, idRemap)
+    this.emit('change', { code: text, edits, origin: 'history', result, idRemap,
+      sourceReplaced: step.sourceReplaced && sourceReplaced(before, result, edits) })
+    this.emit('selectionChange', { entityIds: this._selection, spans: this.selectionSpans(), origin: 'history' })
   }
 
   private notifyHistory() {
@@ -364,7 +416,10 @@ export class MermaidWysiwygEditor {
     this._code = text
     this._result = result
     this._selection = created?.length ? created.filter(id => this.entityExists(id)) : remapIds(selectionBefore, idRemap)
-    this.undoStack.push({
+    const change = { code: text, edits, origin, result, idRemap, sourceReplaced: replaced }
+    const outside = origin === 'external' && !this.drafting
+    if (outside) this.moveHistory(before.code, edits)
+    else this.undoStack.push({
       idChanges: changedIds(idRemap),
       sourceReplaced: replaced,
       rowsBefore: rowIds(before),
@@ -376,8 +431,7 @@ export class MermaidWysiwygEditor {
       selectionAfter: [...this._selection],
       time: Date.now(),
     })
-    const change = { code: text, edits, origin, result, idRemap, sourceReplaced: replaced }
-    this.branchHistory(before, change)
+    if (!outside) this.branchHistory(before, change)
     this.emit('change', change)
     if (created?.length || selectionBefore.some((id, i) => this._selection[i] !== id)) {
       this.emit('selectionChange', { entityIds: this._selection, spans: this.selectionSpans(), origin })
@@ -502,12 +556,14 @@ export class MermaidWysiwygEditor {
     if (!txn) return false
     const unchecked = this.unchecked.get(txn)
     this.redoStack.push(unchecked ? deferred(unchecked.order, unchecked.write) : txn)
+    if (txn.moved) txn.edits = applyEdits(this._code, txn.inverse).inverse
     this.revert(txn)
     unchecked?.write.cancel('undo')
     return true
   }
 
   private revert(txn: Transaction, then?: Transaction) {
+    if (txn.moved) return this.travel(txn, true)
     this.editVersion++
     // txn.inverse maps after→before; txn.edits stays valid for redo once we're back at "before"
     const after = this._result
@@ -533,11 +589,19 @@ export class MermaidWysiwygEditor {
     if ('replay' in txn) {
       this.replaying = txn.order
       try {
-        return txn.replay()
+        const replayed = txn.replay()
+        if (!replayed) this.dropRecordedRedos()
+        return replayed
       } finally {
         this.replaying = undefined
         this.notifyHistory()
       }
+    }
+    if (txn.moved) {
+      txn.inverse = applyEdits(this._code, txn.edits).inverse
+      this.undoStack.push(txn)
+      this.travel(txn, false)
+      return true
     }
     const idRemap = compose(identity(this._result), txn.idChanges)
     this.editVersion++
@@ -607,8 +671,9 @@ export class MermaidWysiwygEditor {
         : result.idRemap
       const next = preview.undoStack[0]
       const edits = composeEdits(this.code, preview.code, [pending?.inverse ?? [], next?.edits ?? []])
-      if (pending) this.undoStack.pop()
-      if (next) this.undoStack.push(next)
+      const outside = origin === 'external' && !this.drafting
+      if (pending && !outside) this.undoStack.pop()
+      if (next && !outside) this.undoStack.push(next)
       pending = next
       const before = this.result
       this._code = preview.code
@@ -618,7 +683,8 @@ export class MermaidWysiwygEditor {
         this.selection.some((id, i) => id !== preview.selection[i])
       this._selection = [...preview.selection]
       const change = { code: this.code, edits, origin, result: this.result, idRemap, sourceReplaced: false }
-      if (next) this.branchHistory(before, change)
+      if (outside) this.moveHistory(before.code, edits)
+      else if (next) this.branchHistory(before, change)
       else this.redoStack = redo
       this.emit('change', change)
       if (changed && this.editVersion === version) {
@@ -649,6 +715,7 @@ export class MermaidWysiwygEditor {
     restoreRows(ed.result, rowIds(this.result))
     ed.nextRow = this.nextRow
     ed._selection = [...this.selection]
+    ed.drafting = true
     return ed
   }
 

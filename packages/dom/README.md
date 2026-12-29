@@ -51,6 +51,12 @@ transaction. Redo of that cancellation submits the edit for validation again;
 `true` means submitted, not guaranteed to pass. Listen for `change` for writes
 and `historyChange` for updates to `canUndo` and `canRedo` without a write.
 
+A change set with `editor.setCode(text, 'external')` is never an undo step, also
+when it is the same person typing in the host's own text field. Undo steps made
+on the canvas are moved past it, and it clears Redo. A step is dropped, with the
+steps before it, when the change touches its text or a word it altered. A
+change counts from its first to its last altered character.
+
 Redo during validation returns `false`: acceptance clears the old redo stack;
 refusal leaves it available for a later Redo.
 
@@ -97,7 +103,8 @@ that saves on every `change` can briefly hold text the diagram cannot draw:
 - **Refused while the write is still the newest step in history:** the canvas
   takes the write back and reopens the draft. The host sees a second `change`,
   back to the text before that write, which can be text the same label saved
-  earlier. In a history the host owns, that is a step like any other: undoing
+  earlier. If an outside change came in between, the label goes back to the text
+  it had when it was opened. In a history the host owns, that is a step like any other: undoing
   it brings the refused text back.
 - **Refused after something else reached history** (a change on top of it, an
   Undo or a Redo): nothing changes, and an open label stays as it is. While the

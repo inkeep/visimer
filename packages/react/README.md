@@ -30,7 +30,9 @@ If the parent passes back an older reported value after a newer one, the
 component waits until 2 s after its last change and then applies the value the
 parent still holds. Any other `code`, including a value the parent already
 passed back, is an outside change, applied at once like
-`editor.setCode(code, 'external')`.
+`editor.setCode(code, 'external')`. Undo on the canvas doesn't take such changes
+back, so give your own text field its own undo. Each one clears Redo on the
+canvas.
 
 `onCodeChange` reports the whole source, built on the text the canvas has at
 that moment. If a collaborator's change is still waiting for React to render,
