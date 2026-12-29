@@ -242,6 +242,8 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 
 **Item editing** is select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Every type round-trips losslessly, and every editable type syncs selection between code and canvas.
 
+Give each flowchart statement its own line to edit it on the canvas. On a line with several, such as `C --> D; E --> F`, shapes and connections are drawn but can't be edited, and Visimer refuses an edit elsewhere that could change the wrong connection.
+
 ZenUML is view-only. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml), registered with `mermaid.registerExternalDiagrams`; Mermaid 12 needs its version 1.0.1 or later. Pele does not draw ZenUML.
 
 ## Packages
