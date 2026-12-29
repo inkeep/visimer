@@ -1502,7 +1502,7 @@ test('a value pressed while another edit is checked keeps the text typed for its
   expect(await settledCode(page)).toBe(treemapLines.replace('Leaf B', 'Leaf C').replace(': 10', ': 12'))
 })
 
-test('an outside update names the typing it discards while an earlier edit is checked', async ({ page }, { project }) => {
+for (const submitted of [false, true]) test(`an outside update names the ${submitted ? 'submitted ' : ''}typing it discards while an earlier edit is checked`, async ({ page }, { project }) => {
   const code = 'flowchart LR\n  A[Start] --> B[Box]\n'
   await mountDiagram(page, project.name, code, true)
   await page.evaluate(() => window.canvas.holdValidation())
@@ -1514,9 +1514,11 @@ test('an outside update names the typing it discards while an earlier edit is ch
   const q = await point(page, 'Box')
   await page.mouse.dblclick(q.x, q.y)
   await page.keyboard.insertText('Crate')
+  if (submitted) await page.keyboard.press('Enter')
   await page.evaluate(code => window.canvas.editor.setCode(code.replace('Box', 'Other'), 'external'), code)
-  await page.evaluate(() => window.canvas.resumeValidation())
   await expect(page.locator('main [role=status]')).toContainText('Crate')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toContain('B[Other]')
 })
 
 test('the overlay commit after a live write checks the source it writes', async ({ page }, { project }) => {
@@ -2039,6 +2041,653 @@ test('held press across redraw: a connection drag keeps its source', async ({ pa
   await settledCode(page)
   expect(await page.evaluate(() => window.canvas.editor.result.flowchart?.edges.map(edge => edge.entityId)))
     .toEqual(['edge:A->B#0', 'edge:B->C#0', 'edge:A->C#0'])
+})
+
+async function outsideChange(page: Page, code: string, redrawn: boolean) {
+  const renders = await page.evaluate(code => {
+    window.canvas.editor.setCode(code, 'external')
+    return window.canvas.renders.length
+  }, code)
+  if (!redrawn) return
+  await page.clock.runFor(300)
+  await page.waitForFunction(renders => window.canvas.renders.length > renders, renders)
+}
+
+const heldChart = 'flowchart LR\n A[Start] --> B[Middle] --> C[End]'
+const edgeIds = (page: Page) => page.evaluate(() => window.canvas.editor.result.flowchart?.edges.map(edge => edge.entityId).sort())
+
+for (const redrawn of [false, true]) {
+  const when = redrawn ? 'after' : 'before'
+
+  test(`a connection dragged during an outside change is written, released ${when} the redraw`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    const from = await point(page, 'Start')
+    const to = await point(page, 'End')
+    await stopClock(page)
+    await page.keyboard.down('Alt')
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 3 })
+    await outsideChange(page, heldChart.replace('Middle', 'Center'), redrawn)
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    const refused = project.name === 'pele' && !redrawn
+    if (refused) await expect(page.locator('main [role=status]')).toContainText('Cannot connect while the diagram updates')
+    await page.clock.resume()
+    expect(await settledCode(page)).toContain('B[Center]')
+    expect(await edgeIds(page)).toEqual(['edge:A->B#0', ...refused ? [] : ['edge:A->C#0'], 'edge:B->C#0'])
+  })
+
+  test(`a click held during an outside change selects, released ${when} the redraw`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    const p = await point(page, 'Start')
+    await stopClock(page)
+    await page.mouse.move(p.x, p.y)
+    await page.mouse.down()
+    await outsideChange(page, heldChart.replace('Middle', 'Center'), redrawn)
+    await page.mouse.up()
+    await page.clock.resume()
+    expect(await page.evaluate(() => window.canvas.editor.selection)).toEqual(['node:A'])
+    await expect(page.locator('.mw-popover')).toBeVisible()
+  })
+
+  test(`a menu choice held during an outside change is applied, released ${when} the redraw`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    await page.locator('[data-mw-entity="node:A"]').click()
+    await page.getByTitle('Node shape').click()
+    await page.getByTitle('Hexagon').hover()
+    await stopClock(page)
+    await page.mouse.down()
+    await outsideChange(page, heldChart.replace('Middle', 'Center'), redrawn)
+    await page.mouse.up()
+    await page.clock.resume()
+    await settledCode(page)
+    expect(await page.evaluate(() => window.canvas.editor.result.flowchart?.nodeById.get('A')?.shape)).toBe('hexagon')
+  })
+
+  test(`a toolbar button held during an outside change acts once, released ${when} the redraw`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    await page.locator('[data-mw-entity="node:A"]').click()
+    await page.getByTitle('Duplicate', { exact: true }).hover()
+    await stopClock(page)
+    await page.mouse.down()
+    await outsideChange(page, heldChart.replace('Middle', 'Center'), redrawn)
+    await page.mouse.up()
+    await page.clock.resume()
+    await settledCode(page)
+    expect(await page.evaluate(() => window.canvas.editor.result.flowchart?.nodes.map(node => node.label).sort()))
+      .toEqual(['Center', 'End', 'Start', 'Start'])
+  })
+
+  test(`a message dragged during an outside change moves, released ${when} the redraw`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldSequence, true)
+    const p = await point(page, 'First')
+    const q = await point(page, 'Last')
+    await stopClock(page)
+    await page.mouse.move(p.x, p.y)
+    await page.mouse.down()
+    await page.mouse.move(q.x, q.y + 36, { steps: 4 })
+    const changed = heldSequence.replace('Bob', 'Ben')
+    await outsideChange(page, changed, redrawn)
+    await page.mouse.up()
+    const refused = project.name === 'pele' && !redrawn
+    if (refused) await expect(page.locator('main [role=status]')).toContainText('Cannot move while the diagram updates')
+    await page.clock.resume()
+    expect(await settledCode(page)).toBe(refused ? changed : changed.replace(' A->>B: First\n', '') + ' A->>B: First\n')
+  })
+}
+
+const checkedEdits: { name: string; op: EditorOp; act: (page: Page) => Promise<void> }[] = [
+  {
+    name: 'a new color',
+    op: { type: 'setNodeColor', id: 'B', prop: 'fill', value: '#ef4444' },
+    act: async page => {
+      await page.locator('[data-mw-entity="node:B"]').click()
+      await page.getByTitle('Colors').click()
+      await page.getByTitle('Fill: #ef4444').click()
+    },
+  },
+  {
+    name: 'a delete',
+    op: { type: 'deleteNode', id: 'C' },
+    act: async page => {
+      await page.locator('[data-mw-entity="node:C"]').click()
+      await page.keyboard.press('Delete')
+    },
+  },
+  {
+    name: 'a new connection',
+    op: { type: 'connect', source: 'A', target: 'C', line: 'solid', arrowEnd: 'arrow' },
+    act: async page => {
+      const from = await point(page, 'Start')
+      const to = await point(page, 'End')
+      await page.keyboard.down('Alt')
+      await page.mouse.move(from.x, from.y)
+      await page.mouse.down()
+      await page.mouse.move(to.x, to.y, { steps: 3 })
+      await page.mouse.up()
+      await page.keyboard.up('Alt')
+    },
+  },
+]
+
+for (const { name, op, act } of checkedEdits) {
+  test(`${name} is kept when an outside change lands during its check`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    await page.evaluate(() => window.canvas.holdValidation())
+    await act(page)
+    expect(await page.evaluate(() => window.canvas.changes)).toEqual([])
+    const outside = heldChart.replace('Middle', 'Center')
+    await page.evaluate(code => {
+      window.canvas.editor.setCode(code, 'external')
+      window.canvas.resumeValidation()
+    }, outside)
+    const both = await page.evaluate(({ op, outside }) => window.canvas.expected(op, outside), { op, outside })
+    expect(await settledCode(page)).toBe(both)
+    expect(await page.evaluate(() => window.canvas.changes)).toEqual([outside, both])
+  })
+}
+
+test('an edit under check is dropped with a notice when an outside change removes its node', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  await page.evaluate(() => window.canvas.holdValidation())
+  await checkedEdits[0].act(page)
+  const code = 'flowchart LR\n A[Start] --> C[End]'
+  const written = await page.evaluate(async code => {
+    const written = window.canvas.view.whenWritesSettle()
+    window.canvas.editor.setCode(code, 'external')
+    window.canvas.resumeValidation()
+    return written
+  }, code)
+  expect(written).toBe(false)
+  expect(await settledCode(page)).toBe(code)
+  await expect(page.locator('main [role=status]')).toContainText('Discarded the edit')
+})
+
+const messages = ['First', 'Second', 'Third', 'Fourth'].map((text, i) => ` A${i % 2 ? '-->>' : '->>'}B: ${text}\n`)
+const fourMessages = 'sequenceDiagram\n participant A as Alice\n participant B as Bob\n' + messages.join('')
+const parallelLinks = 'flowchart LR\n A -->|one| B\n A -->|two| B\n B --> C\n'
+
+for (const { name, code, label, outside } of [
+  {
+    name: 'a message removed next to one that is rewritten',
+    code: fourMessages, label: 'Second',
+    outside: fourMessages.replace(messages[1], '').replace('Third', 'Third by Ann'),
+  },
+  {
+    name: 'a message inserted above one that is rewritten',
+    code: fourMessages, label: 'Second',
+    outside: fourMessages.replace(messages[1], ' A->>B: New by Ann\n A-->>B: Second!\n'),
+  },
+  {
+    name: 'a link removed next to a parallel one that is rewritten',
+    code: parallelLinks, label: 'one',
+    outside: 'flowchart LR\n A -->|two by Ann| B\n B --> C\n',
+  },
+]) {
+  for (const waiting of ['its check', 'the redraw']) {
+    test(`a delete that waits for ${waiting} spares ${name}`, async ({ page }, { project }) => {
+      await mountDiagram(page, project.name, code, true)
+      const p = await point(page, label)
+      await page.mouse.click(p.x, p.y)
+      expect(await page.evaluate(() => window.canvas.editor.selection)).toHaveLength(1)
+      const change = () => page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
+      if (waiting === 'its check') {
+        await page.evaluate(() => window.canvas.holdValidation())
+        await page.keyboard.press('Delete')
+        await change()
+        await page.evaluate(() => window.canvas.resumeValidation())
+      } else {
+        await stopClock(page)
+        await change()
+        await page.keyboard.press('Delete')
+        await page.clock.resume()
+      }
+      expect(await settledCode(page)).toBe(outside)
+      await expect(page.locator('main [role=status]')).toContainText(/Discarded the edit|Cannot delete/)
+    })
+  }
+}
+
+test('a message can be reversed while someone else types in it', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, fourMessages, true)
+  const p = await point(page, 'Second')
+  await page.mouse.click(p.x, p.y)
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.getByTitle('Reverse direction').click()
+  await page.evaluate(code => {
+    window.canvas.editor.setCode(code, 'external')
+    window.canvas.resumeValidation()
+  }, fourMessages.replace('Second', 'Seconds'))
+  expect(await settledCode(page)).toBe(fourMessages.replace('A-->>B: Second', 'B-->>A: Seconds'))
+})
+
+test('a message can be dragged while someone else types in it', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, fourMessages, true)
+  const p = await point(page, 'Second')
+  const q = await point(page, 'Fourth')
+  await stopClock(page)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await page.mouse.move(q.x, q.y + 36, { steps: 4 })
+  await outsideChange(page, fourMessages.replace('Second', 'Seconds'), true)
+  await page.mouse.up()
+  await page.clock.resume()
+  expect(await settledCode(page)).toBe(fourMessages.replace(messages[1], '') + messages[1].replace('Second', 'Seconds'))
+})
+
+test('a delete under check spares a new node that takes the freed ID', async ({ page }, { project }) => {
+  const code = 'flowchart LR\n A[Start]\n B[Middle]\n C[End]\n A --> B\n'
+  await mountDiagram(page, project.name, code, true)
+  await page.evaluate(() => window.canvas.holdValidation())
+  await checkedEdits[1].act(page)
+  const outside = code.replace(' C[End]\n', '').replace(' A --> B\n', ' A --> B\n C[New from Ann]\n')
+  await page.evaluate(code => {
+    window.canvas.editor.setCode(code, 'external')
+    window.canvas.resumeValidation()
+  }, outside)
+  expect(await settledCode(page)).toBe(outside)
+  await expect(page.locator('main [role=status]')).toContainText('Discarded the edit')
+})
+
+for (const outside of [false, true]) {
+  test(`an edit under check is reported as not written when the canvas turns read-only${outside ? ' after an outside change' : ''}`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    await page.evaluate(() => window.canvas.holdValidation())
+    await checkedEdits[0].act(page)
+    const written = await page.evaluate(async code => {
+      const { editor, view } = window.canvas
+      const written = view.whenWritesSettle()
+      if (code) editor.setCode(code, 'external')
+      view.setReadOnly(true)
+      window.canvas.resumeValidation()
+      return written
+    }, outside ? heldChart.replace('Start', 'Begin') : '')
+    expect(written).toBe(false)
+    expect(await page.evaluate(() => window.canvas.editor.code)).not.toContain('#ef4444')
+    await expect(page.locator('main [role=status]')).toContainText('Discarded the edit')
+  })
+}
+
+test('a delete written early and then refused comes back with a notice', async ({ page }, { project }) => {
+  test.skip(project.name === 'pele', 'Pele draws without the hook that spoils a drawing')
+  const code = 'flowchart LR\n A[Start] --> B[Middle]\n B --> C[End]\n D[Other]'
+  await mountDiagram(page, project.name, code, true)
+  await page.evaluate(() => {
+    window.canvas.distortRenders('B[Middle]\n D[', 'Start')
+    window.canvas.holdValidation()
+  })
+  await checkedEdits[1].act(page)
+  const written = await page.evaluate(async code => {
+    const { editor, view } = window.canvas
+    const written = view.whenWritesSettle()
+    for (const text of ['One', 'Two']) {
+      editor.setCode(code.replace('Other', text), 'external')
+      await Promise.resolve()
+    }
+    if (editor.code.includes('End')) throw Error('The delete was not written early')
+    window.canvas.resumeValidation()
+    return written
+  }, code)
+  expect(written).toBe(false)
+  expect(await settledCode(page)).toBe(code.replace('Other', 'Two'))
+  await expect(page.locator('main [role=status]')).toContainText('Discarded the edit')
+})
+
+for (const waiting of [false, true]) {
+  test(`Backspace after someone else renames the label being typed deletes nothing${waiting ? ', with the label still waiting' : ''}`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    await page.locator('[data-mw-entity="node:C"]').click()
+    if (waiting) await page.evaluate(code => {
+      window.canvas.pauseRendering()
+      window.canvas.editor.setCode(code, 'external')
+    }, heldChart.replace('Start', 'Begin'))
+    await page.keyboard.press('Enter')
+    if (!waiting) await expect(page.locator('main [contenteditable=true], main .mw-inplace-editor').first()).toBeFocused()
+    await page.keyboard.type('Finjs')
+    const outside = heldChart.replace('End', 'Ann wrote this')
+    await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
+    await expect(page.locator('main [role=status]')).toContainText('Discarded')
+    await page.keyboard.press('Backspace')
+    if (waiting) await page.evaluate(() => window.canvas.releaseRender())
+    await page.keyboard.press('Backspace')
+    expect(await settledCode(page)).toBe(outside)
+    expect(await page.evaluate(() => window.canvas.editor.selection)).toEqual([])
+  })
+}
+
+test('text typed for a node that someone else deleted is named', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  await page.locator('[data-mw-entity="node:C"]').click()
+  await page.evaluate(code => {
+    window.canvas.pauseRendering()
+    window.canvas.editor.setCode(code, 'external')
+  }, heldChart.replace('Start', 'Begin'))
+  await page.keyboard.press('Enter')
+  const outside = 'flowchart LR\n A[Begin] --> B[Middle]'
+  await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
+  await page.keyboard.type('Finish')
+  await page.evaluate(() => window.canvas.releaseRender())
+  await expect(page.locator('main [role=status]')).toContainText('Discarded "Finish"')
+  expect(await settledCode(page)).toBe(outside)
+})
+
+test('text typed after Enter is kept when someone else changed that label before the first key', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  await page.locator('[data-mw-entity="node:C"]').click()
+  await page.evaluate(code => {
+    window.canvas.pauseRendering()
+    window.canvas.editor.setCode(code, 'external')
+  }, heldChart.replace('Start', 'Begin'))
+  await page.keyboard.press('Enter')
+  const outside = heldChart.replace('Start', 'Begin').replace('End', 'Close')
+  await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
+  await page.keyboard.type('Finish')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => window.canvas.releaseRender())
+  expect(await settledCode(page)).toBe(outside.replace('Close', 'Finish'))
+})
+
+test('an edit to a one-line chart is dropped with a notice when someone else rewrites that line', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'flowchart LR\n A -->|one| B', true)
+  await page.locator('[data-mw-entity="node:A"]').click()
+  await page.getByTitle('Colors').click()
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.getByTitle('Fill: #ef4444').click()
+  const outside = 'flowchart LR\n B -->|two| A'
+  await page.evaluate(code => {
+    window.canvas.editor.setCode(code, 'external')
+    window.canvas.resumeValidation()
+  }, outside)
+  expect(await settledCode(page)).toBe(outside)
+  await expect(page.locator('main [role=status]')).toContainText('Discarded the edit')
+})
+
+test('an edit under check does not reach another diagram that replaces the source', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  await page.evaluate(() => window.canvas.holdValidation())
+  await checkedEdits[0].act(page)
+  const code = 'flowchart LR\n X[Other] --> Y[Diagram]'
+  await page.evaluate(code => {
+    window.canvas.editor.setCode(code, 'external')
+    window.canvas.resumeValidation()
+  }, code)
+  expect(await settledCode(page)).toBe(code)
+  await expect(page.locator('main [role=status]')).toBeEmpty()
+})
+
+const editsWhileTyping: { name: string; op: EditorOp; done: RegExp; act: (page: Page) => Promise<void> }[] = [
+  { ...checkedEdits[0], done: /fill:#ef4444/ },
+  { ...checkedEdits[1], done: /^(?![\s\S]*End)/ },
+  {
+    name: 'a duplicate',
+    op: { type: 'duplicateNode', id: 'B' },
+    done: /Middle[\s\S]*Middle/,
+    act: page => page.getByTitle('Duplicate', { exact: true }).click(),
+  },
+  {
+    name: 'a new name',
+    op: { type: 'renameNode', id: 'B', label: 'Finish' },
+    done: /Finish/,
+    act: async page => {
+      await page.keyboard.press('Enter')
+      await page.keyboard.type('Finish', { delay: 30 })
+      await page.keyboard.press('Enter')
+    },
+  },
+]
+
+for (const { name, op, done, act } of editsWhileTyping) {
+  test(`${name} is kept while someone else never stops typing`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    await page.locator(`[data-mw-entity="node:${'id' in op ? op.id : ''}"]`).click()
+    await page.evaluate(() => {
+      const { editor } = window.canvas
+      const type = () => editor.setCode(editor.code.replace(/A\[(\w+)\]/, (_, text) => `A[${text}x]`), 'external')
+      type()
+      Object.assign(window, { typing: setInterval(type, 80) })
+    })
+    await act(page)
+    await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toMatch(done)
+    await page.evaluate(() => clearInterval((window as unknown as { typing: number }).typing))
+    const saved = await settledCode(page)
+    const typed = /A\[(\w+)\]/.exec(saved)?.[1] ?? ''
+    expect(typed).toMatch(/^Startx+$/)
+    expect(saved).toBe(await page.evaluate(({ op, from }) => window.canvas.expected(op, from), { op, from: heldChart.replace('Start', typed) }))
+  })
+}
+
+const grownChart = heldChart + ' --> D[Extra] --> E[Last]'
+
+test('a double-click opens the label it began on when an outside change moves that label between its presses', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  const p = await point(page, 'End')
+  await stopClock(page)
+  await page.mouse.click(p.x, p.y)
+  await outsideChange(page, grownChart, true)
+  await page.clock.runFor(150)
+  expect(await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).some(el => el.closest('[data-mw-entity="node:C"]')), p)).toBe(false)
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  await page.clock.resume()
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('End')
+})
+
+test('a connection released right after a redraw goes to the node that was under the pointer', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  const from = await point(page, 'Start')
+  const to = await point(page, 'End')
+  await stopClock(page)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 3 })
+  await outsideChange(page, grownChart, true)
+  expect(await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).some(el => el.closest('[data-mw-entity="node:C"]')), to)).toBe(false)
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  await page.clock.resume()
+  await settledCode(page)
+  expect(await edgeIds(page)).toEqual(['edge:A->B#0', 'edge:A->C#0', 'edge:B->C#0', 'edge:C->D#0', 'edge:D->E#0'])
+})
+
+test('a message released right after a redraw lands in the gap that was under the pointer', async ({ page }, { project }) => {
+  const sequence = 'sequenceDiagram\n participant A as Alice\n participant B as Bob\n A->>B: First\n B->>A: Second\n A->>B: Third\n B->>A: Last\n'
+  await mountDiagram(page, project.name, sequence, true)
+  const p = await point(page, 'First')
+  const second = await point(page, 'Second')
+  const third = await point(page, 'Third')
+  await stopClock(page)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await page.mouse.move(second.x, (second.y + third.y) / 2, { steps: 4 })
+  const added = ' A->>B: Added\n B->>A: Also added\n'
+  await outsideChange(page, sequence.replace(' A->>B: First', added + ' A->>B: First'), true)
+  await page.mouse.up()
+  await page.clock.resume()
+  expect(await settledCode(page)).toBe(sequence.replace(' A->>B: First\n', added).replace(' A->>B: Third', ' A->>B: First\n A->>B: Third'))
+})
+
+test('a lifeline drag released right after a redraw goes to the participant that was under the pointer', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldSequence, true)
+  const alice = await point(page, 'Alice')
+  const bob = await point(page, 'Bob')
+  const y = await point(page, 'First')
+  await page.mouse.move(alice.x, y.y)
+  await page.locator('.mw-lifeline-plus').first().hover()
+  await stopClock(page)
+  await page.mouse.down()
+  await page.mouse.move(bob.x, bob.y, { steps: 5 })
+  const code = heldSequence.replace(' participant B', ' participant X as Eve\n participant Y as Una\n participant B')
+  await outsideChange(page, code, true)
+  expect(await page.evaluate(({ x, y }) => document.elementsFromPoint(x, y).some(el => el.closest('[data-mw-entity="participant:B"]')), bob)).toBe(false)
+  await page.mouse.up()
+  await page.clock.resume()
+  expect(await settledCode(page)).toBe(code.replace(' A->>B: First', ' A->>B: message\n A->>B: First'))
+})
+
+test('a message drag is refused when an outside change removes the message above the chosen gap', async ({ page }, { project }) => {
+  const sequence = heldSequence + ' B->>A: After\n'
+  await mountDiagram(page, project.name, sequence, true)
+  const p = await point(page, 'First')
+  const last = await point(page, 'Last')
+  const after = await point(page, 'After')
+  await stopClock(page)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await page.mouse.move(last.x, (last.y + after.y) / 2, { steps: 4 })
+  const code = sequence.replace(' A->>B: Last\n', '')
+  await outsideChange(page, code, true)
+  await page.mouse.up()
+  await expect(page.locator('main [role=status]')).toContainText('Cannot move this event')
+  await page.clock.resume()
+  expect(await settledCode(page)).toBe(code)
+})
+
+test('a lifeline drag works on a page that keeps pointer events inside the canvas', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldSequence, true)
+  await page.locator('main').evaluate(canvas => {
+    for (const type of ['pointerdown', 'pointermove', 'pointerup']) canvas.addEventListener(type, event => event.stopPropagation())
+  })
+  const alice = await point(page, 'Alice')
+  const bob = await point(page, 'Bob')
+  const first = await point(page, 'First')
+  await page.mouse.move(alice.x, first.y)
+  await page.locator('.mw-lifeline-plus').first().hover()
+  await page.mouse.down()
+  await page.mouse.move(bob.x, first.y, { steps: 5 })
+  await expect(page.locator('.mw-ghost-edge')).toHaveCount(1)
+  await page.mouse.up()
+  await expect(page.locator('.mw-ghost-edge')).toHaveCount(0)
+  expect(await settledCode(page)).toBe(heldSequence.replace(' A->>B: First', ' A->>B: message\n A->>B: First'))
+})
+
+test('a lifeline drag in a diagram drawn while hidden reaches the other lifeline once shown', async ({ page }, { project }) => {
+  await page.evaluate(() => document.querySelector('main')?.style.setProperty('display', 'none'))
+  await mountDiagram(page, project.name, heldSequence, true)
+  await page.evaluate(() => document.querySelector('main')?.style.removeProperty('display'))
+  await page.evaluate(() => window.canvas.settleLayout())
+  const alice = await point(page, 'Alice')
+  const bob = await point(page, 'Bob')
+  const first = await point(page, 'First')
+  const plus = page.locator('.mw-lifeline-plus').first()
+  await expect.poll(async () => {
+    await page.mouse.move(alice.x + 3, first.y)
+    await page.mouse.move(alice.x, first.y)
+    return plus.count()
+  }).toBeGreaterThan(0)
+  await plus.hover()
+  await page.mouse.down()
+  await page.mouse.move(bob.x, first.y, { steps: 5 })
+  await page.mouse.up()
+  expect(await settledCode(page)).toBe(heldSequence.replace(' A->>B: First', ' A->>B: message\n A->>B: First'))
+})
+
+test('the line of a lifeline drag starts at the source lifeline after an outside change moves it', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldSequence, true)
+  const alice = await point(page, 'Alice')
+  const bob = await point(page, 'Bob')
+  const first = await point(page, 'First')
+  await page.mouse.move(alice.x, first.y)
+  await page.locator('.mw-lifeline-plus').first().hover()
+  await stopClock(page)
+  await page.mouse.down()
+  await page.mouse.move(bob.x, first.y, { steps: 5 })
+  await outsideChange(page, heldSequence.replace(' participant A', ' participant X as Eve\n participant A'), true)
+  const start = await point(page, 'Alice')
+  expect(Math.abs(start.x - alice.x)).toBeGreaterThan(10)
+  expect(Math.abs((await ghostEnds(page))[0].x - start.x)).toBeLessThan(4)
+})
+
+const ghostEnds = (page: Page) => page.locator('.mw-ghost-edge').evaluate((el: SVGLineElement) => {
+  const matrix = el.getScreenCTM()
+  if (!matrix) throw Error('The line has no screen position')
+  return (['1', '2'] as const).map(end => {
+    const { x, y } = new DOMPoint(el[`x${end}`].baseVal.value, el[`y${end}`].baseVal.value).matrixTransform(matrix)
+    return { x, y }
+  })
+})
+
+test('the line of a connection drag ends at a still pointer after an outside change moves the drawing', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  const from = await point(page, 'Start')
+  const to = await point(page, 'End')
+  await stopClock(page)
+  await page.keyboard.down('Alt')
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 3 })
+  await outsideChange(page, grownChart, true)
+  const start = await point(page, 'Start')
+  const line = await ghostEnds(page)
+  expect(Math.hypot(line[0].x - start.x, line[0].y - start.y)).toBeLessThan(4)
+  expect(Math.hypot(line[1].x - to.x, line[1].y - to.y)).toBeLessThan(2)
+  await expect(page.locator('.mw-connect-source')).toHaveCount(1)
+})
+
+test('the drop line of a message drag moves with the gaps when an outside change redraws them', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldSequence, true)
+  const p = await point(page, 'First')
+  const q = await point(page, 'Last')
+  await stopClock(page)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await page.mouse.move(q.x, q.y + 20, { steps: 4 })
+  const top = () => page.locator('.mw-drop-indicator').evaluate(el => el.getBoundingClientRect().top)
+  const before = await top()
+  await outsideChange(page, heldSequence.replace(' A->>B: First', ' A->>B: Added\n A->>B: First'), true)
+  await page.clock.runFor(200)
+  const shown = await top()
+  expect(Math.abs(shown - before)).toBeGreaterThan(4)
+  await page.mouse.move(q.x + 1, q.y + 20)
+  expect(shown).toBeCloseTo(await top(), 0)
+})
+
+test('an outside change that removes the pressed node keeps another node selected', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  await page.locator('[data-mw-entity="node:C"]').click()
+  const p = await point(page, 'Start')
+  await stopClock(page)
+  await page.mouse.move(p.x, p.y)
+  await page.mouse.down()
+  await outsideChange(page, 'flowchart LR\n B[Middle] --> C[End]', true)
+  await page.mouse.up()
+  await page.clock.resume()
+  expect(await page.evaluate(() => window.canvas.editor.selection)).toEqual(['node:C'])
+})
+
+test('an open toolbar menu stays open and focused through an outside change', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'flowchart LR\n A[Start] --> B[Middle] --> C[End]', true)
+  await page.locator('[data-mw-entity="node:A"]').click()
+  await page.getByTitle('Node shape').click()
+  const option = page.getByTitle('Hexagon')
+  await option.focus()
+  const renders = await page.evaluate(() => {
+    const { editor, renders } = window.canvas
+    editor.setCode(editor.code.replace('Middle', 'A longer middle'), 'external')
+    return renders.length
+  })
+  await page.waitForFunction(renders => window.canvas.renders.length > renders, renders)
+  await expect(option).toBeVisible()
+  await expect(option).toBeFocused()
+})
+
+test('a connection dragged from a node that an outside change removes is not written', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'flowchart LR\n A[Start] --> B[Middle] --> C[End]', true)
+  const from = await point(page, 'Start')
+  const to = await point(page, 'End')
+  await page.keyboard.down('Alt')
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 3 })
+  await expect(page.locator('.mw-ghost-edge')).toHaveCount(1)
+  const code = 'flowchart LR\n B[Middle] --> C[End]'
+  await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), code)
+  await expect(page.locator('.mw-ghost-edge')).toHaveCount(0)
+  await expect(page.locator('main [role=status]')).toHaveText('The diagram changed. Try again.')
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  expect(await settledCode(page)).toBe(code)
 })
 
 for (const label of ['first', 'second']) {

@@ -1,4 +1,4 @@
-import { mapOffset, type ChangeEvent, type EditorOp, type IdRemap, type MermaidWysiwygEditor, type ParseResult } from '@visimer/core'
+import { certainIds, mapOffset, type ChangeEvent, type EditorOp, type IdRemap, type MermaidWysiwygEditor, type ParseResult } from '@visimer/core'
 import type { LabelPreview } from './drawn-label'
 
 export type CanvasEdit =
@@ -44,25 +44,25 @@ export function remapSelection(ids: readonly string[], mapping: IdRemap): string
 
 export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: ChangeEvent): CanvasEdit | null {
   if (change.sourceReplaced) return null
+  const certain = change.origin === 'external' ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
   if ('ids' in edit) {
-    const ids = remapSelection(edit.ids, change.idRemap)
+    const ids = remapSelection(edit.ids, certain)
     return ids && { ids }
   }
   if ('batch' in edit) {
     const batch: EditorOp[] = []
     for (const op of edit.batch) {
-      const next = rebaseOp(op, before, change)
+      const next = rebaseOp(op, before, change, certain)
       if (!next) return null
       batch.push(next)
     }
     return { batch }
   }
-  const op = rebaseOp(edit.op, before, change)
+  const op = rebaseOp(edit.op, before, change, certain)
   return op && { ...edit, op }
 }
 
-function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent): EditorOp | null {
-  const ids = change.idRemap
+function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
   const named = (prefix: string, id: string) => {
     const next = ids.get(prefix + ':' + id)
     return next?.startsWith(prefix + ':') ? next.slice(prefix.length + 1) : null
@@ -107,7 +107,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent): Edito
     return sliceId ? { ...op, sliceId } : null
   }
   if (op.type === 'seq.addMessage' || op.type === 'seq.addNote' || op.type === 'seq.moveEvent') {
-    const afterEvent = op.afterEvent ? ids.get(op.afterEvent) : null
+    const afterEvent = op.afterEvent ? change.idRemap.get(op.afterEvent) : null
     if (op.afterEvent && !afterEvent) return null
     if (op.type === 'seq.moveEvent') {
       const eventId = ids.get(op.eventId)

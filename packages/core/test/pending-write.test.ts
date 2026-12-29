@@ -250,6 +250,21 @@ it('applies an external replacement even when an external listener throws', () =
   expect(ed.code).toBe(code.replace('First', 'Theirs'))
 })
 
+it('cancels staged writes on an external change, except those that follow it', () => {
+  const ed = new MermaidWysiwygEditor({ code })
+  const cancelled: string[] = []
+  const stage = (name: string, follows: boolean) => ed.stageWrite({
+    current: () => true, cancel: () => { cancelled.push(name) }, replay: () => false, followsExternal: () => follows,
+  })
+  const label = stage('label', false)
+  const color = stage('color', true)
+  ed.setCode(code.replace('First', 'Theirs'), 'external')
+  expect(cancelled).toEqual(['label'])
+  expect(label.publish(() => true)).toBeNull()
+  expect(color.publish(() => ed.dispatch({ type: 'renameNode', id: 'B', label: 'Mine' }))).not.toBeNull()
+  expect(ed.code).toBe('flowchart TD\nA[Theirs] --> B[Mine]')
+})
+
 it('redoes a staged write implemented as a class with its own receiver', () => {
   const ed = new MermaidWysiwygEditor({ code })
   class Write {

@@ -401,9 +401,9 @@ async function mount({ code, plugin, usePele, panZoom }: { code: string; plugin:
         host.remove()
       }
     },
-    expected(op) {
-      const oracle = new MermaidWysiwygEditor({ code })
-      if (!oracle.dispatch(op) || oracle.code === code) throw new Error('Ineffective oracle: ' + JSON.stringify(op))
+    expected(op, from = code) {
+      const oracle = new MermaidWysiwygEditor({ code: from })
+      if (!oracle.dispatch(op) || oracle.code === from) throw new Error('Ineffective oracle: ' + JSON.stringify(op))
       return oracle.code
     },
   }
@@ -477,7 +477,7 @@ declare global {
       startWaiting(entity: string): void
       endWaiting(): Promise<{ frames: number; failures: string[] }>
       reference(label: string): Promise<ReturnType<typeof typingFrame>>
-      expected(op: EditorOp): string
+      expected(op: EditorOp, from?: string): string
       changes: string[]
       renders: Render[]
     }

@@ -1,5 +1,6 @@
 import { DiagramOverview } from './overview'
 import {
+  certainIds,
   edgeAnimationFor,
   type MermaidWysiwygEditor,
   MESSAGE_OPS,
@@ -239,6 +240,18 @@ function followsTap(previous: Tap | null, down: PointerEvent, pick: AnchorPick, 
   return nearTap(previous, down, limit) && previous.pick.entityId === pick.entityId && previous.pick.index === pick.index
 }
 
+interface QueuedEdit {
+  input: QueuedLabel
+  id: string | null
+  line: boolean
+  caption: string
+}
+
+interface DropSlot {
+  y: number
+  afterEvent: string | null
+}
+
 interface CanvasPress extends Tap {
   down: PointerEvent
   continued?: boolean
@@ -246,6 +259,7 @@ interface CanvasPress extends Tap {
   editing?: { input: QueuedLabel; hit: LabelHit | null; anchor?: number; native?: Element }
   button?: { title: string; panel: boolean; toolbar: Element }
   moved: boolean
+  at?: PointerEvent
 }
 
 type ViewEventMap = {
@@ -906,7 +920,6 @@ export class MermaidCanvasView {
   private hooks: ViewHooks
   private renderTimer: ReturnType<typeof setTimeout> | null = null
   private rendering: Promise<void> | null = null
-  private readonly drawingWaiters = new Set<() => void>()
   private lastRenderedCode = ''
   private disposers: Array<() => void> = []
   private listeners = new Map<keyof ViewEventMap, Set<(p: never) => void>>()
@@ -926,9 +939,13 @@ export class MermaidCanvasView {
   private dragStartY = 0
   private dragging = false
   private dropIndicator: HTMLElement | null = null
-  private dropSlots: Array<{ y: number; afterEvent: string | null }> = []
+  private dropSlots = new WeakMap<Element, DropSlot[]>()
+  private readonly lifelines = new WeakMap<Element, SequenceCorrelation<SVGGeometryElement>['lifelines']>()
   private overlayEntity: string | null = null
   private readonly changingIds = new Set<string>()
+  private resultSeen: ParseResult
+  private certainIds: IdRemap = new Map()
+  private guessedIds = new Set<string>()
   private drawingReplaced = false
   private removingEntities = false
   private commitOverlay: (() => void) | null = null
@@ -947,6 +964,7 @@ export class MermaidCanvasView {
   private noticeTimer: ReturnType<typeof setTimeout> | null = null
   private submission: LabelSubmission | null = null
   private pendingPick: AnchorPick | null = null
+  private readonly queuedEdits = new Set<QueuedEdit>()
   private pendingInput: QueuedLabel | null = null
   private readonly heldCaret: HeldCaret
   private inlineInput: HTMLElement | null = null
@@ -1088,15 +1106,11 @@ export class MermaidCanvasView {
     }
     document.addEventListener('focusin', trackFocus, true)
     this.codeSeen = this.editor.code
+    this.resultSeen = this.editor.result
     this.disposers.push(
       () => document.removeEventListener('focusin', trackFocus, true),
       this.editor.on('external', code => {
-        const queuedTyping = this.pendingInput?.typed
-        this.pendingInput?.release()
-        if (queuedTyping) this.announce(`Discarded "${queuedTyping}": the diagram was replaced while it was waiting.`)
-        this.pendingEditEntity = null
-        this.pendingPick = null
-        if (this.press || this.lastTap) this.cancelPress()
+        if (this.press?.editing) this.cancelPress()
         if (code === this.editor.code) {
           if (this.keepsLabel(new Map())) return this.rebaseLabel()
           const lost = this.externalLoss()
@@ -1107,9 +1121,13 @@ export class MermaidCanvasView {
           if (lost) this.announceDiscard(lost)
         }
       }),
-      this.editor.on('change', ({ origin, code, edits, idRemap, sourceReplaced }) => {
+      this.editor.on('change', ({ origin, code, edits, idRemap, sourceReplaced, result }) => {
         const before = this.codeSeen
         this.codeSeen = code
+        this.certainIds = origin === 'external' ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
+        this.resultSeen = result
+        this.guessedIds = new Set([...this.guessedIds].flatMap(id => idRemap.get(id) ?? []))
+        for (const [id, next] of idRemap) if (next && !this.certainIds.get(id)) this.guessedIds.add(next)
         const outside = !this.writes.causedBy(this)
         const kept = outside && !sourceReplaced && this.keepsLabel(idRemap, edits, before)
         const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
@@ -1122,7 +1140,8 @@ export class MermaidCanvasView {
           this.zoomTx + size.width * this.zoomScale <= this.viewport.clientWidth &&
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
-        this.pressHistory.change(idRemap, this.drawingReplaced)
+        this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
+        this.followQueuedEdits(idRemap, sourceReplaced, origin === 'external')
         this.removingEntities = this.remapTargets(idRemap, sourceReplaced, kept) && origin === 'canvas'
         if (kept) this.rebaseLabel()
         this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
@@ -1131,10 +1150,11 @@ export class MermaidCanvasView {
           id.startsWith('node:') && this.correlation && !this.correlation.nodes.has(id)) {
           this.pendingReveal = { id, code, camera: this.cameraRevision, created: true }
         }
-        this.scheduleRender(origin === 'canvas' || origin === 'history')
+        this.scheduleRender(origin === 'canvas' || origin === 'history', origin === 'external')
         if (origin === 'history' && ownedFocus && id && document.activeElement === document.body) this.focusCanvas()
         if (discarded) {
           if (returnFocus) this.focusCanvas()
+          if (origin === 'external') this.deselect()
           this.announceDiscard(discarded)
         }
       }),
@@ -1505,10 +1525,12 @@ export class MermaidCanvasView {
     }
     for (const press of [this.lastTap, this.press]) {
       if (!press) continue
-      const next = remapSelection([press.pick.entityId], ids)?.[0]
+      const acts = press === this.press && (this.press?.button || this.dragEvent)
+      const followed = acts ? this.certainIds : ids
+      const next = remapSelection([press.pick.entityId], followed)?.[0]
       if (!next || replaced) {
         if (press === this.press) {
-          if (!this.press.button && !replaced) this.clearSelection()
+          if (this.press?.button || this.dragging || (this.connectSource && this.press?.moved)) this.announceInterruption()
           this.cancelPress()
         } else this.lastTap = null
       } else {
@@ -1524,7 +1546,7 @@ export class MermaidCanvasView {
       const next = ids.get(pick.entityId)
       this.popoverAnchorPick = next && !replaced ? { ...pick, entityId: next } : null
     }
-    if (this.pendingEditEntity) this.pendingEditEntity = ids.get(this.pendingEditEntity) ?? null
+    if (this.pendingEditEntity) this.pendingEditEntity = replaced ? null : ids.get(this.pendingEditEntity) ?? null
     const session = this.inPlaceSession
     if (session && !kept && (replaced || !session.history?.previewResult(null) ||
       (ids.has(session.entityId) && ids.get(session.entityId) !== session.entityId))) session.finish?.('stop')
@@ -1539,8 +1561,8 @@ export class MermaidCanvasView {
     return this.renderer.id === 'pele' && this.editor.code !== this.lastRenderedCode
   }
 
-  private scheduleRender(immediate = false) {
-    if (!this.submission?.refused) this.setActionStatus('')
+  private scheduleRender(immediate = false, outside = false) {
+    if (!outside && !this.submission?.refused) this.setActionStatus('')
     if (this.stalePeleDiagram) {
       this.updatePopover()
       this.clearLifelineUi()
@@ -1914,10 +1936,14 @@ export class MermaidCanvasView {
 
   /** scale + center the diagram to the canvas (the default view) */
   fitView() {
-    if (!this.panZoomEnabled || !this.svg || !this.svgSize) return
+    if (this.fitCamera()) this.updatePopover()
+  }
+
+  private fitCamera() {
+    if (!this.panZoomEnabled || !this.svg || !this.svgSize) return false
     const cw = this.viewport.clientWidth
     const ch = this.viewport.clientHeight
-    if (!cw || !ch) return
+    if (!cw || !ch) return false
     const { width, height } = this.svgSize
     this.zoomScale = this.fitScale(this.svgSize)
     this.zoomTx = (cw - width * this.zoomScale) / 2
@@ -1927,7 +1953,7 @@ export class MermaidCanvasView {
     this.followFit = true
     this.cameraRevision++
     this.applyViewTransform()
-    this.updatePopover()
+    return true
   }
 
   private refitClosedEdit() {
@@ -2002,7 +2028,7 @@ export class MermaidCanvasView {
     const refit = this.checkVisibilityAfterChange && !this.inPlaceSession && !this.inlineInput &&
       (this.followFit || outside(this.zoomTx, width, this.viewport.clientWidth) || outside(this.zoomTy, height, this.viewport.clientHeight))
     this.checkVisibilityAfterChange = false
-    if (this.needsFit || refit) this.fitView()
+    if (this.needsFit || refit) this.fitCamera()
     else {
       if (this.preserveFitAt === this.cameraRevision && !this.inlineInput && !this.pendingReveal) {
         const right = this.viewport.clientWidth - width * this.zoomScale
@@ -2017,13 +2043,7 @@ export class MermaidCanvasView {
     this.preserveFitAt = null
   }
 
-  private releaseDrawingWaiters() {
-    for (const resolve of this.drawingWaiters) resolve()
-    this.drawingWaiters.clear()
-  }
-
   render(): Promise<void> {
-    this.releaseDrawingWaiters()
     const work = this.draw()
     this.rendering = work
     const clear = () => {
@@ -2057,6 +2077,7 @@ export class MermaidCanvasView {
       this.lastRenderedCode = code
       this.drawingReplaced = false
       this.changingIds.clear()
+      this.guessedIds.clear()
       this.applySelectionStyles()
       this.editor.isolateListeners(() => this.editor.setDiagnostics([]))
       this.emit('render', { ok: true })
@@ -2068,6 +2089,7 @@ export class MermaidCanvasView {
       if (this.drawingReplaced || this.changingIds.size) {
         this.drawingReplaced = false
         this.changingIds.clear()
+      this.guessedIds.clear()
         this.applySelectionStyles()
       }
       // an intervening failed parse can leave a stale error badge even though
@@ -2117,6 +2139,7 @@ export class MermaidCanvasView {
       this.lastRenderedCode = code
       this.drawingReplaced = false
       this.changingIds.clear()
+      this.guessedIds.clear()
       this.lastError = null
       this.errorBadge.style.display = 'none'
       if (this.svg) {
@@ -2213,7 +2236,7 @@ export class MermaidCanvasView {
     const { sequence } = parsed
     this.correlation = correlateDiagram(svg, parsed, this.renderer)
     markHatching(svg)
-    this.seqCorrelation = sequence ? correlateEvents(svg, sequence, this.renderer) : null
+    this.seqCorrelation = sequence ? this.correlateSequence(svg, sequence) : null
     this.overview?.invalidate()
     this.updateOverview()
     this.clearLifelineUi()
@@ -2230,6 +2253,9 @@ export class MermaidCanvasView {
     if (this.press) this.press.redrawn = true
     if (this.dragging) this.computeDropSlots()
     if (this.ghostPath) svg.append(this.ghostPath)
+    if (this.connectSource) this.entityElement(this.connectSource)?.classList.add('mw-connect-source')
+    if (this.press?.at && !this.press.button) this.onSvgPointerMove(this.press.at)
+    this.followPlusDrag?.()
     if (this.seqCorrelation) {
       svg.addEventListener('pointermove', (e) => this.onLifelineHover(e))
       svg.addEventListener('pointerleave', () => this.scheduleLifelineClear())
@@ -2265,6 +2291,12 @@ export class MermaidCanvasView {
     }
   }
 
+  private correlateSequence(svg: SVGSVGElement, sequence: SequenceGraph) {
+    const correlation = correlateEvents(svg, sequence, this.renderer)
+    this.lifelines.set(svg, correlation.lifelines)
+    return correlation
+  }
+
   private armVisibilityRetry(
     svg: SVGSVGElement,
     sequence: SequenceGraph | null,
@@ -2285,7 +2317,7 @@ export class MermaidCanvasView {
       this.visibilityRetryObserver = null
       // Re-run correlation only; bindSvg's addEventListener block would
       // double-register every pointer/click handler.
-      if (this.svg === svg) this.seqCorrelation = correlateEvents(svg, sequence, this.renderer)
+      if (this.svg === svg) this.seqCorrelation = this.correlateSequence(svg, sequence)
     })
     this.visibilityRetryObserver.observe(svg)
   }
@@ -2511,6 +2543,7 @@ export class MermaidCanvasView {
     const press = this.press
     if (!press || press.down.pointerId !== e.pointerId) return
     if (Math.hypot(e.clientX - press.down.clientX, e.clientY - press.down.clientY) > 8) press.moved = true
+    press.at = e
     if (!press.button) this.onSvgPointerMove(e)
   }
 
@@ -2546,7 +2579,7 @@ export class MermaidCanvasView {
     this.earlierTap = previous
     this.lastTap = null
     const drag = this.dragging || this.connectSource
-    if (!button) this.onSvgPointerUp(e)
+    if (!button) this.onSvgPointerUp(e, press.drawing)
     const moved = press.moved || Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 8
     if (drag || (!press.editing && (moved || e.timeStamp - down.timeStamp > 750))) return
     const { timeStamp, pointerType, clientX, clientY } = down
@@ -2881,6 +2914,7 @@ export class MermaidCanvasView {
       if (!this.dragging && Math.abs(e.clientY - this.dragStartY) > 8) {
         this.dragging = true
         if (e.isTrusted) this.svgHost.setPointerCapture?.(e.pointerId)
+        this.dropSlots = new WeakMap()
         this.computeDropSlots()
         this.popover.hide()
       }
@@ -2907,7 +2941,7 @@ export class MermaidCanvasView {
     this.ghostPath.setAttribute('y2', String(to.y))
   }
 
-  private onSvgPointerUp(e: PointerEvent) {
+  private onSvgPointerUp(e: PointerEvent, drawing: CanvasPress['drawing']) {
     if (this.dragEvent) {
       const dragged = this.dragEvent
       const wasDragging = this.dragging
@@ -2920,8 +2954,13 @@ export class MermaidCanvasView {
         this.suppressNextClick = true
         if (this.stalePeleDiagram || this.changingIds.size) return this.explainRefusal('move while the diagram updates')
         const host = this.viewport.getBoundingClientRect()
-        const slot = this.nearestSlot((e.clientY - host.top) / hostScale(this.viewport) + this.viewport.scrollTop)
-        if (slot) this.dispatch({ type: 'seq.moveEvent', eventId: dragged, afterEvent: slot.afterEvent }, 'move this event')
+        const prior = this.pressHistory.recent(e)
+        const aimed = prior && this.dropSlots.get(prior.svg)
+        const slot = this.nearestSlot((e.clientY - host.top) / hostScale(this.viewport) + this.viewport.scrollTop, aimed)
+        if (!slot) return
+        const afterEvent = slot.afterEvent && aimed ? prior.map(slot.afterEvent) : slot.afterEvent
+        if (slot.afterEvent && !afterEvent) return this.explainRefusal('move this event')
+        this.dispatch({ type: 'seq.moveEvent', eventId: dragged, afterEvent }, 'move this event')
       }
       return
     }
@@ -2935,17 +2974,7 @@ export class MermaidCanvasView {
         : source.startsWith('class:')
           ? 'class:'
           : 'entity:'
-    const hit = document.elementFromPoint(e.clientX, e.clientY)
-    let target: string | null = null
-    let el = this.container.contains(hit) ? hit : null
-    while (el && el !== this.container) {
-      const entity = el.getAttribute?.('data-mw-entity')
-      if (entity?.startsWith(kind)) {
-        target = entity
-        break
-      }
-      el = el.parentElement
-    }
+    const target = this.releasedOver(e, drawing, el => this.entityOver(el, kind))
     this.cancelConnect()
     this.suppressNextClick = true
     this.focusCanvas()
@@ -2968,6 +2997,22 @@ export class MermaidCanvasView {
       // no drag happened — treat as a plain click-select on the source node
       this.editor.isolateListeners(() => this.editor.setSelection([source], 'canvas'))
     }
+  }
+
+  private entityOver(el: Element | null, kind: string) {
+    while (el && el !== this.container) {
+      const entity = el.getAttribute('data-mw-entity')
+      if (entity?.startsWith(kind)) return entity
+      el = el.parentElement
+    }
+    return null
+  }
+
+  private releasedOver(e: PointerEvent, drawing: CanvasPress['drawing'], find: (el: Element, svg: SVGSVGElement) => string | null) {
+    const prior = drawing !== this.svg && this.pressHistory.resolve(e, this.svgHost, find)
+    if (prior) return prior.pick ? prior.map(prior.pick) : null
+    const el = document.elementFromPoint(e.clientX, e.clientY)
+    return el && this.svg && this.container.contains(el) ? find(el, this.svg) : null
   }
 
   private cancelConnect() {
@@ -4638,6 +4683,14 @@ export class MermaidCanvasView {
     this.actionStatus.textContent = message
   }
 
+  private announceQueuedDiscard(typed: string) {
+    this.announce(`Discarded "${typed}": the diagram changed while it was waiting.`)
+  }
+
+  private announceInterruption() {
+    this.announce('The diagram changed. Try again.')
+  }
+
   private announceDiscard(caption: string) {
     this.announce('Discarded the edit to ' + caption)
   }
@@ -4725,7 +4778,11 @@ export class MermaidCanvasView {
 
   private readonly pendingDrawing = () => {
     if (this.destroyed || this.inlineInput || this.inPlaceSession || this.editor.code === this.lastRenderedCode) return null
-    return this.renderTimer ? new Promise<void>(resolve => this.drawingWaiters.add(resolve)) : this.rendering
+    return this.renderTimer ? this.render() : this.rendering
+  }
+
+  private deselect() {
+    this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
   }
 
   private clearSelection() {
@@ -4733,20 +4790,22 @@ export class MermaidCanvasView {
   }
 
   private gesture(action: (selection: readonly string[]) => void, target?: AnchorPick,
-    ...request: [kind?: 'action' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
+    ...request: [kind?: 'action' | 'toolbar' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
     const [kind, fixed] = request
     let selection = this.editor.selection
-    let valid = true
+    const acts = kind === 'delete' || kind === 'toolbar'
+    let valid = !acts || ![...fixed?.ids ?? [], ...target ? [target.entityId] : []].some(id => this.guessedIds.has(id))
     if (kind === 'pick' && fixed) this.writes.planPick(fixed)
     const offSelection = !fixed && this.editor.on('selectionChange', ({ entityIds, origin }) => {
       if (origin === 'canvas' || origin === 'history') selection = entityIds
     })
     const offChange = this.editor.on('change', ({ idRemap, sourceReplaced }) => {
       if (sourceReplaced) valid = false
-      if (fixed?.ids) fixed.ids = remapSelection(fixed.ids, idRemap)
+      const ids = acts ? this.certainIds : idRemap
+      if (fixed?.ids) fixed.ids = remapSelection(fixed.ids, ids)
       else if (!fixed) selection = selection.flatMap(id => idRemap.get(id) ?? [])
       if (target) {
-        const id = remapSelection([target.entityId], idRemap)?.[0]
+        const id = remapSelection([target.entityId], ids)?.[0]
         if (id) target.entityId = id
         else valid = false
       }
@@ -4762,6 +4821,7 @@ export class MermaidCanvasView {
       if (kind === 'camera') return action(selection)
       if ((this.inlineInput || this.inPlaceSession) && kind !== 'reopen') return
       if (!valid || fixed?.ids === null) {
+        if (kind === 'history') return
         if (kind === 'pick') return this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
         if (kind === 'delete') return this.explainRefusal('delete this selection')
         if (target) this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
@@ -4783,7 +4843,7 @@ export class MermaidCanvasView {
       if (!item?.onClick) return this.explainRefusal('apply this action')
       item.onClick()
       this.updatePopover()
-    }, pick)
+    }, pick, 'toolbar')
   }
 
   private deleteEntities(ids: readonly string[]) {
@@ -4794,8 +4854,22 @@ export class MermaidCanvasView {
     })
   }
 
-  private queuedCaption(line: boolean) {
-    const id = this.pendingPick?.entityId ?? this.editor.selection[0]
+  private followQueuedEdits(ids: IdRemap, replaced: boolean, outside: boolean) {
+    for (const edit of this.queuedEdits) {
+      edit.id = replaced || !edit.id ? null : ids.get(edit.id) ?? null
+      const caption = this.queuedCaption(edit.id, edit.line)
+      const { typed } = edit.input
+      if (outside && typed && (!edit.id || caption !== edit.caption)) {
+        edit.input.discard()
+        this.queuedEdits.delete(edit)
+        this.deselect()
+        this.announceQueuedDiscard(typed)
+      }
+      edit.caption = caption
+    }
+  }
+
+  private queuedCaption(id: string | null, line: boolean) {
     if (!id) return ''
     if (this.submission && id === (this.inPlaceSession?.entityId ?? this.overlayEntity)) return labelText(this.submission.input)
     const target = this.labelTarget(id, null, line)
@@ -4816,7 +4890,11 @@ export class MermaidCanvasView {
         return
       }
       if (!retained && (this.inlineInput || this.inPlaceSession)) return
-      if (this.readOnly || (!target && selection.length !== 1)) return
+      if (this.readOnly || (!target && selection.length !== 1)) {
+        const typed = queued?.typed
+        if (typed) this.announceQueuedDiscard(typed)
+        return
+      }
       const focused = document.activeElement
       queued?.release()
       if (retained && document.activeElement === this.viewport) submitted.focus({ preventScroll: true })
@@ -4841,13 +4919,20 @@ export class MermaidCanvasView {
       }
     }, target, submitted ? 'reopen' : 'action')
     if (!pending) return
-    queued = new QueuedLabel(this.overlayHost, this.queuedCaption(line), focused => {
+    const id = this.pendingPick?.entityId ?? this.editor.selection[0] ?? null
+    const caption = this.queuedCaption(id, line)
+    queued = new QueuedLabel(this.overlayHost, caption, focused => {
       if (this.pendingInput === queued) this.pendingInput = null
       if (focused && !this.destroyed) this.focusCanvas()
     })
     this.pendingInput = queued
+    const edit: QueuedEdit = { input: queued, id, line, caption }
+    this.queuedEdits.add(edit)
     this.popover.hide()
-    const release = () => queued?.release()
+    const release = () => {
+      this.queuedEdits.delete(edit)
+      queued?.release()
+    }
     void pending.then(release, release)
   }
 
@@ -5707,7 +5792,9 @@ export class MermaidCanvasView {
 
   private computeDropSlots() {
     const graph = this.editor.result.sequence
-    this.dropSlots = []
+    if (!this.svg) return
+    const slots: DropSlot[] = []
+    this.dropSlots.set(this.svg, slots)
     if (!graph || !this.seqCorrelation) return
     if (this.renderer.id === 'pele' && this.seqCorrelation.events.size !== graph.events.length) return
     const boxes = graph.events
@@ -5719,17 +5806,17 @@ export class MermaidCanvasView {
       })
       .filter((v): v is { ev: (typeof graph.events)[number]; y: number } => v !== null)
     if (!boxes.length) return
-    this.dropSlots.push({ y: boxes[0].y - 24, afterEvent: null })
+    slots.push({ y: boxes[0].y - 24, afterEvent: null })
     for (let i = 1; i < boxes.length; i++) {
-      this.dropSlots.push({ y: (boxes[i - 1].y + boxes[i].y) / 2, afterEvent: boxes[i - 1].ev.entityId })
+      slots.push({ y: (boxes[i - 1].y + boxes[i].y) / 2, afterEvent: boxes[i - 1].ev.entityId })
     }
-    this.dropSlots.push({ y: boxes[boxes.length - 1].y + 24, afterEvent: boxes[boxes.length - 1].ev.entityId })
+    slots.push({ y: boxes[boxes.length - 1].y + 24, afterEvent: boxes[boxes.length - 1].ev.entityId })
   }
 
-  private nearestSlot(y: number): { y: number; afterEvent: string | null } | null {
-    let best: { y: number; afterEvent: string | null } | null = null
+  private nearestSlot(y: number, slots = this.svg && this.dropSlots.get(this.svg)): DropSlot | null {
+    let best: DropSlot | null = null
     let bestDist = Infinity
-    for (const slot of this.dropSlots) {
+    for (const slot of slots ?? []) {
       const d = Math.abs(slot.y - y)
       if (d < bestDist) {
         bestDist = d
@@ -5841,6 +5928,7 @@ export class MermaidCanvasView {
   private plusDragConsumedClick = false
   /** tears down an in-progress plus drag's document listeners (see destroy) */
   private plusDragCleanup: (() => void) | null = null
+  private followPlusDrag: (() => void) | null = null
 
   /**
    * Drag from a lifeline plus button to another participant to insert a
@@ -5853,32 +5941,26 @@ export class MermaidCanvasView {
     this.plusDragCleanup?.()
     const startX = down.clientX
     const startY = down.clientY
+    const drawing = this.svg
     let moved = false
+    let last = down
 
-    const targetAt = (clientX: number, clientY: number): string | null => {
+    const participantAt = (e: PointerEvent) => this.releasedOver(e, drawing, (el, svg) => {
       // participant boxes carry the entity attribute...
-      let el = document.elementFromPoint(clientX, clientY)
-      if (!this.container.contains(el)) return null
-      while (el && el !== this.container) {
-        const entity = el.getAttribute?.('data-mw-entity')
-        if (entity?.startsWith('participant:')) return entity.slice(12)
-        el = el.parentElement
-      }
+      const box = this.entityOver(el, 'participant:')
+      if (box) return box
       // ...but most of a participant's column is its lifeline: proximity-match
-      if (this.seqCorrelation) {
-        for (const [entityId, line] of this.seqCorrelation.lifelines) {
-          const r = line.getBoundingClientRect()
-          const cx = r.left + r.width / 2
-          if (Math.abs(clientX - cx) <= 24 && clientY >= r.top - 8 && clientY <= r.bottom + 8) {
-            return entityId.slice(12)
-          }
-        }
+      for (const [entityId, line] of this.lifelines.get(svg) ?? []) {
+        const r = line.getBoundingClientRect()
+        const cx = r.left + r.width / 2
+        if (Math.abs(e.clientX - cx) <= 24 && e.clientY >= r.top - 8 && e.clientY <= r.bottom + 8) return entityId
       }
       return null
-    }
+    })
 
     const onMove = (e: PointerEvent) => {
       if (e.pointerId !== down.pointerId) return
+      last = e
       if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) <= 4) return
       if (!moved) {
         moved = true
@@ -5886,7 +5968,8 @@ export class MermaidCanvasView {
         this.plusMenu = null
       }
       if (!this.svg) return
-      const from = this.clientToSvg(startX, startY)
+      const column = this.seqCorrelation?.lifelines.get('participant:' + sourceParticipant)?.getBoundingClientRect()
+      const from = this.clientToSvg(column ? column.left + column.width / 2 : startX, startY)
       const to = this.clientToSvg(e.clientX, e.clientY)
       if (!from || !to) return
       if (!this.ghostPath) {
@@ -5903,9 +5986,10 @@ export class MermaidCanvasView {
     const cleanup = () => {
       stop()
       this.plusDragCleanup = null
-      document.removeEventListener('pointermove', onMove)
-      document.removeEventListener('pointerup', onUp)
-      document.removeEventListener('pointercancel', onUp)
+      this.followPlusDrag = null
+      document.removeEventListener('pointermove', onMove, true)
+      document.removeEventListener('pointerup', onUp, true)
+      document.removeEventListener('pointercancel', onUp, true)
       this.ghostPath?.remove()
       this.ghostPath = null
     }
@@ -5913,7 +5997,10 @@ export class MermaidCanvasView {
     const stop = this.editor.on('change', ({ idRemap, sourceReplaced }) => {
       const participant = idRemap.get('participant:' + sourceParticipant)
       const gap = afterEvent && idRemap.get(afterEvent)
-      if (sourceReplaced || !participant?.startsWith('participant:') || (afterEvent && !gap)) return cleanup()
+      if (sourceReplaced || !participant?.startsWith('participant:') || (afterEvent && !gap)) {
+        if (moved) this.announceInterruption()
+        return cleanup()
+      }
       sourceParticipant = participant.slice(12)
       afterEvent = gap ?? null
     })
@@ -5929,7 +6016,7 @@ export class MermaidCanvasView {
       }, 0)
       this.clearLifelineUi()
       if (this.stalePeleDiagram || this.changingIds.size) return this.explainRefusal('connect while the diagram updates')
-      const target = targetAt(e.clientX, e.clientY)
+      const target = participantAt(e)?.slice(12)
       // self-messages stay a deliberate menu action: the drag starts on the
       // source's own lifeline, so a sloppy few-pixel drag would otherwise
       // match the source's proximity zone and insert one by accident
@@ -5938,9 +6025,10 @@ export class MermaidCanvasView {
     }
 
     this.plusDragCleanup = cleanup
-    document.addEventListener('pointermove', onMove)
-    document.addEventListener('pointerup', onUp)
-    document.addEventListener('pointercancel', onUp)
+    this.followPlusDrag = () => onMove(last)
+    document.addEventListener('pointermove', onMove, true)
+    document.addEventListener('pointerup', onUp, true)
+    document.addEventListener('pointercancel', onUp, true)
   }
 
   private openPlusMenu(button: HTMLElement, participantId: string, afterEvent: string | null) {
@@ -6029,7 +6117,6 @@ export class MermaidCanvasView {
       this.destroyed = true
       this.pressHistory.reset()
       if (this.noticeTimer) clearTimeout(this.noticeTimer)
-      this.releaseDrawingWaiters()
       this.cancelPress()
       if (this.renderTimer) clearTimeout(this.renderTimer)
       this.cancelPreviews()

@@ -120,6 +120,7 @@ const graph: SequenceGraph = {
 type ArmRetryView = MermaidCanvasView & {
   svg: SVGSVGElement | null
   seqCorrelation: { lifelines: Map<string, Element> } | null
+  lifelines: WeakMap<Element, Map<string, Element>>
   visibilityRetryObserver: { disconnect(): void } | null
   renderer: Pick<RendererAdapter, 'id'>
   armVisibilityRetry(svg: SVGSVGElement, sequence: SequenceGraph | null): void
@@ -133,11 +134,12 @@ describe('armVisibilityRetry', () => {
     ioStub = installIntersectionObserverStub()
     // Bypass the constructor — it wires the whole editor / mermaid mount
     // pipeline, and none of that is relevant here. armVisibilityRetry only
-    // reads four fields and calls correlateSequence, so a prototype-only
+    // reads five fields and calls correlateSequence, so a prototype-only
     // instance suffices.
     view = Object.create(MermaidCanvasView.prototype) as ArmRetryView
     view.svg = null
     view.seqCorrelation = null
+    view.lifelines = new WeakMap()
     view.visibilityRetryObserver = null
     view.renderer = { id: 'mermaid' }
   })
@@ -176,6 +178,7 @@ describe('armVisibilityRetry', () => {
 
     // Correlation re-ran and populated lifelines.
     expect(view.seqCorrelation?.lifelines.size).toBe(2)
+    expect(view.lifelines.get(svg)?.size).toBe(2)
     // Observer disconnected itself after the one-shot fired.
     expect(ioStub.observers[0].disconnected).toBe(true)
     expect(view.visibilityRetryObserver).toBeNull()

@@ -112,6 +112,10 @@ export class QueuedLabel {
     this.finish('submitted')
   }
 
+  discard() {
+    this.finish('cancelled')
+  }
+
   private finish(state: 'submitted' | 'cancelled' | 'outside') {
     this.state = state
     this.release()

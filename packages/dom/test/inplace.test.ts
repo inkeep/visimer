@@ -336,7 +336,7 @@ it('submits a pending edit again when the external source is the same revision',
   expect(container.querySelector('[role=status]')?.textContent).toBe('')
 })
 
-it('never announces a lost label for an external replacement during a structural edit', async () => {
+it('writes a structural edit onto an external change that lands during its check', async () => {
   const editor = new MermaidWysiwygEditor({ code: CODE })
   const container = document.createElement('div')
   let allow!: () => void
@@ -345,10 +345,13 @@ it('never announces a lost label for an external replacement during a structural
   onTestFinished(() => view.destroy())
   await view.render()
   view.addNode()
-  editor.setCode(CODE.replace('End', 'Updated'), 'external')
+  const updated = CODE.replace('End', 'Updated')
+  editor.setCode(updated, 'external')
   allow()
-  await view.whenWritesSettle()
-  expect(editor.code).toBe(CODE.replace('End', 'Updated'))
+  expect(await view.whenWritesSettle()).toBe(true)
+  const both = new MermaidWysiwygEditor({ code: updated })
+  both.dispatch({ type: 'addNode', shape: 'rect', label: 'New node' })
+  expect(editor.code).toBe(both.code)
   expect(container.querySelector('[role=status]')?.textContent).toBe('')
 })
 
@@ -417,7 +420,9 @@ it('never publishes a late validation over an external replacement', async () =>
   editor.setCode(external, 'external')
   allow()
   await pending
-  expect(updates).toEqual([external])
+  const both = new MermaidWysiwygEditor({ code: external })
+  both.dispatch({ type: 'addNode', shape: 'rect', label: 'New node' })
+  expect(updates).toEqual([external, both.code])
 })
 
 it.each(['missing node', 'duplicate node', 'duplicate relation'])('leaves a split class loop unmapped: %s', conflict => {

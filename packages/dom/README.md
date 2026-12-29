@@ -58,17 +58,23 @@ Other editor mutations operate on committed source immediately. A pending
 canvas edit follows its target through the change and is validated again.
 If the target is gone or validation fails, the canvas names the discarded edit.
 Use `editor.setCode(text, 'external')` for an authoritative replacement, such as
-a collaborator's revision. It wins immediately over pending and queued work.
+a collaborator's revision. The new source applies at once. A canvas edit that
+is still being checked is made again on the new source, unless that is a
+different diagram. If what it edits is gone, the canvas names the discarded edit.
 A label being typed stays open when the replacement leaves that label's text
 and element unchanged: typing continues on the new source, and text already
-written stays as its own undo step. Otherwise the canvas reports the lost text.
+written stays as its own undo step. Otherwise the canvas reports the lost text
+and clears the selection, so that a Backspace meant for the text deletes nothing.
+A click or drag under way continues when the replacement leaves its item
+unchanged. Otherwise the canvas cancels it with a notice, also when a drag is
+released before Pele has redrawn.
 
 `view.whenWritesSettle(): Promise<boolean>` is optional. Use it for **host-owned
 history** or when a host operation must depend on the outcome of a canvas edit
 (for example, computing raw edit offsets). It waits for submitted work shared
 by views of that editor, not the next paint or text still being typed. It
 resolves to `true` when every edit that was waiting at the call was written,
-and to `false` when the check refused one or a host replacement cancelled one.
+and to `false` when the check refused one or a change removed what one edits.
 
 ```ts
 async function undoInHost() {

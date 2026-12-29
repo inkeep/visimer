@@ -132,6 +132,7 @@ export interface StagedWrite {
   cancel(reason: 'undo' | { external: string }): void
   replay(): boolean
   rebase?(before: ParseResult, change: ChangeEvent): void
+  followsExternal?(): boolean
 }
 
 type DeferredRedo = Pick<StagedWrite, 'replay' | 'rebase'> & { order: number }
@@ -390,6 +391,7 @@ export class MermaidWysiwygEditor {
     if (this.staged.size) this.notifyHistory()
     const failures: unknown[] = []
     for (const write of [...this.staged.keys()]) {
+      if (write.followsExternal?.()) continue
       this.staged.delete(write)
       try {
         write.cancel({ external: newCode })
