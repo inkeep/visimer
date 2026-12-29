@@ -5,6 +5,7 @@ import { animationFields, legacyAnimation } from './animation'
 import { printAttributeLabel } from './attribute-label'
 import { initCurve, type FlowGraph, type FlowEdge, type FlowNode } from './graph'
 import { SHAPE_DELIMS, SHAPE_NAMES, type ChainStmt, type EdgeArrow, type EdgeLine, type EdgeSeg, type NodeRef, type ShapeId } from './parse'
+import { linkNumbers, namesIn, unreadStatements } from './unread'
 
 export type EdgeAnimation = 'none' | 'slow' | 'fast'
 export type FlowCurve = 'basis' | 'natural' | 'linear' | 'step' | 'rounded'
@@ -169,12 +170,22 @@ function usedIds(graph: FlowGraph) {
   return ids
 }
 
-const afterHeader = (text: string) => /;(.*)$/s.exec(text)?.[1].trim() ?? ''
+function takenNames(ctx: FlowOpContext) {
+  const names = usedIds(ctx.graph)
+  for (const statement of ctx.graph.statements.values()) {
+    if ('ids' in statement && statement.kind !== 'direction') for (const id of statement.ids) names.add(id)
+  }
+  for (const name of unreadNames(ctx)) names.add(name)
+  return names
+}
 
-function generateNodeId({ graph, lines }: FlowOpContext, preferred?: string): string {
-  const existing = usedIds(graph)
-  const beside = afterHeader(lines[graph.headerLine].text).replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\|/g, ' ')
-  for (const [id] of beside.matchAll(/[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*/gu)) existing.add(id)
+function unreadNames(ctx: FlowOpContext) {
+  return new Set(unreadStatements(ctx.lines, ctx.graph).flatMap(namesIn))
+}
+
+function generateNodeId(ctx: FlowOpContext, preferred?: string): string {
+  const { graph } = ctx
+  const existing = takenNames(ctx)
   if (preferred && !existing.has(preferred)) return preferred
   const allLetters = graph.nodes.length > 0 && graph.nodes.every((n) => /^[A-Z]$/.test(n.id))
   if (allLetters) {
@@ -274,7 +285,9 @@ function findEdge(graph: FlowGraph, edgeId: string): FlowEdge | null {
  * change edge order must renumber (or drop) the affected statements.
  * `map` returns the new index for an old one, or null to delete the line.
  */
-function renumberLinkStyles(ctx: FlowOpContext, map: (index: number) => number | null): TextEdit[] {
+function renumberLinkStyles(ctx: FlowOpContext, through: number, map: (index: number) => number | null): TextEdit[] | null {
+  const { knownAt, styles } = linkNumbers(ctx.lines, ctx.graph)
+  if (styles.length && !knownAt(through)) return null
   const edits: TextEdit[] = []
   for (const [lineIndex, stmt] of ctx.graph.statements) {
     if (stmt.kind !== 'linkStyle') continue
@@ -311,6 +324,12 @@ function patchEdgeLinkStyle(
 ): CompiledOp | null {
   const edge = findEdge(graph, edgeId)
   if (!edge) return null
+  const { knownAt, styles } = linkNumbers(ctx.lines, ctx.graph)
+  if (!knownAt(edge.lineIndex)) {
+    const untouched = Object.entries(patch).every(([key, value]) =>
+      value === null && !styles.some(text => new RegExp(`(?<![\\w-])${key}\\s*:`).test(text)))
+    return untouched ? { edits: [] } : null
+  }
   let linkLine = -1
   for (const [lineIndex, stmt] of graph.statements) {
     if (stmt.kind !== 'linkStyle') continue
@@ -372,18 +391,21 @@ function patchFlowInitCurve(ctx: FlowOpContext, value: FlowCurve): CompiledOp {
   return { edits: [{ start: at, end: at, text }] }
 }
 
-function setAnimation(ctx: FlowOpContext, edge: FlowEdge, value: EdgeAnimation): CompiledOp {
+function setAnimation(ctx: FlowOpContext, edge: FlowEdge, value: EdgeAnimation): CompiledOp | null {
   const edits: TextEdit[] = []
+  const { knownAt } = linkNumbers(ctx.lines, ctx.graph)
   for (const [index, stmt] of ctx.graph.statements) {
     if (stmt.kind !== 'linkStyle') continue
     const legacy = legacyAnimation(ctx.lines[index].text)
+    if (legacy && !knownAt(edge.lineIndex)) return null
     if (legacy?.order !== edge.order) continue
     edits.push(legacy.cleaned ? replaceLineEdit(ctx, index, [legacy.cleaned]) : deleteLineEdit(ctx, index))
   }
   let id = edge.id
+  if (id && unreadNames(ctx).has(id)) return null
   if (!id) {
     if (value === 'none') return { edits }
-    const ids = usedIds(ctx.graph)
+    const ids = takenNames(ctx)
     let n = 1
     while (ids.has(`e${n}`)) n++
     id = `e${n}`
@@ -450,6 +472,13 @@ function setAnimation(ctx: FlowOpContext, edge: FlowEdge, value: EdgeAnimation):
 }
 
 export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): CompiledOp | null {
+  const compiled = compile(ctx, op)
+  const overwrites = compiled?.edits.length && unreadStatements(ctx.lines, ctx.graph)
+    .some(({ start, end }) => compiled.edits.some(edit => edit.start < end && edit.end > start))
+  return overwrites ? null : compiled
+}
+
+function compile(ctx: FlowOpContext, op: FlowchartOp): CompiledOp | null {
   const { graph } = ctx
   if ('id' in op && op.id && graph.unparsedMetadata.has(op.id)) return null
   if (op.type === 'connect' && (graph.unparsedMetadata.has(op.source) || graph.unparsedMetadata.has(op.target))) return null
@@ -472,14 +501,14 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
       const above = group ? from?.refs.find(ref => ref.lineIndex > group.openLine && ref.lineIndex < group.endLine)?.lineIndex
         : from?.primary?.lineIndex ?? from?.refs[0]?.lineIndex
       if (!from || above === undefined) return null
-      const styled = [...graph.statements.keys()].some(index => /^\s*linkStyle\s+\d/.test(ctx.lines[index].text))
-      if (styled && afterHeader(ctx.lines[graph.headerLine].text)) return null
       const indent = ctx.lines[above].kind === 'statement' ? ctx.lines[above].indent : bodyIndent(ctx)
       const order = graph.edges.filter(e => e.lineIndex <= above).length
+      const styles = renumberLinkStyles(ctx, above, i => i >= order ? i + 1 : i)
+      if (!styles) return null
       return {
         edits: [
           insertLinesAfter(ctx, above, [`${indent}${op.from} ${edgeOpString(op.line ?? 'solid', op.arrowEnd ?? 'arrow')} ${text}`]),
-          ...renumberLinkStyles(ctx, i => i >= order ? i + 1 : i),
+          ...styles,
         ],
         created: [`node:${id}`, `edge:${op.from}->${id}#0`],
       }
@@ -498,10 +527,12 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
       const occ = graph.edges.filter((e) => e.source === op.source && e.target === op.target).length
       // the new edge takes the order index of the first edge on a later line
       const newOrder = graph.edges.filter((e) => e.lineIndex <= after).length
+      const styles = renumberLinkStyles(ctx, after, (i) => (i >= newOrder ? i + 1 : i))
+      if (!styles) return null
       return {
         edits: [
           insertLinesAfter(ctx, after, [text]),
-          ...renumberLinkStyles(ctx, (i) => (i >= newOrder ? i + 1 : i)),
+          ...styles,
         ],
         created: [`edge:${op.source}->${op.target}#${occ}`],
       }
@@ -593,7 +624,8 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
       const edits = [{ start: edge.seg.span.start, end: edge.seg.span.end, text: gap + separate(ctx, opStr + label, edge.seg.span.end) }]
       if (op.line) {
         const style = patchEdgeLinkStyle(ctx, graph, op.edgeId, { 'stroke-width': null })
-        if (style) edits.push(...style.edits)
+        if (!style) return null
+        edits.push(...style.edits)
       }
       return { edits }
     }
@@ -615,12 +647,15 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
       const texts = rebuildChain(ctx, edge.lineIndex, stmt, {
         dropEdge: edge,
       })
+      if (edge.id && unreadNames(ctx).has(edge.id)) return null
       const removed = edge.order
+      const styles = renumberLinkStyles(ctx, edge.lineIndex, (i) => (i === removed ? null : i > removed ? i - 1 : i))
+      if (!styles) return null
       return {
         edits: [
           replaceLineEdit(ctx, edge.lineIndex, texts),
           ...edge.metadata.map((site) => deleteLineEdit(ctx, site.lineIndex)),
-          ...renumberLinkStyles(ctx, (i) => (i === removed ? null : i > removed ? i - 1 : i)),
+          ...styles,
         ],
       }
     }
@@ -630,8 +665,14 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
       if (!node) return null
       const removed = graph.edges.filter((e) => e.source === op.id || e.target === op.id)
       if (removed.some((e) => e.id && graph.unparsedMetadata.has(e.id))) return null
-      const unread = [...graph.statements.values()].filter((stmt) => stmt.kind === 'unknown').map((stmt) => ctx.code.slice(ctx.lines[stmt.lineIndex].start, statementEnd(ctx, stmt.lineIndex)))
-      if (mentions(unread.filter((text) => /[-=~.]{2}|:::|@\{|^\s*(?:style|class|click)\s/.test(text)), op.id)) return null
+      const unread = unreadStatements(ctx.lines, graph)
+      const unreadIds = unreadNames(ctx)
+      if (removed.some((e) => e.id && unreadIds.has(e.id))) return null
+      if (unread.some(part => {
+        const named = namesIn(part).includes(op.id)
+        if (part.statement.kind !== 'unknown') return named
+        return /[-=~.]{2}|:::|@\{|&/.test(part.text) && (named || mentions([part.text], op.id))
+      })) return null
       const edits: TextEdit[] = []
       const emptied = new Set<number>()
       const chainLines = new Set<number>()
@@ -658,8 +699,9 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
         const contents = [...graph.statements.values()].filter(stmt => inside(stmt.lineIndex))
         if (contents.some(stmt => !emptied.has(stmt.lineIndex) &&
           ['chain', 'subgraphOpen', 'unknown'].includes(stmt.kind))) continue
+        if (unread.some(({ statement }) => inside(statement.lineIndex))) continue
         if (ctx.lines.some(line => inside(line.index) && /^\s*mermaid\s/.test(line.text))) continue
-        if (graph.nodeById.has(sub.id) || graph.unparsedMetadata.has(sub.id)) continue
+        if (graph.nodeById.has(sub.id) || graph.unparsedMetadata.has(sub.id) || unreadIds.has(sub.id)) continue
         removedIds.add(sub.id)
         emptied.add(sub.openLine)
         edits.push(deleteLineEdit(ctx, sub.openLine), deleteLineEdit(ctx, sub.endLine))
@@ -682,13 +724,14 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
       for (const edge of removed) {
         for (const site of edge.metadata) edits.push(deleteLineEdit(ctx, site.lineIndex))
       }
+      if (!removed.length) return { edits }
       const removedOrders = removed.map((e) => e.order)
-      edits.push(
-        ...renumberLinkStyles(ctx, (i) => {
-          if (removedOrders.includes(i)) return null
-          return i - removedOrders.filter((r) => r < i).length
-        }),
-      )
+      const styles = renumberLinkStyles(ctx, Math.max(...removed.map((e) => e.lineIndex)), (i) => {
+        if (removedOrders.includes(i)) return null
+        return i - removedOrders.filter((r) => r < i).length
+      })
+      if (!styles) return null
+      edits.push(...styles)
       return { edits }
     }
 
@@ -791,7 +834,11 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
         return { edits: [{ start: sg.titleSpan.start, end: sg.titleSpan.end, text: title }] }
       }
       const line = ctx.lines[sg.openLine]
-      return { edits: [{ start: line.end, end: line.end, text: ` [${title}]` }] }
+      const idEnd = line.text.indexOf(sg.id, line.indent.length + 'subgraph'.length) + sg.id.length
+      const gap = /^(?:(\s*);|\s*$)/.exec(line.text.slice(idEnd))
+      if (!gap) return null
+      const start = line.start + idEnd
+      return { edits: [{ start, end: start + (gap[1]?.length ?? 0), text: ` [${title}]` }] }
     }
   }
 }

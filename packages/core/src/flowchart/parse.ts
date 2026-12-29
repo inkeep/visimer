@@ -156,6 +156,7 @@ const CONTINUED_CHAIN = /^\s*(?:<?(?:-{2,}|={2,}|-\.+-)|~{3,})/
 const ENDS_IN_LINK = /(?:-{2,}[>xo]?|={2,}[>xo]?|-\.+-[>xo]?|~{3,})\s*$/
 const OPENS_PIPE = /(?:(?<!-)-{2,}[>xo]?|(?<!=)={2,}[>xo]?|(?<!\.)\.+-[>xo]?|(?<!~)~{3,})$/
 const MAY_STAY_OPEN = /(?<!-)--(?![->xo])|(?<!=)==(?![=>xo])|-\.(?!\.*-)|[[({][^[\](){}]*$|[\p{L}\p{N}_]>[^\]>]*$/u
+export const ACCESSIBLE_TEXT = /^\s*acc(?:Title|Descr)\s*:/
 const KEYWORD_STATEMENT = /^\s*(?:style|classDef|class|linkStyle|click|subgraph|end|direction)\b/
 
 const between = (line: LineInfo) => line.kind === 'blank' || line.kind === 'comment' || line.kind === 'directive'
@@ -218,6 +219,7 @@ function pipeOpen(lines: LineInfo[], first: number, pipe: number): boolean {
 }
 
 export function flowStatementLine(lines: LineInfo[], first: LineInfo, unclosed: Unclosed): LineInfo {
+  if (ACCESSIBLE_TEXT.test(first.text)) return first
   const chain = !CONTINUED_CHAIN.test(first.text) && !KEYWORD_STATEMENT.test(first.text)
   const quotes = new QuoteReader(lines, first.index, unclosed)
   const pipeAfter = (after: number) => {
@@ -596,13 +598,18 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
     const idStart = p.pos
     const quoteEnd = line.text[idStart] === '"' ? line.text.indexOf('"', idStart + 1) : -1
     const bracket = line.text.indexOf('[', Math.max(idStart, quoteEnd))
+    const stop = line.text.indexOf(';', Math.max(idStart, quoteEnd))
+    if (stop !== -1 && (bracket === -1 || stop < bracket)) p.end = Math.min(p.end, stop)
     p.pos = bracket === -1 ? p.end : Math.min(bracket, p.end)
     const id = line.text.slice(idStart, p.pos).trimEnd()
     let title: string | null = null
     let titleSpan: Span | null = null
     p.skipWs()
     if (line.text[p.pos] === '[') {
-      const close = line.text.lastIndexOf(']')
+      const quote = line.text[p.pos + 1] === '"' ? line.text.indexOf('"', p.pos + 2) : -1
+      const from = Math.max(p.pos, quote)
+      const beside = line.text.slice(from).search(/\]\s*;/)
+      const close = beside === -1 ? line.text.lastIndexOf(']') : from + beside
       if (close > p.pos) {
         let s = p.pos + 1
         let e = close
@@ -639,7 +646,7 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
   if (clickM) return { kind: 'click', lineIndex, ids: [clickM[1]], idsSpan: null }
 
   // chain (nodes and edges)
-  const chain = new LineParser(line).parseChain()
+  const chain = ACCESSIBLE_TEXT.test(line.text) ? null : new LineParser(line).parseChain()
   if (chain) return { kind: 'chain', lineIndex, ...chain }
 
   return { kind: 'unknown', lineIndex, ids: [], idsSpan: null }

@@ -3062,13 +3062,13 @@ export class MermaidCanvasView {
         target: target.slice(5),
         line: this.defaultEdge.line,
         arrowEnd: this.defaultEdge.arrowEnd,
-      })
+      }, 'connect these')
     } else if (target && target !== source && kind === 'state:') {
-      this.dispatch({ type: 'st.connect', source: source.slice(6), target: target.slice(6) })
+      this.dispatch({ type: 'st.connect', source: source.slice(6), target: target.slice(6) }, 'connect these')
     } else if (target && target !== source && kind === 'class:') {
-      this.dispatch({ type: 'cl.connect', source: source.slice(6), target: target.slice(6) })
+      this.dispatch({ type: 'cl.connect', source: source.slice(6), target: target.slice(6) }, 'connect these')
     } else if (target && target !== source && kind === 'entity:') {
-      this.dispatch({ type: 'er.connect', source: source.slice(7), target: target.slice(7) })
+      this.dispatch({ type: 'er.connect', source: source.slice(7), target: target.slice(7) }, 'connect these')
     } else {
       // no drag happened — treat as a plain click-select on the source node
       this.editor.isolateListeners(() => this.editor.setSelection([source], 'canvas'))
@@ -3665,21 +3665,32 @@ export class MermaidCanvasView {
   private boundInput(input: HTMLElement, event: InputEvent) {
     if (event.inputType.startsWith('deleteSoftLine')) return keepSpacesUntil('input', input)
     const caret = document.getSelection()
-    const tail = caret?.anchorNode
-    const offset = caret?.anchorOffset ?? 0
+    const range = caret?.rangeCount ? caret.getRangeAt(0) : null
+    const tail = range?.startContainer
+    const offset = range?.startOffset ?? 0
     const afterSpace = tail instanceof Text && input.contains(tail) && caret?.isCollapsed && tail.data[offset - 1] === ' '
+    const passInserted = (change: Event) => {
+      if (!(change instanceof InputEvent) || !change.data || change.target !== input) return
+      if (!(tail instanceof Text) || !input.contains(tail) || !tail.data.startsWith(change.data, offset)) return
+      const end = offset + change.data.length
+      if (caret?.rangeCount && caret.isCollapsed && caret.getRangeAt(0).comparePoint(tail, end) > 0) caret.collapse(tail, end)
+    }
     const style = input.style.cssText
     const { width, height } = getComputedStyle(input)
     const scroll = this.captureScroll()
     Object.assign(input.style, { width, height, display: 'block', overflow: 'hidden', whiteSpace: 'pre', contain: 'size' })
     if (afterSpace) caret.collapse(tail, offset)
     const restore = () => {
+      this.container.removeEventListener('input', passInserted, true)
       input.removeEventListener('input', restore, true)
       cancelAnimationFrame(frame)
       input.style.cssText = style
       this.restoreScroll(scroll)
     }
     const frame = requestAnimationFrame(restore)
+    if (event.inputType === 'insertText' && !event.isComposing && collapsesSpaces(input)) {
+      this.container.addEventListener('input', passInserted, true)
+    }
     input.addEventListener('input', restore, true)
   }
 
@@ -4165,7 +4176,11 @@ export class MermaidCanvasView {
     const shown = () => visible ? visible(labelText(div)) : labelText(div)
     const originalShown = visible ? visible(originalText) : originalText
     this.inlineInput = div
-    const liveState = live ? { history: null as EditSession | null, stop: () => { if (liveTimer) clearTimeout(liveTimer) }, write: () => {} } : null
+    const stopLive = () => {
+      if (liveTimer) clearTimeout(liveTimer)
+      liveTimer = null
+    }
+    const liveState = live ? { history: null as EditSession | null, stop: stopLive, write: () => {} } : null
     this.overlayLive = liveState
     this.overlayEntity = entityId ?? this.editor.selection[0] ?? null
     const position = () => {
@@ -4620,7 +4635,7 @@ export class MermaidCanvasView {
         this.overlayHeld = true
         if (liveState) {
           liveState.history = null
-          if (!stale) liveState.write()
+          if (!stale && !liveTimer && !this.composing) liveState.write()
         }
         this.resubmit(div, () => commit())
       },
@@ -5431,11 +5446,11 @@ export class MermaidCanvasView {
             ),
           },
         },
-        {
+        ...this.editor.preview({ type: 'addNode', from: node.id }) ? [{
           icon: ICONS.branchPlus,
           title: 'Add connected shape',
           onClick: () => this.addAndType(from => ({ type: 'addNode', from: from.slice('node:'.length), label: 'New node', ...this.defaultEdge })),
-        },
+        }] : [],
         {
           icon: ICONS.copy,
           title: 'Duplicate',

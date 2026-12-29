@@ -2481,10 +2481,13 @@ test('the typed name of a new mindmap node is named when someone replaces the di
   expect(await notices()).toContain('Discarded "Tests"')
 })
 
-test('a mindmap node added while it waits for the drawing goes nowhere when someone replaces its parent', async ({ page }, { project }) => {
+for (const { name, id, rows } of [
+  { name: 'its parent', id: 'item:4', rows: ['    Build\n', '    Alpha\n    Beta\n'] },
+  { name: 'its parent and the node after it', id: 'item:2', rows: ['    Design\n      Icons\n    Build\n', '    Alpha\n    Beta\n'] },
+]) test(`a mindmap node added while it waits for the drawing goes nowhere when someone replaces ${name}`, async ({ page }, { project }) => {
   await mountDiagram(page, project.name, mindmap, true)
   const notices = await recordNotices(page)
-  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.locator(`[data-mw-entity="${id}"]`).first().click()
   await page.evaluate(() => {
     window.canvas.pauseRendering()
     window.canvas.editor.setCode(window.canvas.editor.code.replace('Colors', 'Icons'), 'external')
@@ -2492,7 +2495,7 @@ test('a mindmap node added while it waits for the drawing goes nowhere when some
   await page.keyboard.press('Tab')
   await page.keyboard.insertText('Tests')
   await page.keyboard.press('Enter')
-  const outside = treeAfter('    Design\n      Icons\n    Alpha\n    Beta\n')
+  const outside = treeAfter('    Design\n      Icons\n    Build\n').replace(rows[0], rows[1])
   await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
   await expect.poll(() => page.evaluate(() => window.canvas.renderHeld())).toBe(true)
   await page.evaluate(() => {
@@ -2699,6 +2702,43 @@ for (const { name, code, text, title, saved } of [
     expect(await settledCode(page)).toBe(code)
   })
 }
+
+test('a flowchart whose styled connections cannot be counted has no button to add a shape', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'flowchart LR\n A[Start] --> B[End]\n X --> Y; linkStyle 1 stroke:red\n', true)
+  const { x, y } = await point(page, 'Start')
+  await page.mouse.click(x, y)
+  await expect(page.getByTitle('Duplicate', { exact: true })).toBeVisible()
+  await expect(page.getByTitle('Add connected shape')).toHaveCount(0)
+})
+
+test('a new shape does not take the name of one on a line with two connections', async ({ page }, { project }) => {
+  const code = 'flowchart LR\n C[Keep] --> D; E --> F\n A[Start] --> B[End]\n'
+  await mountDiagram(page, project.name, code, true)
+  const { x, y } = await point(page, 'Start')
+  await page.mouse.click(x, y)
+  await page.getByTitle('Add connected shape').click()
+  await page.keyboard.type('Added')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(code + ' A --> G[Added]\n')
+  const drawing = page.locator('main .mw-svg-host')
+  await expect(drawing.getByText('Added', { exact: true }).first()).toBeVisible()
+  await expect(drawing.getByText('Keep', { exact: true }).first()).toBeVisible()
+})
+
+test('a connection that is drawn but refused says so', async ({ page }, { project }) => {
+  const code = 'flowchart LR\n A[Start] --> B[End]\n X --> Y; linkStyle 1 stroke:red\n'
+  await mountDiagram(page, project.name, code, true)
+  const from = await point(page, 'End')
+  const to = await point(page, 'Start')
+  await page.keyboard.down('Alt')
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up('Alt')
+  await expect(page.locator('main [role=status]')).toContainText('Cannot connect these safely')
+  expect(await settledCode(page)).toBe(code)
+})
 
 test('a Gantt chart that refers to a task by its number has no button to add one', async ({ page }, { project }) => {
   await mountDiagram(page, project.name, 'gantt\n dateFormat YYYY-MM-DD\n section Dock\n Survey :2026-01-05, 5d\n Repair :r1, after task1, 7d\n', true)
@@ -11317,6 +11357,108 @@ test('a held composition never writes live until it ends', async ({ page, browse
   await page.evaluate(() => window.canvas.releaseLiveWrites())
   expect(await settledCode(page), 'the pause after the composition writes').toBe(code.replace('Order', 'Order仮名'))
   await expect(input).toBeFocused()
+})
+
+for (const { kind, code, press, options } of [
+  { kind: 'a node', code: 'flowchart TD\n A[Order] --> B[Done]', press: 'Order', options: true },
+  { kind: 'an edge', code: 'flowchart TD\n A[Start] -->|Order| B[Done]', press: 'Order', options: true },
+  { kind: 'a message', code: 'sequenceDiagram\n A->>B: Order', press: 'Order', options: false },
+]) {
+  const open = async (page: Page, project: string) => {
+    await mountDiagram(page, project, code, options)
+    await page.evaluate(() => window.canvas.holdLiveWrites())
+    const { x, y } = await point(page, press)
+    await page.mouse.dblclick(x, y)
+    const input = page.locator('main [contenteditable=true]')
+    await expect(input).toBeFocused()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' ')
+    return input
+  }
+
+  test(`typing goes on behind text inserted after a space in ${kind}`, async ({ page }, { project }) => {
+    const input = await open(page, project.name)
+    await page.keyboard.insertText('from the ')
+    await page.keyboard.type('dock')
+    await expect(input).toHaveText('Order from the dock')
+    await page.keyboard.press('Enter')
+    expect(await settledCode(page)).toBe(code.replace('Order', 'Order from the dock'))
+  })
+
+  test(`redoing text inserted after a space puts the caret behind it in ${kind}`, async ({ page }, { project }) => {
+    const input = await open(page, project.name)
+    for (const letter of 'É é') await page.keyboard.insertText(letter)
+    await expect(input).toHaveText('Order É é')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ControlOrMeta+z')
+    await expect(input).toHaveText('Order')
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ControlOrMeta+Shift+z')
+    await page.keyboard.type('clairs')
+    await expect(input).toHaveText('Order É éclairs')
+  })
+}
+
+test('a label being typed waits for its own pause when someone else changes the diagram', async ({ page }, { project }) => {
+  test.skip(project.name === 'pele', 'Pele labels write on Enter only')
+  const code = 'flowchart TD\n A[Order] --> B[Done]'
+  await mountDiagram(page, project.name, code, true)
+  await page.evaluate(() => window.canvas.holdLiveWrites())
+  const { x, y } = await point(page, 'Order')
+  await page.mouse.dblclick(x, y)
+  const input = page.locator('main [contenteditable=true]')
+  await expect(input).toBeFocused()
+  await page.keyboard.press('End')
+  await page.keyboard.type('Zq')
+  for (const word of ['Next', 'Last']) {
+    await page.evaluate(word => window.canvas.editor.setCode(window.canvas.editor.code.replace(/B\[\w+\]/, `B[${word}]`), 'external'), word)
+    expect(await settledCode(page)).toBe(code.replace('Done', word))
+  }
+  await page.evaluate(() => window.canvas.releaseLiveWrites())
+  expect(await settledCode(page)).toBe(code.replace('Order', 'OrderZq').replace('Done', 'Last'))
+  await expect(input).toBeFocused()
+})
+
+test('a word being composed is not written when someone else changes the diagram', async ({ page, browserName }, { project }) => {
+  test.skip(browserName !== 'chromium', 'Chromium drives the composition through CDP')
+  const code = 'flowchart TD\n A[Order] --> B[Done]'
+  const outside = code.replace('Done', 'Next')
+  await mountDiagram(page, project.name, code, true)
+  await page.evaluate(() => window.canvas.holdLiveWrites())
+  const { x, y } = await point(page, 'Order')
+  await page.mouse.dblclick(x, y)
+  const input = page.locator('main [contenteditable=true]')
+  await expect(input).toBeFocused()
+  await page.keyboard.press('End')
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.imeSetComposition', { text: 'かな', selectionStart: 2, selectionEnd: 2 })
+  await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
+  expect(await settledCode(page)).toBe(outside)
+  await expect(input).toHaveText('Orderかな')
+  await cdp.send('Input.insertText', { text: '仮名' })
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(outside.replace('Order', 'Order仮名'))
+})
+
+test('a label opened again after Enter is written when someone else changes the diagram', async ({ page }, { project }) => {
+  test.skip(project.name === 'pele', 'Pele labels write on Enter only')
+  const code = 'flowchart TD\n A[Order] --> B[Done]'
+  await mountDiagram(page, project.name, code, true)
+  await page.evaluate(() => window.canvas.holdLiveWrites())
+  const { x, y } = await point(page, 'Order')
+  await page.mouse.dblclick(x, y)
+  const input = page.locator('main [contenteditable=true]')
+  await expect(input).toBeFocused()
+  await page.keyboard.press('End')
+  await page.keyboard.type('Zq')
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.press('Enter')
+  await input.focus()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' ')
+  const outside = code.replace('Done', 'Next')
+  await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
+  await page.evaluate(() => window.canvas.resumeValidation())
+  await page.evaluate(() => window.canvas.releaseLiveWrites())
+  expect(await settledCode(page)).toBe(outside.replace('Order', 'OrderZq'))
 })
 
 const imeEditors = [
