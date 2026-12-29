@@ -1512,7 +1512,10 @@ export class MermaidCanvasView {
       const op = id ? make(id, adding) : null
       if (!id) this.announceInterruption()
       if (op) this.dispatch(op, 'add this item', result => adding.follow?.(result.created?.[0] ?? null), () => { adding.reason = 'this item cannot be added safely. Edit the diagram source instead.' })
-      else declined = true
+      else {
+        declined = true
+        this.writes.refused()
+      }
     }, undefined, 'toolbar')
     if (!declined) this.startEdit(id => this.editEntityLabel(id), undefined, false, adding)
   }
@@ -2159,13 +2162,12 @@ export class MermaidCanvasView {
       this.emit('render', { ok: true })
       return
     }
-    if (code === this.lastRenderedCode) {
+    if (code === this.lastRenderedCode && !this.guessedIds.size) {
       this.removingEntities = false
       this.pressHistory.unchanged()
       if (this.drawingReplaced || this.changingIds.size) {
         this.drawingReplaced = false
         this.changingIds.clear()
-      this.guessedIds.clear()
         this.applySelectionStyles()
       }
       // an intervening failed parse can leave a stale error badge even though
@@ -4892,8 +4894,8 @@ export class MermaidCanvasView {
   private gesture(action: (selection: readonly string[]) => void, target?: AnchorPick,
     ...request: [kind?: 'action' | 'toolbar' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
     const [kind, fixed] = request
-    let selection = this.editor.selection
     const acts = kind === 'delete' || kind === 'toolbar'
+    let selection = this.editor.selection.filter(id => !acts || !this.guessedIds.has(id))
     let valid = !acts || ![...fixed?.ids ?? [], ...target ? [target.entityId] : []].some(id => this.guessedIds.has(id))
     if (kind === 'pick' && fixed) this.writes.planPick(fixed)
     const offSelection = !fixed && this.editor.on('selectionChange', ({ entityIds, origin }) => {
