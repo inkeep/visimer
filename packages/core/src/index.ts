@@ -106,6 +106,7 @@ export {
   type EditorOp,
   type OpResult,
 } from './editor'
+export { certainIds } from './identity'
 export {
   buildGanttGraph,
   compileGanttOp,

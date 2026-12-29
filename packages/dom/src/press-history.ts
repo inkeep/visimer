@@ -10,9 +10,14 @@ interface ToolbarButton {
   owner: string
 }
 
+interface Change {
+  ids: IdRemap
+  certain: IdRemap
+}
+
 interface Drawing {
   svg: SVGSVGElement
-  changes: IdRemap[]
+  changes: Change[]
   painted: number
   buttons: ToolbarButton[]
   toolbar: Element | null
@@ -20,12 +25,12 @@ interface Drawing {
 
 export class PressHistory {
   private previous?: Drawing
-  private changes: IdRemap[] = []
+  private changes: Change[] = []
   private previewCode?: string
 
-  change(ids: IdRemap, replaced: boolean) {
+  change(ids: IdRemap, certain: IdRemap, replaced: boolean) {
     if (replaced) this.reset()
-    else this.changes.push(ids)
+    else this.changes.push({ ids, certain })
   }
 
   moved() {
@@ -72,21 +77,31 @@ export class PressHistory {
     requestAnimationFrame(time => { drawing.painted = time })
   }
 
-  resolve<T>(event: PointerEvent, host: HTMLElement, hit: (target: Element, svg: SVGSVGElement) => T) {
+  recent(event: PointerEvent) {
     const prior = this.previous
     if (!prior || prior.svg.isConnected) return
-    if (event.timeStamp >= prior.painted + PRESS_INTENT_MS) return this.moved()
-    const { clientX: x, clientY: y } = event
-    const map = (id: string) => {
+    if (event.timeStamp >= prior.painted + PRESS_INTENT_MS) {
+      this.moved()
+      return
+    }
+    const follow = (kind: keyof Change) => (id: string) => {
       for (const change of prior.changes) {
-        const next = remapSelection([id], change)?.[0]
+        const next = remapSelection([id], change[kind])?.[0]
         if (!next) return null
         id = next
       }
       return id
     }
+    return { ...prior, map: follow('ids'), certainly: follow('certain') }
+  }
+
+  resolve<T>(event: PointerEvent, host: HTMLElement, hit: (target: Element, svg: SVGSVGElement) => T) {
+    const prior = this.recent(event)
+    if (!prior) return
+    const { map } = prior
+    const { clientX: x, clientY: y } = event
     const button = prior.buttons.find(({ bounds: r }) => x >= r.left && x < r.right && y >= r.top && y < r.bottom)
-    if (button) return { button, map, toolbar: prior.toolbar }
+    if (button) return { button, map: prior.certainly, toolbar: prior.toolbar }
     if (event.target instanceof Element) {
       const toolbar = event.target.closest('.mw-popover')
       if (toolbar && (toolbar !== prior.toolbar ||

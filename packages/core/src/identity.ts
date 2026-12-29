@@ -40,6 +40,34 @@ export function remapIds(ids: readonly string[], map: IdRemap) {
   return ids.flatMap(id => map.get(id) ?? [])
 }
 
+export function certainIds(before: ParseResult, after: ParseResult, map: IdRemap, edits: TextEdit[]): IdRemap {
+  const [edit, ...others] = edits
+  if (!others.length && edit && !(before.code.slice(edit.start, edit.end) + edit.text).includes('\n')) return map
+  const text = (result: ParseResult, { lineIndex }: { lineIndex: number }) => result.lines[lineIndex]?.text.trim()
+  const pair = (edge: Connection) => edge.source + '\n' + edge.target
+  const pairs = [before, after].map(result => {
+    const counts = new Map<string, number>()
+    for (const edge of connections(result)) counts.set(pair(edge), (counts.get(pair(edge)) ?? 0) + 1)
+    return counts
+  })
+  const certain = new Map(map)
+  const keep = <T extends { entityId: string; lineIndex: number }>(was: readonly T[], now: readonly T[], same: (a: T, b: T) => boolean) => {
+    const next = new Map(now.map(item => [item.entityId, item]))
+    for (const item of was) {
+      const match = next.get(map.get(item.entityId) ?? '')
+      if (match && text(before, item) !== text(after, match) && !same(item, match)) certain.set(item.entityId, null)
+    }
+  }
+  keep<Connection>(connections(before), connections(after), (a, b) =>
+    pair(a) === pair(b) && pairs.every(counts => counts.get(pair(a)) === 1))
+  keep<ReturnType<typeof rows>[number]>(rows(before), rows(after), () => false)
+  const labels = new Map(named(after).map(item => [item.entityId, item.label]))
+  for (const { entityId, label } of named(before)) {
+    if (labels.get(map.get(entityId) ?? '') !== label) certain.set(entityId, null)
+  }
+  return certain
+}
+
 export function changedIds(map: IdRemap) {
   const changes = new Map<string, string | null>()
   for (const [id, next] of map) {
