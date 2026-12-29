@@ -1,5 +1,14 @@
 # @visimer/tiptap
 
+## 2.1.2
+
+### Patch Changes
+
+- Updated dependencies [f0359dc]
+- Updated dependencies [84fd681]
+  - @visimer/dom@2.1.2
+  - @visimer/core@2.1.2
+
 ## 2.1.1
 
 ### Patch Changes

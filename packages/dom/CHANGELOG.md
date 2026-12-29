@@ -1,5 +1,13 @@
 # @visimer/dom
 
+## 2.1.2
+
+### Patch Changes
+
+- f0359dc: Add nothing when someone else replaces the selected item just before you add one to it, while the old drawing still shows. With "Build" replaced by "Alpha" and "Beta", a child added with Tab used to land under "Alpha".
+- Updated dependencies [84fd681]
+  - @visimer/core@2.1.2
+
 ## 2.1.1
 
 ### Patch Changes
