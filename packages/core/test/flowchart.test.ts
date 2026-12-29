@@ -403,13 +403,13 @@ it('reads an ellipse node and keeps it through a rename and a shape change', () 
   expect(shaped.code).toBe('flowchart LR\n  id[text] --> B')
 })
 
-describe('a delete that empties a subgraph', () => {
+describe('a delete of the first shape in a subgraph', () => {
   const code = 'flowchart TB\n    c1-->a2\n    subgraph one\n    a1-->a2\n    end\n    subgraph two\n    b1-->b2\n    end\n    subgraph three\n    c1-->c2\n    end\n    one --> two\n    three --> two\n    two --> c2'
 
   it.each([
-    ['c1', code.replace('    c1-->a2\n', '').replace('    c1-->c2\n', '')],
-    ['a1', code.replace('    a1-->a2\n', '')],
-  ])('keeps the subgraph that links still use when %s goes', (id, expected) => {
+    ['c1', code.replace('    c1-->a2\n', '').replace('c1-->c2', 'c2')],
+    ['a1', code.replace('a1-->a2', 'a2')],
+  ])('keeps the subgraph and its other shape when %s goes', (id, expected) => {
     const ed = new MermaidWysiwygEditor({ code })
     ed.dispatch({ type: 'deleteNode', id })
     expect(ed.code).toBe(expected)

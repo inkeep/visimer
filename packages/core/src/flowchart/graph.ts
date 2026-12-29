@@ -76,7 +76,13 @@ export interface FlowSubgraph {
   parent: string | null
 }
 
+export interface GroupSpan {
+  openLine: number
+  endLine: number
+}
+
 export interface FlowGraph {
+  groupSpans: GroupSpan[]
   unparsedMetadata: Set<string>
   curve: { value: string; span: Span } | null
   keyword: string
@@ -148,7 +154,13 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
   const edges: FlowEdge[] = []
   const subgraphs: FlowSubgraph[] = []
   const statements = new Map<number, FlowStmt>()
-  const sgStack: FlowSubgraph[] = []
+  const groupSpans: GroupSpan[] = []
+  const sgStack: Array<GroupSpan & { id?: string }> = []
+  const innermost = () => sgStack.filter(sg => sg.id !== undefined).at(-1)?.id ?? null
+  const open = (sg: GroupSpan & { id?: string }) => {
+    groupSpans.push(sg)
+    sgStack.push(sg)
+  }
   const edgeOccurrence = new Map<string, number>()
   const namedEdges = new Map<string, FlowEdge>()
   const config: LineInfo[] = []
@@ -177,7 +189,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
         attrLabel: null,
         primary: null,
         classes: [],
-        subgraph: sgStack.length ? sgStack[sgStack.length - 1].id : null,
+        subgraph: innermost(),
       }
       nodes.set(id, n)
     }
@@ -238,6 +250,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
     if (stmt.kind === 'unknown') {
       const target = /^\s*([^\s@]+)[ \t]*@\{/.exec(line.text)
       if (target) unparsedMetadata.add(target[1])
+      if (/^\s*subgraph(?:\s|$)/.test(line.text)) open({ openLine: line.index, endLine: -1 })
     } else if (stmt.kind === 'subgraphOpen') {
       const sg: FlowSubgraph = {
         metadata: [],
@@ -247,10 +260,10 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
         titleSpan: stmt.titleSpan,
         openLine: stmt.lineIndex,
         endLine: -1,
-        parent: sgStack.length ? sgStack[sgStack.length - 1].id : null,
+        parent: innermost(),
       }
       subgraphs.push(sg)
-      sgStack.push(sg)
+      open(sg)
     } else if (stmt.kind === 'end') {
       const sg = sgStack.pop()
       if (sg) sg.endLine = stmt.lineIndex
@@ -317,6 +330,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
     if (edge.metadata.length) edge.animation = nativeAnimation(edge.metadata)
   }
   return {
+    groupSpans,
     unparsedMetadata,
     curve: flowCurve(config),
     keyword: header.keyword,
