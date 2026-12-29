@@ -215,6 +215,12 @@ type LabelSubmission = {
   interrupted?: boolean
 }
 
+const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
+  mindmap: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
+  kanban: { childOf: 'Add card', after: 'Add card below' },
+  timeline: { after: 'Add event' },
+}
+
 const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
 
 type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean }
@@ -241,11 +247,17 @@ function followsTap(previous: Tap | null, down: PointerEvent, pick: AnchorPick, 
   return nearTap(previous, down, limit) && previous.pick.entityId === pick.entityId && previous.pick.index === pick.index
 }
 
+interface Adding {
+  reason?: string
+  follow?: (created: string | null) => void
+}
+
 interface QueuedEdit {
   input: QueuedLabel
   id: string | null
   line: boolean
   caption: string
+  added?: boolean
 }
 
 interface DropSlot {
@@ -965,6 +977,7 @@ export class MermaidCanvasView {
   private noticeTimer: ReturnType<typeof setTimeout> | null = null
   private submission: LabelSubmission | null = null
   private overdue = false
+  private tabbedIn = false
   private pendingPick: AnchorPick | null = null
   private readonly queuedEdits = new Set<QueuedEdit>()
   private pendingInput: QueuedLabel | null = null
@@ -1102,8 +1115,15 @@ export class MermaidCanvasView {
     this.mermaidConfig = this.renderer.mermaidConfig ?? {}
 
     let ownedFocus = false
+    let tabbing = false
+    const trackTab = (event: Event) => { tabbing = event instanceof KeyboardEvent && event.key === 'Tab' }
+    for (const type of ['keydown', 'pointerdown']) {
+      document.addEventListener(type, trackTab, true)
+      this.disposers.push(() => document.removeEventListener(type, trackTab, true))
+    }
     const trackFocus = (event: FocusEvent) => {
       ownedFocus = event.composedPath().includes(this.container)
+      this.tabbedIn = tabbing && event.target === this.viewport
       if (ownedFocus) this.clearOutsideSelection()
     }
     document.addEventListener('focusin', trackFocus, true)
@@ -1145,7 +1165,7 @@ export class MermaidCanvasView {
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
         this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
-        this.followQueuedEdits(idRemap, sourceReplaced, origin === 'external')
+        this.followQueuedEdits(idRemap, sourceReplaced, origin === 'external', outside && origin !== 'history')
         this.removingEntities = this.remapTargets(idRemap, sourceReplaced, kept) && origin === 'canvas'
         if (kept) this.rebaseLabel()
         this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
@@ -1170,7 +1190,11 @@ export class MermaidCanvasView {
 
     const keydown = (e: KeyboardEvent) => this.onKeyDown(e)
     this.container.addEventListener('keydown', keydown)
-    this.disposers.push(() => this.container.removeEventListener('keydown', keydown))
+    this.container.addEventListener('keydown', this.growFromLabel, true)
+    this.disposers.push(() => {
+      this.container.removeEventListener('keydown', keydown)
+      this.container.removeEventListener('keydown', this.growFromLabel, true)
+    })
 
     canvasEditors.set(this.container, this.editor)
     this.disposers.push(() => canvasEditors.delete(this.container))
@@ -1477,6 +1501,46 @@ export class MermaidCanvasView {
       this.pendingEditEntity = result.created?.[0] ?? null
       this.pendingEditLine = false
     })
+  }
+
+  private addAndType(make: (id: string, adding: Adding) => EditorOp | null) {
+    const adding: Adding = {}
+    let declined = false
+    this.discardDraft()
+    this.gesture(([id]) => {
+      if (this.readOnly) return
+      const op = id ? make(id, adding) : null
+      if (!id) this.announceInterruption()
+      if (op) this.dispatch(op, 'add this item', result => adding.follow?.(result.created?.[0] ?? null), () => { adding.reason = 'this item cannot be added safely. Edit the diagram source instead.' })
+      else declined = true
+    }, undefined, 'toolbar')
+    if (!declined) this.startEdit(id => this.editEntityLabel(id), undefined, false, adding)
+  }
+
+  private addItem(place: 'childOf' | 'after') {
+    this.addAndType((id, adding) => {
+      if (place === 'childOf') return { type: 'li.addItem', childOf: id }
+      const { lineItems } = this.editor.result
+      if (lineItems?.typeId !== 'mindmap' || id !== lineItems.items[0]?.entityId) return { type: 'li.addItem', after: id }
+      adding.reason = 'a mindmap has one root. Add a child instead.'
+      this.announce('A mindmap has one root. Add a child instead.')
+      return null
+    })
+  }
+
+  private readonly growFromLabel = (e: KeyboardEvent) => {
+    if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || isCompositionKey(e) ||
+      this.editor.result.typeInfo?.id !== 'mindmap') return
+    const label = this.openInput()
+    if (!this.pendingInput && (this.overlayDraft?.line || !(label && e.target instanceof Node && label.contains(e.target)))) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.repeat) return
+    if (this.pendingInput) this.pendingInput.submit()
+    else void this.commitEdit()
+    if (this.submission?.refused) return
+    this.focusCanvas()
+    this.addItem('childOf')
   }
 
   private keepsLabel(ids: IdRemap, edits: TextEdit[] = [], before = this.editor.code) {
@@ -4636,6 +4700,7 @@ export class MermaidCanvasView {
 
   private focusCanvas() {
     this.viewport.focus({ preventScroll: true })
+    this.tabbedIn = false
     this.clearOutsideSelection()
   }
 
@@ -4699,8 +4764,9 @@ export class MermaidCanvasView {
     this.actionStatus.textContent = message
   }
 
-  private announceQueuedDiscard(typed: string) {
-    this.announce(`Discarded "${typed}": the diagram changed while it was waiting.`)
+  private announceQueuedDiscard(typed: string, reason = 'the diagram changed while it was waiting.') {
+    this.writes.refused()
+    this.announce(`Discarded "${typed}": ${reason}`)
   }
 
   private announceInterruption() {
@@ -4768,10 +4834,13 @@ export class MermaidCanvasView {
     return this.writes.write(this, edit, name, options)
   }
 
-  private dispatch(op: EditorOp, reason = 'apply this edit', applied?: (result: OpResult) => void) {
+  private dispatch(op: EditorOp, reason = 'apply this edit', applied?: (result: OpResult) => void, refused?: () => void) {
     return this.write({ op }, this.editor.selection.join(', ') || op.type, {
       applied,
-      refused: () => this.explainRefusal(reason),
+      refused: () => {
+        refused?.()
+        this.explainRefusal(reason)
+      },
     })
   }
 
@@ -4819,7 +4888,7 @@ export class MermaidCanvasView {
       if (sourceReplaced) valid = false
       const ids = acts ? this.certainIds : idRemap
       if (fixed?.ids) fixed.ids = remapSelection(fixed.ids, ids)
-      else if (!fixed) selection = selection.flatMap(id => idRemap.get(id) ?? [])
+      else if (!fixed) selection = selection.flatMap(id => ids.get(id) ?? [])
       if (target) {
         const id = remapSelection([target.entityId], ids)?.[0]
         if (id) target.entityId = id
@@ -4870,10 +4939,17 @@ export class MermaidCanvasView {
     })
   }
 
-  private followQueuedEdits(ids: IdRemap, replaced: boolean, outside: boolean) {
+  private sourceLabel(id: string | null) {
+    const { flowchart, gantt, lineItems } = this.editor.result
+    return flowchart?.nodes.find(node => node.entityId === id)?.label ?? gantt?.tasks.find(task => task.entityId === id)?.name ??
+      lineItems?.items.find(item => item.entityId === id)?.label ?? ''
+  }
+
+  private followQueuedEdits(ids: IdRemap, replaced: boolean, external: boolean, foreign: boolean) {
     for (const edit of this.queuedEdits) {
-      edit.id = replaced || !edit.id ? null : ids.get(edit.id) ?? null
-      const caption = this.queuedCaption(edit.id, edit.line)
+      const outside = edit.added ? foreign : external
+      edit.id = replaced || !edit.id ? null : (edit.added ? this.certainIds : ids).get(edit.id) ?? null
+      const caption = edit.added ? this.sourceLabel(edit.id) : this.queuedCaption(edit.id, edit.line)
       const { typed } = edit.input
       if (outside && typed && (!edit.id || caption !== edit.caption)) {
         edit.input.discard()
@@ -4895,19 +4971,36 @@ export class MermaidCanvasView {
     return labelText(label)
   }
 
-  private startEdit(open: (id: string) => void, target?: AnchorPick, line = false) {
-    const submitted = !target && !this.pendingPick ? this.submission?.input : null
+  private startEdit(open: (id: string) => void, target?: AnchorPick, line = false, adding?: Adding) {
+    const submitted = !target && !adding && !this.pendingPick ? this.submission?.input : null
     let queued: QueuedLabel | undefined
     let queuedEdit: QueuedEdit | undefined
-    const pending = this.gesture(selection => {
+    let ran = false
+    const run = (selection: readonly string[]) => {
+      ran = true
       const retained = submitted && this.submission?.input === submitted && this.submission.refused
       if (retained && queued?.cancelled) {
         this.inPlaceSession?.finish?.('revert')
         this.overlayDraft?.cancel(true)
         return
       }
-      if (!retained && (this.inlineInput || this.inPlaceSession)) return
-      if (this.readOnly || (!target && selection.length !== 1)) {
+      if (!retained && (this.inlineInput || this.inPlaceSession)) {
+        const typed = adding && queued?.typed
+        queued?.release()
+        if (this.submission?.refused && document.activeElement === this.viewport) this.submission.input.focus({ preventScroll: true })
+        this.updatePopover()
+        if (typed) this.announceQueuedDiscard(typed, 'another label is still open.')
+        return
+      }
+      const id = adding ? queuedEdit?.id : target?.entityId ?? selection[0]
+      if (adding && !id) {
+        const typed = queued?.typed
+        queued?.release()
+        this.updatePopover()
+        if (typed) this.announceQueuedDiscard(typed, adding.reason)
+        return
+      }
+      if (this.readOnly || !id || (!target && !adding && selection.length !== 1)) {
         const typed = queued?.typed
         if (typed) this.announceQueuedDiscard(typed)
         return
@@ -4916,11 +5009,11 @@ export class MermaidCanvasView {
       queued?.release()
       if (retained && document.activeElement === this.viewport) submitted.focus({ preventScroll: true })
       if (queued?.dismissed) return
-      if (!retained) open(target?.entityId ?? selection[0])
+      if (!retained) open(id)
       if (!queued || !queuedEdit) return
       this.queuedEdits.delete(queuedEdit)
       const label = this.inlineInput ?? this.inPlaceSession?.label
-      if (!label) return this.explainRefusal('edit this selection')
+      if (!label) return adding && queued.typed ? this.announceQueuedDiscard(queued.typed, 'this item cannot be drawn. Edit the diagram source instead.') : this.explainRefusal('edit this selection')
       const edit = queued.resolve(labelText(label))
       if (!edit) return
       if (edit.changed) {
@@ -4935,7 +5028,12 @@ export class MermaidCanvasView {
         if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true })
         this.commitEdit()
       }
-    }, target, submitted ? 'reopen' : 'action')
+    }
+    const pending = this.gesture(selection => {
+      const next = this.pendingInput
+      if (next && next !== queued) next.keepWhile(() => run(selection))
+      else run(selection)
+    }, target, submitted || adding ? 'reopen' : 'action')
     if (!pending) return
     const id = this.pendingPick?.entityId ?? this.editor.selection[0] ?? null
     const caption = this.queuedCaption(id, line)
@@ -4944,11 +5042,16 @@ export class MermaidCanvasView {
       if (focused && !this.destroyed) this.focusCanvas()
     })
     this.pendingInput = queued
-    const edit = queuedEdit = { input: queued, id, line, caption }
-    this.queuedEdits.add(edit)
+    const edit: QueuedEdit = queuedEdit = { input: queued, id: adding ? null : id, line, caption }
+    if (adding) adding.follow = created => {
+      Object.assign(edit, { id: created, added: true, caption: this.sourceLabel(created) })
+      this.queuedEdits.add(edit)
+    }
+    else this.queuedEdits.add(edit)
     this.popover.hide()
     const release = () => {
       this.queuedEdits.delete(edit)
+      if (adding && !ran && !this.destroyed && edit.input.typed) this.announceQueuedDiscard(edit.input.typed)
       queued?.release()
     }
     void pending.then(release, release)
@@ -4993,9 +5096,26 @@ export class MermaidCanvasView {
         return
       }
       this.cancelConnect()
+      if (e.target instanceof Element && e.target.closest('.mw-popover')) {
+        e.preventDefault()
+        e.stopPropagation()
+        return this.focusCanvas()
+      }
       this.popover.hide()
       this.clearSelection()
       return
+    }
+    const grows = e.key === 'Tab' && !e.shiftKey ? 'childOf' : e.key === 'Enter' && e.shiftKey ? 'after' : null
+    if (grows && !mod && !e.altKey && e.target === this.viewport && this.editor.result.typeInfo?.id === 'mindmap' &&
+      this.writes.selected?.length === 1 && !(e.key === 'Tab' && this.tabbedIn)) {
+      e.preventDefault()
+      return e.repeat ? undefined : this.addItem(grows)
+    }
+    if (e.key === 'F10' && e.altKey) {
+      const button = this.overlayHost.querySelector<HTMLElement>('.mw-popover button')
+      if (!button) return
+      e.preventDefault()
+      return button.focus({ preventScroll: true })
     }
     if (e.key === 'Enter' && (this.editor.selection.length === 1 || this.writes.pending)) {
       e.preventDefault()
@@ -5310,6 +5430,11 @@ export class MermaidCanvasView {
               ),
             ),
           },
+        },
+        {
+          icon: ICONS.branchPlus,
+          title: 'Add connected shape',
+          onClick: () => this.addAndType(from => ({ type: 'addNode', from: from.slice('node:'.length), label: 'New node', ...this.defaultEdge })),
         },
         {
           icon: ICONS.copy,
@@ -5693,6 +5818,8 @@ export class MermaidCanvasView {
       if (!t) return []
       return [
         { icon: ICONS.pencil, title: 'Rename task', onClick: () => this.editEntityLabel(id) },
+        ...this.editor.preview({ type: 'gantt.addTask', after: id })
+          ? [{ icon: ICONS.listPlus, title: 'Add task below', onClick: () => this.addAndType(after => ({ type: 'gantt.addTask', after })) }] : [],
         {
           icon: ICONS.calendar,
           title: 'Edit schedule (id, start, duration)',
@@ -5714,7 +5841,15 @@ export class MermaidCanvasView {
       const item = this.editor.result.lineItems.items.find(item => item.entityId === id)
       if (!item) return [del]
       const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => this.editEntity(id, null, true) }
-      return item.label === null ? [editLine, del] : [rename, editLine, del]
+      const titles = ADD_TITLES[this.editor.result.lineItems.typeId]
+      const adds: PopoverAction[] = []
+      if (titles?.childOf && this.editor.preview({ type: 'li.addItem', childOf: id })) {
+        adds.push({ icon: ICONS.branchPlus, title: titles.childOf, onClick: () => this.addItem('childOf') })
+      }
+      if (titles?.after && this.editor.preview({ type: 'li.addItem', after: id })) {
+        adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => this.addItem('after') })
+      }
+      return [...item.label === null ? [] : [rename], ...adds, editLine, del]
     }
 
     if (sequence && id.startsWith('participant:')) {

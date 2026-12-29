@@ -10,7 +10,8 @@ export type EdgeAnimation = 'none' | 'slow' | 'fast'
 export type FlowCurve = 'basis' | 'natural' | 'linear' | 'step' | 'rounded'
 
 export type FlowchartOp =
-  | { type: 'addNode'; shape?: ShapeId; label?: string; id?: string }
+  | ({ type: 'addNode'; shape?: ShapeId; label?: string; id?: string }
+    & ({ from?: never; line?: never; arrowEnd?: never } | { from: string; line?: EdgeLine; arrowEnd?: EdgeArrow }))
   | { type: 'connect'; source: string; target: string; line?: EdgeLine; arrowEnd?: EdgeArrow; label?: string }
   | { type: 'renameNode'; id: string; label: string }
   | { type: 'setNodeShape'; id: string; shape: ShapeId }
@@ -168,8 +169,12 @@ function usedIds(graph: FlowGraph) {
   return ids
 }
 
-function generateNodeId(graph: FlowGraph, preferred?: string): string {
+const afterHeader = (text: string) => /;(.*)$/s.exec(text)?.[1].trim() ?? ''
+
+function generateNodeId({ graph, lines }: FlowOpContext, preferred?: string): string {
   const existing = usedIds(graph)
+  const beside = afterHeader(lines[graph.headerLine].text).replace(/"[^"]*"/g, '').replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\|/g, ' ')
+  for (const [id] of beside.matchAll(/[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*/gu)) existing.add(id)
   if (preferred && !existing.has(preferred)) return preferred
   const allLetters = graph.nodes.length > 0 && graph.nodes.every((n) => /^[A-Z]$/.test(n.id))
   if (allLetters) {
@@ -451,14 +456,33 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
 
   switch (op.type) {
     case 'addNode': {
-      const id = generateNodeId(graph, op.id)
+      const id = generateNodeId(ctx, op.id)
       const shape = op.shape ?? 'rect'
       if (op.label !== undefined && !op.label.trim()) return null
       const label = editLabelSource('', '', op.label ?? id)
       const { open, close } = SHAPE_DELIMS[shape]
-      const text = `${bodyIndent(ctx)}${id}${open}${printLabel(label, false)}${close}`
-      const edit = insertLinesAfter(ctx, graph.lastContentLine, [text])
-      return { edits: [edit], created: [`node:${id}`] }
+      const text = `${id}${open}${printLabel(label, false)}${close}`
+      if (op.from === undefined) {
+        const edit = insertLinesAfter(ctx, graph.lastContentLine, [bodyIndent(ctx) + text])
+        return { edits: [edit], created: [`node:${id}`] }
+      }
+      const from = nodeOf(graph, op.from)
+      const group = [...graph.subgraphs].sort((a, b) => a.endLine - b.endLine)
+        .find(sub => from?.refs.some(ref => ref.lineIndex > sub.openLine && ref.lineIndex < sub.endLine))
+      const above = group ? from?.refs.find(ref => ref.lineIndex > group.openLine && ref.lineIndex < group.endLine)?.lineIndex
+        : from?.primary?.lineIndex ?? from?.refs[0]?.lineIndex
+      if (!from || above === undefined) return null
+      const styled = [...graph.statements.keys()].some(index => /^\s*linkStyle\s+\d/.test(ctx.lines[index].text))
+      if (styled && afterHeader(ctx.lines[graph.headerLine].text)) return null
+      const indent = ctx.lines[above].kind === 'statement' ? ctx.lines[above].indent : bodyIndent(ctx)
+      const order = graph.edges.filter(e => e.lineIndex <= above).length
+      return {
+        edits: [
+          insertLinesAfter(ctx, above, [`${indent}${op.from} ${edgeOpString(op.line ?? 'solid', op.arrowEnd ?? 'arrow')} ${text}`]),
+          ...renumberLinkStyles(ctx, i => i >= order ? i + 1 : i),
+        ],
+        created: [`node:${id}`, `edge:${op.from}->${id}#0`],
+      }
     }
 
     case 'connect': {
@@ -671,7 +695,7 @@ export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): Compile
     case 'duplicateNode': {
       const node = nodeOf(graph, op.id)
       if (!node) return null
-      const newId = generateNodeId(graph)
+      const newId = generateNodeId(ctx)
       const { open, close } = SHAPE_DELIMS[node.shape]
       const classes = node.classes.length ? `:::${node.classes[0]}` : ''
       const anchor = node.primary?.lineIndex ?? node.refs[0]?.lineIndex ?? graph.lastContentLine

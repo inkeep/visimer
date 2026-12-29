@@ -1,3 +1,4 @@
+import { addItemAt } from './add'
 import { itemLines, removeItem } from './delete'
 import { editItemLabel, labelField, parseSankeyRow } from './label'
 import type { LineInfo, Span, TextEdit } from '../types'
@@ -189,7 +190,7 @@ export type LineItemOp =
   | { type: 'li.setLabel'; itemId: string; label: string }
   | { type: 'li.setJourneyLabel'; itemId: string; label: string }
   | { type: 'li.setLine'; itemId: string; text: string }
-  | { type: 'li.addItem'; text?: string }
+  | ({ type: 'li.addItem'; text?: string } & ({ childOf?: string; after?: never } | { after: string; childOf?: never }))
   | { type: 'li.deleteItem'; itemId: string }
 
 export interface LiOpContext {
@@ -237,6 +238,9 @@ export function compileLineItemOp(
       return { edits: [{ start: line.start, end: itemEnd(lines, item), text: `${line.indent}${text}` }] }
     }
     case 'li.addItem': {
+      const place = op.childOf ? 'childOf' : 'after'
+      const id = op[place]
+      if (id) return addItemAt(ctx, place, id, op.text)
       const anchorIndex = graph.items.length && graph.typeId !== 'requirement'
         ? itemLines(graph.items[graph.items.length - 1]).at(-1)!
         : graph.lastContentLine

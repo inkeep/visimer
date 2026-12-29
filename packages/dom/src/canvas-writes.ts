@@ -248,6 +248,7 @@ export class CanvasWrites {
         for (const view of this.renderers.values()) view.discardDraft()
       }
       for (let steps = 0; this.epoch === epoch; steps++) {
+        for (let write = this.tail; write; write = this.tail) await write.catch(() => {})
         const render = steps < DRAWING_STEPS_AWAITED || this.outsideChanges === outsideChanges ? drawing() : null
         if (!render) break
         await render

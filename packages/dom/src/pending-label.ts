@@ -98,6 +98,18 @@ export class QueuedLabel {
     this.input.onblur = blur
   }
 
+  keepWhile(run: () => void) {
+    if (this.input !== document.activeElement) return run()
+    const blur = this.input.onblur
+    this.input.onblur = null
+    try {
+      run()
+    } finally {
+      this.input.onblur = blur
+      if (this.input.isConnected) this.input.focus({ preventScroll: true })
+    }
+  }
+
   resume(label: HTMLElement) {
     if (this.input.isConnected && document.activeElement === label) this.input.focus({ preventScroll: true })
   }
