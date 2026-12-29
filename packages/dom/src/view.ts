@@ -50,7 +50,7 @@ import { boundary, caretPoint, endPoint, placeSelection, readSelection, type Car
 import { PressHistory } from './press-history'
 import { hostScale, screenMatrix } from './screen-matrix'
 import { hasInlineCaption } from './inline-caption'
-import { CanvasWrites, type FlushMode, type PickedSelection, type WriteOptions } from './canvas-writes'
+import { arrivals, CanvasWrites, type FlushMode, type PickedSelection, type WriteOptions } from './canvas-writes'
 import { LIVE_COMMIT_MS } from './live-commit'
 import { longestBlock, previewPace } from './preview-pace'
 import { ownFill, WaitingLabel } from './waiting-label'
@@ -212,6 +212,7 @@ type LabelSubmission = {
   refused: boolean
   since?: number
   cancels?: number
+  interrupted?: boolean
 }
 
 const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
@@ -963,6 +964,7 @@ export class MermaidCanvasView {
   private overlayHeld = false
   private noticeTimer: ReturnType<typeof setTimeout> | null = null
   private submission: LabelSubmission | null = null
+  private overdue = false
   private pendingPick: AnchorPick | null = null
   private readonly queuedEdits = new Set<QueuedEdit>()
   private pendingInput: QueuedLabel | null = null
@@ -1113,6 +1115,7 @@ export class MermaidCanvasView {
         if (this.press?.editing) this.cancelPress()
         if (code === this.editor.code) {
           if (this.keepsLabel(new Map())) return this.rebaseLabel()
+          if (this.submission?.interrupted) this.writes.refused()
           const lost = this.externalLoss()
           const focused = this.container.contains(document.activeElement)
           this.inPlaceSession?.finish?.('stop')
@@ -1131,6 +1134,7 @@ export class MermaidCanvasView {
         const outside = !this.writes.causedBy(this)
         const kept = outside && !sourceReplaced && this.keepsLabel(idRemap, edits, before)
         const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
+        if (!kept && this.submission?.interrupted) this.writes.refused()
         const focus = document.activeElement
         const returnFocus = discarded && (focus === document.body || this.container.contains(focus) ||
           (origin === 'history' && focus instanceof HTMLButtonElement))
@@ -1496,16 +1500,22 @@ export class MermaidCanvasView {
   private resubmit(input: HTMLElement, submit: () => void) {
     const prior = this.submission
     if (prior?.input !== input || prior.refused) return false
-    this.resetSubmission(input)
-    submit()
     const cancels = (prior.cancels ?? 0) + 1
     const since = prior.since ?? performance.now()
-    if (this.submission?.input === input) Object.assign(this.submission, { since, cancels })
-    if (cancels >= RESUBMIT_LIMIT.cancels || performance.now() - since > RESUBMIT_LIMIT.ms) {
-      queueMicrotask(() => {
-        if (!this.destroyed) this.writes.flush(this, 'leave')
-      })
+    const overdue = cancels >= RESUBMIT_LIMIT.cancels || performance.now() - since > RESUBMIT_LIMIT.ms
+    const arrived = overdue ? arrivals() : null
+    this.resetSubmission(input)
+    this.overdue = overdue
+    try {
+      submit()
+    } finally {
+      this.overdue = false
     }
+    const { submission } = this
+    if (submission?.input === input) Object.assign(submission, { since, cancels })
+    void arrived?.then(() => {
+      if (!this.destroyed && this.submission?.since === since) this.writes.flush(this, 'leave')
+    })
     return true
   }
 
@@ -1564,12 +1574,14 @@ export class MermaidCanvasView {
   private scheduleRender(immediate = false, outside = false) {
     if (!outside && !this.submission?.refused) this.setActionStatus('')
     if (this.stalePeleDiagram) {
-      this.updatePopover()
       this.clearLifelineUi()
       if (!this.press && (this.connectSource || this.dragEvent)) this.cancelPress()
     }
-    if (immediate && !this.inPlaceSession) {
-      this.updatePopover()
+    const drawsNow = immediate && !this.inPlaceSession
+    if (drawsNow || this.stalePeleDiagram) queueMicrotask(() => {
+      if (!this.destroyed) this.updatePopover()
+    })
+    if (drawsNow) {
       void this.render()
       return
     }
@@ -3370,6 +3382,8 @@ export class MermaidCanvasView {
             finish('revert')
             this.focusCanvas()
           },
+          interrupted: submission ? () => { submission.interrupted = true } : undefined,
+          overdue: this.overdue,
           refused: () => {
             if (!final) return
             session.pending?.release()
@@ -4496,6 +4510,8 @@ export class MermaidCanvasView {
         },
         current: () => this.inlineInput === div && this.submission === submission,
         cancel: () => this.overlayDraft?.cancel(true),
+        interrupted: () => { submission.interrupted = true },
+        overdue: this.overdue,
         refused,
         takingBack: () => {
           if (this.inlineInput !== div) return
@@ -4882,6 +4898,7 @@ export class MermaidCanvasView {
   private startEdit(open: (id: string) => void, target?: AnchorPick, line = false) {
     const submitted = !target && !this.pendingPick ? this.submission?.input : null
     let queued: QueuedLabel | undefined
+    let queuedEdit: QueuedEdit | undefined
     const pending = this.gesture(selection => {
       const retained = submitted && this.submission?.input === submitted && this.submission.refused
       if (retained && queued?.cancelled) {
@@ -4900,7 +4917,8 @@ export class MermaidCanvasView {
       if (retained && document.activeElement === this.viewport) submitted.focus({ preventScroll: true })
       if (queued?.dismissed) return
       if (!retained) open(target?.entityId ?? selection[0])
-      if (!queued) return
+      if (!queued || !queuedEdit) return
+      this.queuedEdits.delete(queuedEdit)
       const label = this.inlineInput ?? this.inPlaceSession?.label
       if (!label) return this.explainRefusal('edit this selection')
       const edit = queued.resolve(labelText(label))
@@ -4926,7 +4944,7 @@ export class MermaidCanvasView {
       if (focused && !this.destroyed) this.focusCanvas()
     })
     this.pendingInput = queued
-    const edit: QueuedEdit = { input: queued, id, line, caption }
+    const edit = queuedEdit = { input: queued, id, line, caption }
     this.queuedEdits.add(edit)
     this.popover.hide()
     const release = () => {

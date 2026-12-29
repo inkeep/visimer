@@ -2188,6 +2188,126 @@ for (const { name, op, act } of checkedEdits) {
   })
 }
 
+const arrivingEdits: typeof checkedEdits = [
+  ...checkedEdits,
+  {
+    name: 'a new name',
+    op: { type: 'renameNode', id: 'B', label: 'Finish' },
+    act: async page => {
+      await page.locator('[data-mw-entity="node:B"]').dblclick()
+      await page.keyboard.type('Finish')
+      await page.keyboard.press('Enter')
+    },
+  },
+]
+
+const arriveDuringCheck = (page: Page, outside: string[]) => page.evaluate(outside => {
+  const written = window.canvas.view.whenWritesSettle()
+  for (const code of outside) {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = () => window.canvas.editor.setCode(code, 'external')
+    port2.postMessage(null)
+  }
+  window.canvas.resumeValidation()
+  return written
+}, outside)
+
+for (const arriving of [1, 3]) for (const { name, op, act } of arrivingEdits) {
+  test(`${name} is written after ${arriving === 1 ? 'an outside change that arrives' : `${arriving} outside changes that arrive`} during its check`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, heldChart, true)
+    await page.evaluate(() => window.canvas.holdValidation())
+    await act(page)
+    expect(await page.evaluate(() => window.canvas.changes)).toEqual([])
+    const outside = ['Began', 'Begins', 'Begun'].slice(0, arriving).map(text => heldChart.replace('Start', text))
+    const written = await arriveDuringCheck(page, outside)
+    const both = await page.evaluate(({ op, from }) => window.canvas.expected(op, from), { op, from: outside.at(-1)! })
+    await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toBe(both)
+    expect(written).toBe(true)
+    expect(await settledCode(page)).toBe(both)
+    expect(await page.evaluate(() => window.canvas.changes)).toEqual([...outside, both])
+  })
+}
+
+test('text still being typed counts as not written when an outside change takes its label', async ({ page }, { project }) => {
+  test.skip(project.name === 'pele', 'Pele checks text only once the label is left')
+  await mountDiagram(page, project.name, heldChart, true)
+  await page.locator('[data-mw-entity="node:B"]').dblclick()
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.type('Mine')
+  await page.waitForFunction(() => window.canvas.checkedSources.some(source => source.includes('Mine')))
+  const outside = heldChart.replace('Middle', 'Theirs')
+  expect(await arriveDuringCheck(page, [outside])).toBe(false)
+  expect(await settledCode(page)).toBe(outside)
+})
+
+test('a label typed while another edit is checked is not called discarded when it is written', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, heldChart, true)
+  const p = await point(page, 'End')
+  await page.evaluate(() => window.canvas.holdValidation())
+  await checkedEdits[0].act(page)
+  await page.mouse.dblclick(p.x, p.y)
+  await page.keyboard.type('Mine')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => {
+    window.canvas.resumeValidation()
+    window.canvas.holdValidation()
+  })
+  await page.waitForFunction(() => window.canvas.checkedSources.some(source => source.includes('Mine')))
+  expect(await page.evaluate(() => {
+    const { editor } = window.canvas
+    editor.setCode(editor.code.replace('Start', 'Began'), 'external')
+    return document.querySelector('main [role=status]')?.textContent
+  })).toBe('')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  const code = await settledCode(page)
+  expect(code).toContain('A[Began] --> B[Middle] --> C[Mine]')
+  expect(code).toContain('style B fill:#ef4444')
+  await expect(page.locator('main [role=status]')).toBeEmpty()
+})
+
+test('the host hears of an edit before the canvas measures lines for its toolbar', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'flowchart TD\n A[Start] --> B[Middle]\n A --> C[End]\n B --> D[Last]\n C --> D', true)
+  await page.locator('[data-mw-entity="node:B"]').click()
+  await page.getByTitle('Colors').click()
+  await page.evaluate(() => {
+    const seen = { measured: 0, atChange: -1 }
+    const measure = SVGPathElement.prototype.getPointAtLength
+    SVGPathElement.prototype.getPointAtLength = function (at) {
+      seen.measured++
+      return measure.call(this, at)
+    }
+    const { editor } = window.canvas
+    const dispatch = editor.dispatch.bind(editor)
+    editor.dispatch = (...args) => {
+      seen.measured = 0
+      return dispatch(...args)
+    }
+    editor.on('change', () => { seen.atChange = seen.measured })
+    Object.assign(window, { seen })
+  })
+  await page.getByTitle('Fill: #ef4444').click()
+  await settledCode(page)
+  const seen = await page.evaluate(() => (window as unknown as { seen: { measured: number; atChange: number } }).seen)
+  expect(seen.atChange).toBe(0)
+  expect(seen.measured).toBeGreaterThan(0)
+})
+
+test('an edit is checked again when an outside change arrives during its check', async ({ page }, { project }) => {
+  test.skip(project.name === 'pele', 'Pele draws without the hook that spoils a drawing')
+  const code = 'flowchart LR\n A[Start] --> B[Middle]\n B --> C[End]\n D[Other]'
+  await mountDiagram(page, project.name, code, true)
+  await page.evaluate(() => {
+    window.canvas.distortRenders('A[Began] --> B[Middle]\n D[', 'Other')
+    window.canvas.holdValidation()
+  })
+  await checkedEdits[1].act(page)
+  const outside = code.replace('Start', 'Began')
+  expect(await arriveDuringCheck(page, [outside])).toBe(false)
+  await expect(page.locator('main [role=status]')).toContainText('Discarded the edit')
+  expect(await settledCode(page)).toBe(outside)
+  expect(await page.evaluate(() => window.canvas.changes)).toEqual([outside])
+})
+
 test('an edit under check is dropped with a notice when an outside change removes its node', async ({ page }, { project }) => {
   await mountDiagram(page, project.name, heldChart, true)
   await page.evaluate(() => window.canvas.holdValidation())
@@ -2318,17 +2438,19 @@ test('a delete written early and then refused comes back with a notice', async (
     window.canvas.holdValidation()
   })
   await checkedEdits[1].act(page)
-  const written = await page.evaluate(async code => {
+  const { early, written } = await page.evaluate(async code => {
     const { editor, view } = window.canvas
     const written = view.whenWritesSettle()
-    for (const text of ['One', 'Two']) {
-      editor.setCode(code.replace('Other', text), 'external')
-      await Promise.resolve()
-    }
-    if (editor.code.includes('End')) throw Error('The delete was not written early')
+    const writtenEarly = new Promise<void>(resolve => {
+      editor.on('change', ({ origin }) => { if (origin === 'canvas') resolve() })
+    })
+    for (const text of ['One', 'Two']) editor.setCode(code.replace('Other', text), 'external')
+    await writtenEarly
+    const early = editor.code
     window.canvas.resumeValidation()
-    return written
+    return { early, written: await written }
   }, code)
+  expect(early).toBe('flowchart LR\n A[Start] --> B[Middle]\n D[Two]')
   expect(written).toBe(false)
   expect(await settledCode(page)).toBe(code.replace('Other', 'Two'))
   await expect(page.locator('main [role=status]')).toContainText('Discarded the edit')
@@ -4361,6 +4483,7 @@ for (const scenario of ['edge', 'moved', 'removed', 'toolbar', 'edit', 'connect'
         await new Promise(resolve => requestAnimationFrame(resolve))
         if (scenario === 'removed') editor.deleteEntities(['node:D'])
         else editor.dispatch({ type: 'setNodeColor', id: 'A', prop: 'fill', value: '#ef4444' })
+        await Promise.resolve()
         const button = document.querySelector<HTMLButtonElement>('.mw-popover button[title="Delete"]')
         if (scenario === 'toolbar' && button) {
           const rect = button.getBoundingClientRect()

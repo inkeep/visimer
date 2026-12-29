@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { MermaidWysiwygEditor } from '@visimer/core'
 import { MermaidCanvasView, type MermaidLike } from '../src'
 import { correlateClass, correlateState } from '../src/correlate'
+import { ChannelWithoutTurns } from './channel-without-turns'
 
 // jsdom has no CSS.escape (browsers do)
 if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
@@ -10,6 +11,11 @@ if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
     escape: (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, (c) => `\\${c}`),
   }
 }
+
+beforeEach(() => {
+  vi.stubGlobal('MessageChannel', ChannelWithoutTurns)
+  onTestFinished(() => { vi.unstubAllGlobals() })
+})
 
 const CODE = 'flowchart TD\n  A[Write a doc] --> B[End]\n'
 

@@ -8,6 +8,7 @@ import { Markdown as CommunityMarkdown, type MarkdownStorage } from 'tiptap-mark
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Mermaid, type MermaidOptions } from '../src'
 import { mermaidAdapter } from '../../dom/src'
+import { ChannelWithoutTurns } from '../../dom/test/channel-without-turns'
 import { makeFakeMermaid } from './fake-mermaid'
 
 const CHART = 'flowchart TD\n  A[Start] --> B[End]'
@@ -18,6 +19,7 @@ let mermaid: ReturnType<typeof makeFakeMermaid>
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  vi.stubGlobal('MessageChannel', ChannelWithoutTurns)
   mermaid = makeFakeMermaid()
 })
 
@@ -26,6 +28,7 @@ afterEach(() => {
   editor = null
   document.body.innerHTML = ''
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 interface MountOptions {
@@ -273,11 +276,23 @@ describe('Mermaid extension for Tiptap', () => {
       const { editor, element } = await submitAfterTyping('Begin')
       const undone = historySteps(editor)
       pressInCanvas(element, undo)
+      const from = codeBlockStart(editor) + CHART.indexOf('Start')
+      editor.view.dispatch(editor.state.tr.insertText('Other', from, from + 'Start'.length))
+      await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
+      expect(undone).toEqual([])
+      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual(['Intro!', CHART.replace('Start', 'Other')])
+    })
+
+    it('undo the label once it is written on top of a host replacement that interrupted it', async () => {
+      const { editor, element } = await submitAfterTyping('Begin')
+      const charts: string[] = []
+      editor.on('update', () => charts.push(mermaidBlockText(editor)))
+      pressInCanvas(element, undo)
       const from = codeBlockStart(editor) + CHART.indexOf('End')
       editor.view.dispatch(editor.state.tr.insertText('Done', from, from + 'End'.length))
       await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
-      expect(undone).toEqual([])
-      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual(['Intro!', CHART.replace('Start', 'Begin').replace('End', 'Done')])
+      expect(charts).toContain(RENAMED.replace('End', 'Done'))
+      expect([editor.state.doc.firstChild?.textContent, mermaidBlockText(editor)]).toEqual(['Intro!', CHART.replace('End', 'Done')])
     })
 
     it('do nothing once the editor is read-only or gone', async () => {

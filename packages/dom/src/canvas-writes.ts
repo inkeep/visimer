@@ -8,6 +8,7 @@ import { matching } from './matching'
 
 async function drawn<T>(renderer: RendererAdapter, code: string, read: (svg: SVGSVGElement) => T) {
   const diagram = await renderer.render(code)
+  await arrivals()
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:-99999px;visibility:hidden;pointer-events:none'
   host.innerHTML = diagram.svg
@@ -91,6 +92,7 @@ interface CanvasOwner {
 export interface WriteOptions {
   current?: () => boolean
   cancel?: () => void
+  interrupted?: () => void
   preview?: () => CanvasPreview
   apply?: () => OpResult | null
   refused?: () => void
@@ -98,9 +100,25 @@ export interface WriteOptions {
   reverted?: () => void
   takingBack?: () => void
   typed?: boolean
+  overdue?: boolean
 }
 
 export type FlushMode = 'leave' | 'destroy'
+
+const TURNS_TO_ARRIVE = 4
+
+export function arrivals() {
+  return new Promise<void>(resolve => {
+    const { port1, port2 } = new MessageChannel()
+    let turns = 0
+    port1.onmessage = () => {
+      if (++turns < TURNS_TO_ARRIVE) return port2.postMessage(null)
+      port1.close()
+      resolve()
+    }
+    port2.postMessage(null)
+  })
+}
 
 const OUTSIDE_CHANGES_AWAITED = 2
 const DRAWING_STEPS_AWAITED = 6
@@ -321,7 +339,7 @@ export class CanvasWrites {
       intent.edit = next
       detached = true
       wake?.()
-      if (change.origin === 'external' && ++outsideChanges >= OUTSIDE_CHANGES_AWAITED) queueMicrotask(() => now('leave', true))
+      if (change.origin === 'external' && ++outsideChanges >= OUTSIDE_CHANGES_AWAITED) void arrivals().then(() => now('leave', true))
     }
     const registration = this.editor.stageWrite({
       current,
@@ -329,7 +347,8 @@ export class CanvasWrites {
       cancel: reason => {
         finish()
         if (reverting) return
-        this.refusals++
+        if (reason !== 'undo' && options.interrupted) options.interrupted()
+        else this.refusals++
         if (reason === 'undo') {
           this.epoch++
           if (!detached) options.cancel?.()
@@ -403,7 +422,10 @@ export class CanvasWrites {
     owned.add(now)
     return this.enqueue(async () => {
       try {
-        while (current()) {
+        if (options.overdue) await arrivals()
+        for (let first = true; current(); first = false) {
+          if (!first) await arrivals()
+          if (!current()) return
           const opening = this.editor.result
           const { edit } = intent
           const candidate = !detached && options.preview ? options.preview() : previewEdit(this.editor, edit)
@@ -419,12 +441,20 @@ export class CanvasWrites {
             if (wake) this.wakes.delete(wake)
             const interrupted = new Promise<null>(resolve => { wake = () => resolve(null) })
             this.wakes.add(wake!)
-            const checks = await Promise.race([interrupted, this.validate(owner, candidate, opening, current, 'ids' in edit ? edit.ids : null)])
+            const live = () => current() && opening === this.editor.result
+            const checks = await Promise.race([interrupted, this.validate(owner, candidate, opening, live, 'ids' in edit ? edit.ids : null)])
             if (!current()) return
             if (!checks || checks.includes('skipped') || opening !== this.editor.result || version !== this.version) continue
-            if (!checks.includes('error')) this.remember(code, !checks.includes(false))
-            if (checks.includes(false) || checks.includes('error')) return refuse()
+            if (checks.includes('error')) return refuse()
+            if (checks.includes(false)) {
+              this.remember(code, false)
+              return refuse()
+            }
             limited = checks.includes('limited')
+            await arrivals()
+            if (!current()) return
+            if (opening !== this.editor.result || version !== this.version) continue
+            this.remember(code, true)
           }
           const result = registration.publish(() => this.causing(owner, () => this.editor.isolateListeners(() => {
             finish()
@@ -487,6 +517,7 @@ export class CanvasWrites {
     })
     if (!texts) return null
     this.keepTexts(view, opening.code, texts)
+    await arrivals()
     return { texts, editing: false }
   }
 
