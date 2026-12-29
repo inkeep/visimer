@@ -202,6 +202,8 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 
 - **Type right on the boxes**: double-click any label and edit in place; nodes grow with your text
 - **Wire things up on the canvas**: Alt-drag (or use the connect tool) to draw edges between nodes, states, classes, and entities, and add sequence messages from lifeline plus buttons
+- **Add what comes next**: a connected shape, a Gantt task, a kanban card, a timeline event or a mindmap node, from the toolbar of the selected item
+- **Grow a mindmap from the keyboard**: press Tab for a child or Shift+Enter for a sibling, type, and press Tab again; Escape first closes an open name and then lets go of the node, so that Tab leaves the diagram
 - **Drag to reorder** sequence arrows so their lines reorder in the source
 - **Popovers where you need them**: swap shapes, arrows, colors, cardinalities, fragments, and notes without digging through docs
 - **One ⌘Z for everything**: canvas and code share undo history

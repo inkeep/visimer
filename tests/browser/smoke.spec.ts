@@ -360,15 +360,15 @@ test('a kanban card with an assignee and ticket keeps an editable caption', asyn
   await expect(page.locator('main [contenteditable=true]')).toHaveCount(0)
 })
 
-for (const { kind, code, label, line, next, only = false } of [
+for (const { kind, code, label, line, next, only = false, adds = [] } of [
   { kind: 'journey', code: 'journey\n title Day\n section Go\n  Make tea: 5: Me\n  Sit: 3: Me', label: 'Make tea', line: 'Make tea: 5: Me', next: 'Make tea: 2: Me, Bob' },
   { kind: 'quadrant', code: 'quadrantChart\n title Reach\n Item A: [0.3, 0.6]\n Item B: [0.8, 0.1]', label: 'Item A', line: 'Item A: [0.3, 0.6]', next: 'Item A: [0.7, 0.2]' },
   { kind: 'packet', code: 'packet-beta\n 0-15: "Source"\n 16-31: "Dest"', label: 'Dest', line: '16-31: "Dest"', next: '16-23: "Dest"' },
   { kind: 'treemap', code: 'treemap-beta\n"Root"\n    "Leaf A": 10\n    "Leaf B": 20', label: 'Leaf A', line: '"Leaf A": 10', next: '"Leaf A": 15' },
   { kind: 'radar', code: 'radar-beta\n axis m["Math"], s["Sci"], e["Eng"]\n curve a["Alice"]{85, 90, 80}', label: 'Alice', line: 'curve a["Alice"]{85, 90, 80}', next: 'curve a["Alice"]{15, 90, 80}' },
-  { kind: 'timeline', code: 'timeline\n 2002 : LinkedIn\n 2004 : Facebook', label: 'LinkedIn', line: '2002 : LinkedIn', next: '2003 : LinkedIn' },
+  { kind: 'timeline', code: 'timeline\n 2002 : LinkedIn\n 2004 : Facebook', label: 'LinkedIn', line: '2002 : LinkedIn', next: '2003 : LinkedIn', adds: ['Add event'] },
   { kind: 'sankey', code: 'sankey-beta\n\nA,B,10\nB,C,5', label: 'A', line: 'A,B,10', next: 'A,B,20' },
-  { kind: 'kanban', code: 'kanban\n todo[Todo]\n  t1[Write]\n done[Done]', label: 'Write', line: 't1[Write]', next: 't1[Write]@{ assigned: "Kim" }' },
+  { kind: 'kanban', code: 'kanban\n todo[Todo]\n  t1[Write]\n done[Done]', label: 'Write', line: 't1[Write]', next: 't1[Write]@{ assigned: "Kim" }', adds: ['Add card below'] },
   { kind: 'C4', code: 'C4Context\n Person(u, "User", "A person")\n System(s, "Shop", "Main")\n Rel(u, s, "Uses")', label: 'User', line: 'Person(u, "User", "A person")', next: 'Person(u, "User", "Someone")' },
   { kind: 'architecture', code: 'architecture-beta\n service db(database)[Store]\n service web(server)[Web]', label: 'Store', line: 'service db(database)[Store]', next: 'service db(disk)[Store]' },
   { kind: 'block row', code: 'block-beta\n columns 2\n a["Alpha"] b["Beta"]\n c["Gamma"]', label: 'Alpha', line: 'a["Alpha"] b["Beta"]', next: 'a["Alpha"] b["Better"]', only: true },
@@ -381,7 +381,7 @@ for (const { kind, code, label, line, next, only = false } of [
     const selected = await page.evaluate(() => window.canvas.editor.selection)
     expect(selected).toHaveLength(1)
     const buttons = await page.locator('.mw-popover > button').evaluateAll(els => els.map(el => el.getAttribute('title')))
-    expect(buttons.slice(0, -1)).toEqual(only ? ['Edit line'] : ['Edit text', 'Edit line'])
+    expect(buttons.slice(0, -1)).toEqual(only ? ['Edit line'] : ['Edit text', ...adds, 'Edit line'])
     await page.getByTitle('Edit line', { exact: true }).click()
     const input = page.locator('main [contenteditable=true]')
     await expect(input).toHaveText(line)
@@ -2227,6 +2227,486 @@ for (const arriving of [1, 3]) for (const { name, op, act } of arrivingEdits) {
     expect(await page.evaluate(() => window.canvas.changes)).toEqual([...outside, both])
   })
 }
+
+const mindmap = 'mindmap\n  root((Product))\n    Design\n      Colors\n    Build\n'
+const treeAfter = (lines: string) => `mindmap\n  root((Product))\n${lines}`
+
+for (const { how, act, name, saved } of [
+  { how: 'the toolbar', act: (page: Page) => page.getByTitle('Add child (Tab)').click(), name: 'a child', saved: treeAfter('    Design\n      Colors\n      Icons\n    Build\n') },
+  { how: 'Tab', act: (page: Page) => page.keyboard.press('Tab'), name: 'a child', saved: treeAfter('    Design\n      Colors\n      Icons\n    Build\n') },
+  { how: 'the toolbar', act: (page: Page) => page.getByTitle('Add sibling (Shift+Enter)').click(), name: 'a sibling', saved: treeAfter('    Design\n      Colors\n    Icons\n    Build\n') },
+  { how: 'Shift+Enter', act: (page: Page) => page.keyboard.press('Shift+Enter'), name: 'a sibling', saved: treeAfter('    Design\n      Colors\n    Icons\n    Build\n') },
+]) {
+  test(`${how} adds ${name} to a mindmap node and opens it for typing`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, mindmap, true)
+    await page.locator('[data-mw-entity="item:2"]').first().click()
+    await act(page)
+    await page.keyboard.type('Icons')
+    await page.keyboard.press('Enter')
+    expect(await settledCode(page)).toBe(saved)
+    await page.evaluate(() => window.canvas.editor.undo())
+    await page.evaluate(() => window.canvas.editor.undo())
+    expect(await settledCode(page)).toBe(mindmap)
+  })
+}
+
+test('a mindmap grows from the keyboard without waiting for a redraw', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  for (const [key, text] of [['Tab', 'Tests'], ['Shift+Enter', 'Release'], ['Tab', 'Notes']]) {
+    await page.keyboard.press(key)
+    await page.keyboard.insertText(text)
+    await page.keyboard.press('Enter')
+  }
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Colors\n    Build\n      Tests\n      Release\n        Notes\n'))
+  await expect(page.locator('main [role=status]')).toBeEmpty()
+})
+
+test('text for a new mindmap node is kept while the node before it is still being written', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('No')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toContain('Tests')
+  await page.keyboard.insertText('tes')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Colors\n    Build\n      Tests\n        Notes\n'))
+})
+
+for (const opened of [false, true]) test(`Tab in a new mindmap node saves its name and adds a child, ${opened ? 'typed into the label' : 'typed before the label opens'}`, async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  if (!opened) await page.evaluate(() => window.canvas.holdValidation())
+  for (const text of ['Tests', 'Unit', 'Fast']) {
+    await page.keyboard.press('Tab')
+    if (opened) await expect(page.locator('main [contenteditable=true]')).toHaveText('New idea')
+    else await expect(page.locator('main [contenteditable=true]')).toHaveCount(0)
+    await page.keyboard.insertText(text)
+  }
+  await page.keyboard.press('Enter')
+  if (!opened) await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Colors\n    Build\n      Tests\n        Unit\n          Fast\n'))
+})
+
+test('Tab in a mindmap label that is refused keeps it open and adds nothing', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().dblclick()
+  const label = page.locator('main [contenteditable=true]')
+  await expect(label).toHaveText('Build')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Tab')
+  await expect(label).toBeFocused()
+  expect(await settledCode(page)).toBe(mindmap)
+})
+
+for (const { key, saved } of [
+  { key: 'Tab', saved: treeAfter('    Design\n      Colors\n    Build\n      New idea\n') },
+  { key: 'Enter', saved: treeAfter('    Design\n      Colors\n    Build\n    New idea\n') },
+]) test(`holding ${key === 'Tab' ? key : 'Shift+Enter'} adds one mindmap node`, async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  if (key === 'Enter') await page.keyboard.down('Shift')
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.down(key)
+    await page.waitForTimeout(30)
+  }
+  await page.keyboard.up(key)
+  if (key === 'Enter') await page.keyboard.up('Shift')
+  expect(await settledCode(page)).toBe(saved)
+})
+
+test('someone who tabs through the page reaches the toolbar of a selected mindmap node and changes nothing', async ({ page, browserName }, { project }) => {
+  test.skip(browserName === 'webkit', 'Tab skips buttons in WebKit')
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.evaluate(() => {
+    const before = document.createElement('button')
+    before.id = 'before'
+    document.body.prepend(before)
+    before.focus()
+    window.canvas.editor.setSelection(['item:4'])
+  })
+  await expect(page.getByTitle('Add child (Tab)')).toBeVisible()
+  for (let i = 0; i < 12; i++) {
+    if (await page.evaluate(() => !!document.activeElement?.closest('.mw-popover'))) break
+    await page.keyboard.press('Tab')
+  }
+  expect(await page.evaluate(() => !!document.activeElement?.closest('.mw-popover'))).toBe(true)
+  expect(await settledCode(page)).toBe(mindmap)
+})
+
+test('Alt+F10 moves from a selected mindmap node to its toolbar, and Escape back', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.keyboard.press('Alt+F10')
+  await expect(page.locator('.mw-popover button').first()).toBeFocused()
+  await page.evaluate(() => {
+    const reached: string[] = []
+    document.addEventListener('keydown', event => reached.push(event.key))
+    Object.assign(window, { reached })
+  })
+  await page.keyboard.press('Escape')
+  await expect(page.locator('main')).toBeFocused()
+  expect(await page.evaluate(() => (window as unknown as { reached: string[] }).reached)).toEqual([])
+  await expect(page.locator('.mw-popover button').first()).toBeVisible()
+  expect(await settledCode(page)).toBe(mindmap)
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('Tests')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Colors\n    Build\n      Tests\n'))
+})
+
+test('the name of a new mindmap node is kept when someone renames its parent meanwhile', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.evaluate(() => {
+    window.canvas.editor.on('change', ({ origin, code }) => {
+      if (origin === 'canvas' && code.includes('New idea')) queueMicrotask(() => window.canvas.editor.setCode(window.canvas.editor.code.replace('Build', 'Make'), 'external'))
+    })
+  })
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Colors\n    Make\n      Tests\n'))
+})
+
+test('nodes added in a row are all kept while someone else never stops typing', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.evaluate(() => {
+    const { editor } = window.canvas
+    const type = () => editor.setCode(editor.code.replace(/Design(x*)/, 'Design$1x'), 'external')
+    Object.assign(window, { typing: setInterval(type, 70) })
+  })
+  for (const text of ['One', 'Two', 'Three']) {
+    await page.keyboard.press('Shift+Enter')
+    await page.keyboard.type(text, { delay: 20 })
+    await page.keyboard.press('Enter')
+  }
+  await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toContain('Three')
+  await page.evaluate(() => clearInterval((window as unknown as { typing: number }).typing))
+  const saved = await settledCode(page)
+  expect(saved).toMatch(/Designx+/)
+  expect(saved.replace(/Designx+/, 'Design')).toBe(treeAfter('    Design\n      Colors\n    Build\n    One\n    Two\n    Three\n'))
+})
+
+test('a node added while someone else interrupts the name before it is kept', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().dblclick()
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('Build')
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.insertText('Make')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.insertText('Ship')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => {
+    const { editor } = window.canvas
+    editor.setCode(editor.code.replace('Colors', 'Icons'), 'external')
+  })
+  await page.waitForFunction(() => window.canvas.checkedSources.some(source => source.includes('Icons') && source.includes('Make')))
+  await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Icons\n    Make\n    Ship\n'))
+})
+
+for (const { name, meanwhile, saved, notice } of [
+  { name: 'is undone', meanwhile: 'undo', saved: mindmap, notice: 'Discarded "Tests"' },
+  { name: 'gets another name from someone else', meanwhile: 'external', saved: treeAfter('    Design\n      Colors\n    Build\n      Specs\n'), notice: 'Discarded "Tests"' },
+  { name: 'gets another name in the source', meanwhile: 'code', saved: treeAfter('    Design\n      Colors\n    Build\n      Specs\n'), notice: 'Discarded "Tests"' },
+]) test(`the typed name of a new mindmap node goes nowhere else when the node ${name}`, async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  const notices = await recordNotices(page)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.evaluate(meanwhile => {
+    const { editor } = window.canvas
+    window.canvas.holdValidation()
+    const off = editor.on('change', ({ code }) => {
+      if (!code.includes('New idea')) return
+      off()
+      queueMicrotask(() => meanwhile === 'undo' ? editor.undo() : editor.setCode(code.replace('New idea', 'Specs'), meanwhile as 'external' | 'code'))
+    })
+  }, meanwhile)
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  expect(await page.evaluate(() => {
+    const written = window.canvas.view.whenWritesSettle()
+    window.canvas.resumeValidation()
+    return written
+  })).toBe(false)
+  expect(await settledCode(page)).toBe(saved)
+  expect(await notices()).toContain(notice)
+})
+
+test('the typed name of a new kanban card does not go to a card that replaces it', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'kanban\n todo[To do]\n  a[Write docs]\n  b[Test]\n', true)
+  const notices = await recordNotices(page)
+  const { x, y } = await point(page, 'Write docs')
+  await page.mouse.click(x, y)
+  await page.evaluate(() => {
+    const { editor } = window.canvas
+    window.canvas.holdValidation()
+    const off = editor.on('change', ({ code }) => {
+      if (!code.includes('[New card]')) return
+      off()
+      queueMicrotask(() => editor.setCode(code.replace('  [New card]\n  b[Test]', '  other[New card]\n  b[Try]'), 'external'))
+    })
+  })
+  await page.getByTitle('Add card below').click()
+  await page.keyboard.insertText('Second')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toBe('kanban\n todo[To do]\n  a[Write docs]\n  other[New card]\n  b[Try]\n')
+  expect(await notices()).toContain('Discarded "Second"')
+})
+
+test('the typed name of a new mindmap node is named when someone replaces the diagram meanwhile', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  const notices = await recordNotices(page)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  const other = 'flowchart LR\n X[Other] --> Y[Diagram]\n'
+  await page.evaluate(code => {
+    window.canvas.editor.setCode(code, 'external')
+    window.canvas.resumeValidation()
+  }, other)
+  expect(await settledCode(page)).toBe(other)
+  expect(await notices()).toContain('Discarded "Tests"')
+})
+
+test('a mindmap node added while it waits for the drawing goes nowhere when someone replaces its parent', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  const notices = await recordNotices(page)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.evaluate(() => {
+    window.canvas.pauseRendering()
+    window.canvas.editor.setCode(window.canvas.editor.code.replace('Colors', 'Icons'), 'external')
+  })
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  const outside = treeAfter('    Design\n      Icons\n    Alpha\n    Beta\n')
+  await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), outside)
+  await expect.poll(() => page.evaluate(() => window.canvas.renderHeld())).toBe(true)
+  await page.evaluate(() => {
+    while (window.canvas.renderHeld()) window.canvas.releaseRender()
+  })
+  expect(await settledCode(page)).toBe(outside)
+  expect(await notices()).toContain('Discarded "Tests"')
+})
+
+for (const { kind, code, text, title, label, next = label, saved } of [
+  { kind: 'mindmap node', code: mindmap, text: 'Build', title: 'Add sibling (Shift+Enter)', label: 'New idea', next: 'New idea 2', saved: / {4}Build\n {4}New idea\n {4}Second\n$/ },
+  { kind: 'shape', code: 'flowchart LR\n A[Start] --> B[End]\n', text: 'Start', title: 'Add connected shape', label: 'New node', saved: / A --> (\w+)\[New node\]\n \1 --> \w+\[Second\]\n/ },
+  { kind: 'Gantt task', code: 'gantt\n dateFormat YYYY-MM-DD\n section Dock\n Survey :a1, 2026-01-05, 5d\n', text: 'Survey', title: 'Add task below', label: 'New task', saved: / New task :5d\n Second :5d\n$/ },
+  { kind: 'kanban card', code: 'kanban\n todo[To do]\n  a[Write docs]\n', text: 'Write docs', title: 'Add card below', label: 'New card', next: 'New card 2', saved: / {2}\[New card\]\n {2}\["?Second"?\]\n$/ },
+  { kind: 'timeline event', code: 'timeline\n 2026 : Launch\n 2027 : Grow\n', text: 'Launch', title: 'Add event', label: 'New event', next: 'New event 2', saved: /: New event\n {6}: Second\n 2027/ },
+]) test(`a second ${kind} opens for typing although the first one kept its name`, async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, code, true)
+  const { x, y } = await point(page, text)
+  await page.mouse.click(x, y)
+  const input = page.locator('main [contenteditable=true]')
+  await page.getByTitle(title, { exact: true }).click()
+  await expect(input).toHaveText(label)
+  await page.keyboard.press('Escape')
+  await settledCode(page)
+  await page.evaluate(() => window.canvas.settleLayout())
+  await page.getByTitle(title, { exact: true }).click()
+  await expect(input).toHaveText(next)
+  await page.keyboard.type('Second')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toMatch(saved)
+  await expect(page.locator('main [role=status]')).toBeEmpty()
+})
+
+test('a new mindmap node that cannot be drawn is refused with its typed name', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.evaluate(() => window.canvas.share('New idea'))
+  const notices = await recordNotices(page)
+  await page.locator('main [data-mw-entity="item:4"]').first().click()
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Tests')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toBe(mindmap)
+  expect(await notices()).toContain('Discarded "Tests": this item cannot be added safely')
+  await expect(page.locator('main').getByTitle('Add child (Tab)')).toBeVisible()
+})
+
+test('a sibling typed for the root of a mindmap is refused with the reason', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  const notices = await recordNotices(page)
+  await page.locator('[data-mw-entity="item:1"]').first().dblclick()
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('Product')
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.insertText('Thing')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.insertText('Two')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toBe(mindmap.replace('Product', 'Thing'))
+  expect(await notices()).toContain('Discarded "Two": a mindmap has one root')
+})
+
+test('Tab builds a branch right after the source line of a node was edited', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.getByTitle('Edit line', { exact: true }).click()
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('Build')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.insertText('Make')
+  await page.keyboard.press('Enter')
+  for (const text of ['One', 'Two']) {
+    await page.keyboard.press('Tab')
+    await page.keyboard.insertText(text)
+  }
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toBe(treeAfter('    Design\n      Colors\n    Make\n      One\n        Two\n'))
+})
+
+test('Tab in the source line of a mindmap node adds nothing', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:4"]').first().click()
+  await page.getByTitle('Edit line', { exact: true }).click()
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('Build')
+  await page.keyboard.press('Tab')
+  expect(await settledCode(page)).toBe(mindmap)
+})
+
+test('the name of a new mindmap node never lands in a label that is refused late', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.evaluate(() => window.canvas.share('Renamed'))
+  await page.locator('main [data-mw-entity="item:4"]').first().dblclick()
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('Build')
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.insertText('Renamed')
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('Child')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  await expect(page.locator('main [role=status]')).toContainText('Discarded "Child"')
+  expect(await settledCode(page)).toBe(mindmap)
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('Renamed')
+  await expect(page.locator('main [contenteditable=true]')).toBeFocused()
+})
+
+test('a sibling follows the first child of a mindmap root without a pause', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'mindmap\n  root((Product))\n', true)
+  await page.locator('[data-mw-entity="item:1"]').first().click()
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.press('Tab')
+  await page.keyboard.insertText('One')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.insertText('Two')
+  await page.keyboard.press('Enter')
+  await page.evaluate(() => window.canvas.resumeValidation())
+  expect(await settledCode(page)).toBe('mindmap\n  root((Product))\n    One\n    Two\n')
+})
+
+test('the root of a mindmap gets children but no sibling', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:1"]').first().click()
+  await expect(page.getByTitle('Add child (Tab)')).toBeVisible()
+  await expect(page.getByTitle('Add sibling (Shift+Enter)')).toHaveCount(0)
+  await page.keyboard.press('Shift+Enter')
+  await expect(page.locator('main [role=status]')).toContainText('A mindmap has one root')
+  expect(await settledCode(page)).toBe(mindmap)
+})
+
+test('Tab leaves a mindmap that has no selected node or is read-only', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  const node = page.locator('[data-mw-entity="item:2"]').first()
+  const tabMovesFocus = async () => {
+    await page.evaluate(() => {
+      const moved = new Promise<boolean>(resolve => {
+        window.addEventListener('keydown', event => resolve(!event.defaultPrevented), { once: true })
+      })
+      Object.assign(window, { moved })
+    })
+    await page.keyboard.press('Tab')
+    return page.evaluate(() => (window as unknown as { moved: Promise<boolean> }).moved)
+  }
+  await node.click()
+  await page.keyboard.press('Escape')
+  expect(await tabMovesFocus()).toBe(true)
+  await page.evaluate(() => window.canvas.view.setReadOnly(true))
+  await node.click()
+  expect(await tabMovesFocus()).toBe(true)
+  expect(await settledCode(page)).toBe(mindmap)
+})
+
+test('a child added while someone else edits the mindmap lands under the same node', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, mindmap, true)
+  await page.locator('[data-mw-entity="item:2"]').first().click()
+  await page.evaluate(() => window.canvas.holdValidation())
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('Icons')
+  const outside = mindmap.replace('    Design', '    Research\n    Design')
+  await arriveDuringCheck(page, [outside])
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(outside.replace('      Colors\n', '      Colors\n      Icons\n'))
+})
+
+for (const { name, code, text, title, saved } of [
+  {
+    name: 'a shape connected to the selected one', text: 'Middle', title: 'Add connected shape',
+    code: 'flowchart LR\n A[Start] --> B[Middle]\n B --> C[End]\n',
+    saved: /^flowchart LR\n A\[Start\] --> B\[Middle\]\n B --> \w+\[Added\]\n B --> C\[End\]\n$/,
+  },
+  {
+    name: 'a Gantt task below the selected one', text: 'Survey', title: 'Add task below',
+    code: 'gantt\n dateFormat YYYY-MM-DD\n section Dock\n Survey :a1, 2026-01-05, 5d\n Repair :after a1, 7d\n',
+    saved: /5d\n Added :5d\n Repair/,
+  },
+  {
+    name: 'a kanban card below the selected one', text: 'Write docs', title: 'Add card below',
+    code: 'kanban\n todo[To do]\n  a[Write docs]\n  b[Test]\n done[Done]\n  c[Ship]\n',
+    saved: /  a\[Write docs\]\n  \["?Added"?\]\n  b\[Test\]/,
+  },
+  {
+    name: 'a kanban card to the selected column', text: 'To do', title: 'Add card',
+    code: 'kanban\n todo[To do]\n  a[Write docs]\n  b[Test]\n done[Done]\n  c[Ship]\n',
+    saved: /  b\[Test\]\n  \["?Added"?\]\n done\[Done\]/,
+  },
+  {
+    name: 'a timeline event to the selected period', text: 'Launch', title: 'Add event',
+    code: 'timeline\n title Plan\n 2026 : Launch\n 2027 : Grow\n',
+    saved: / 2026 : Launch\n {6}: Added\n 2027 : Grow/,
+  },
+]) {
+  test(`the toolbar adds ${name} and opens it for typing`, async ({ page }, { project }) => {
+    await mountDiagram(page, project.name, code, true)
+    const { x, y } = await point(page, text)
+    await page.mouse.click(x, y)
+    await page.getByTitle(title, { exact: true }).click()
+    await page.keyboard.type('Added')
+    await page.keyboard.press('Enter')
+    expect(await settledCode(page)).toMatch(saved)
+    await expect(page.locator('main [role=status]')).toBeEmpty()
+    await page.evaluate(() => { while (window.canvas.editor.undo()); })
+    expect(await settledCode(page)).toBe(code)
+  })
+}
+
+test('a Gantt chart that refers to a task by its number has no button to add one', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, 'gantt\n dateFormat YYYY-MM-DD\n section Dock\n Survey :2026-01-05, 5d\n Repair :r1, after task1, 7d\n', true)
+  const { x, y } = await point(page, 'Survey')
+  await page.mouse.click(x, y)
+  await expect(page.getByTitle('Rename task')).toBeVisible()
+  await expect(page.getByTitle('Add task below')).toHaveCount(0)
+})
 
 test('text still being typed counts as not written when an outside change takes its label', async ({ page }, { project }) => {
   test.skip(project.name === 'pele', 'Pele checks text only once the label is left')

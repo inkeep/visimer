@@ -216,7 +216,7 @@ export function remap(before: ParseResult, after: ParseResult, edits: TextEdit[]
   const endpoint = op.type === 'deleteNode' || op.type === 'st.deleteState' ||
     op.type === 'cl.deleteClass' || op.type === 'er.deleteEntity' ? op.id : null
   const inserted = op.type === 'connect' || op.type === 'st.connect' ||
-    op.type === 'er.connect' || op.type === 'cl.connect' ? created?.[0] : null
+    op.type === 'er.connect' || op.type === 'cl.connect' ? created?.[0] : op.type === 'addNode' ? created?.[1] : null
   const retained = connections(after).filter(edge => edge.entityId !== inserted)
   let index = 0
   for (const edge of connections(before)) {

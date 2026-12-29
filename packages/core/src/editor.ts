@@ -415,7 +415,8 @@ export class MermaidWysiwygEditor {
     this.editVersion++
     this._code = text
     this._result = result
-    this._selection = created?.length ? created.filter(id => this.entityExists(id)) : remapIds(selectionBefore, idRemap)
+    const select = op?.type === 'addNode' ? created?.slice(0, 1) : created
+    this._selection = select?.length ? select.filter(id => this.entityExists(id)) : remapIds(selectionBefore, idRemap)
     const change = { code: text, edits, origin, result, idRemap, sourceReplaced: replaced }
     const outside = origin === 'external' && !this.drafting
     if (outside) this.moveHistory(before.code, edits)
@@ -748,7 +749,7 @@ export class MermaidWysiwygEditor {
       const result = ed.dispatch(op, origin)
       if (!result) return null
       created = remapIds(created, result.idRemap)
-      if (result.created) created.push(...result.created)
+      if (result.created) created.push(...op.type === 'addNode' ? result.created.slice(0, 1) : result.created)
     }
     return { ed, created: [...new Set(created)] }
   }

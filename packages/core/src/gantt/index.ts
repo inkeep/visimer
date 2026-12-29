@@ -66,7 +66,7 @@ export type GanttOp =
   | { type: 'gantt.setSectionName'; sectionLine: number; name: string }
   | { type: 'gantt.setTaskName'; taskId: string; name: string }
   | { type: 'gantt.setTaskMeta'; taskId: string; meta: string }
-  | { type: 'gantt.addTask'; section?: string; name?: string; meta?: string }
+  | ({ type: 'gantt.addTask'; name?: string; meta?: string } & ({ section?: string; after?: never } | { after: string; section?: never }))
   | { type: 'gantt.deleteTask'; taskId: string }
 
 export interface GanttOpContext {
@@ -117,8 +117,10 @@ export function compileGanttOp(
       return { edits: [{ start: t.metaSpan.start, end: t.metaSpan.end, text: ` ${meta}` }] }
     }
     case 'gantt.addTask': {
-      // append after the last task of the requested (or last) section
-      const inSection = op.section
+      const above = op.after ? find(op.after) : null
+      const numbered = () => graph.tasks.some(t => /\btask\d+\b/.test(t.meta)) || lines.some(line => /^\s*click\s+(?:(?!\b(?:href|call)\b).)*\btask\d+\b/i.test(line.text))
+      if (op.after && (!above || numbered())) return null
+      const inSection = above ? [above] : op.section
         ? graph.tasks.filter((t) => t.section === op.section)
         : graph.tasks
       const anchorIndex = inSection.length
@@ -129,7 +131,8 @@ export function compileGanttOp(
       const anchor = lines[anchorIndex]
       const indent = inSection.length ? anchor.indent : `${anchor.indent}  `
       const name = taskName(op.name ?? 'New task')
-      const meta = (op.meta ?? '1d').replace(/:/g, '')
+      const length = above?.meta.split(',').at(-1)?.trim() ?? ''
+      const meta = (op.meta ?? (/^\d+(?:\.\d+)?(?:ms|[smhdwMy])$/.test(length) && parseFloat(length) ? length : '1d')).replace(/:/g, '')
       return {
         edits: [{ start: anchor.end, end: anchor.end, text: `\n${indent}${name} :${meta}` }],
         created: [`task:${anchorIndex + 1}`],

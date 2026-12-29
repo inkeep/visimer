@@ -98,6 +98,23 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     }
     return { ...op, itemId }
   }
+  if (op.type === 'li.addItem') {
+    const place = op.childOf ? 'childOf' : 'after'
+    const id = op[place]
+    if (!id) return op
+    const next = ids.get(id)
+    return next ? { ...op, [place]: next } : null
+  }
+  if (op.type === 'gantt.addTask') {
+    if (!op.after) return op
+    const after = ids.get(op.after)
+    return after ? { ...op, after } : null
+  }
+  if (op.type === 'addNode') {
+    if (op.from === undefined) return op
+    const from = named('node', op.from)
+    return from === null ? null : { ...op, from }
+  }
   if ('taskId' in op) {
     const taskId = ids.get(op.taskId)
     return taskId ? { ...op, taskId } : null
@@ -136,7 +153,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     const sectionLine = row(op.sectionLine)
     return sectionLine === undefined ? null : { ...op, sectionLine }
   }
-  if (!('id' in op) || op.type === 'addNode' || op.type === 'st.addState') return op
+  if (!('id' in op) || op.type === 'st.addState') return op
   const prefix = op.type === 'renameSubgraph' ? 'subgraph' : op.type.startsWith('cl.') ? 'class'
     : op.type.startsWith('er.') ? 'entity' : op.type.startsWith('seq.') ? 'participant'
     : op.type.startsWith('st.') ? 'state' : 'node'
