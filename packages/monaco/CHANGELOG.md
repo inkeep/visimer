@@ -1,5 +1,13 @@
 # @visimer/monaco
 
+## 2.1.0
+
+### Patch Changes
+
+- Updated dependencies [e5ba015]
+- Updated dependencies [e5ba015]
+  - @visimer/core@2.1.0
+
 ## 2.0.1
 
 ### Patch Changes
