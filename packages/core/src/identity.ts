@@ -10,12 +10,13 @@ function connections(result: ParseResult) {
 
 type Connection = ReturnType<typeof connections>[number]
 
-function byLine(edges: Connection[]) {
+function groupConnections(edges: Connection[], position: (edge: Connection) => number) {
   const groups = new Map<number, Connection[]>()
   for (const edge of edges) {
-    const group = groups.get(edge.lineIndex)
+    const at = position(edge)
+    const group = groups.get(at)
     if (group) group.push(edge)
-    else groups.set(edge.lineIndex, [edge])
+    else groups.set(at, [edge])
   }
   return groups
 }
@@ -161,33 +162,40 @@ export function matchLines(before: ParseResult, after: ParseResult, edits: TextE
 
 function mapSourceConnections(map: Map<string, string | null>, before: ParseResult, after: ParseResult, edits: TextEdit[]) {
   const lines = matchLines(before, after, edits)
-  const drawn = byLine(connections(after))
+  const row = (edge: Connection) => edge.lineIndex
   const arrow = (edge: Connection) => ('seg' in edge ? edge.seg.span.start : 0)
-  for (const [lineIndex, group] of byLine(connections(before))) {
-    for (const edge of group) map.set(edge.entityId, null)
+  const drawn = groupConnections(connections(after), row)
+  const flowAt = groupConnections(after.flowchart?.edges ?? [], arrow)
+  const taken = new Set<Connection>()
+  const pair = (edge: Connection, match: Connection | undefined) => {
+    if (!match || taken.has(match) || map.get(edge.entityId) !== null) return
+    taken.add(match)
+    map.set(edge.entityId, match.entityId)
+  }
+  for (const edge of connections(before)) map.set(edge.entityId, null)
+  for (const edge of before.flowchart?.edges ?? []) {
+    const { start, end } = edge.seg.span
+    if (edits.some(edit => edit.start < end && edit.end > start)) continue
+    const candidates = flowAt.get(mapOffset(start, edits))
+    const next = candidates?.find(e => !taken.has(e) && e.source === edge.source && e.target === edge.target)
+    if (next && (before.lines[edge.lineIndex].text.includes(';') || after.lines[next.lineIndex].text.includes(';'))) pair(edge, next)
+  }
+  for (const [lineIndex, group] of groupConnections(connections(before), row)) {
     const line = lines.get(lineIndex)
     if (line === undefined) continue
     const next = drawn.get(line) ?? []
-    if (!('seg' in group[0]) || before.lines[lineIndex].text === after.lines[line].text) {
-      for (const [index, edge] of group.entries()) map.set(edge.entityId, next[index]?.entityId ?? null)
+    const original = before.lines[lineIndex]
+    if (!('seg' in group[0]) || (original.text === after.lines[line].text && group.every(e => arrow(e) < original.end))) {
+      for (const [index, edge] of group.entries()) pair(edge, next[index])
       continue
     }
-    for (const start of new Set(group.map(arrow))) {
-      const fan = group.filter(edge => arrow(edge) === start)
+    for (const [start, fan] of groupConnections(group, arrow)) {
       const [{ seg }] = fan.filter(edge => 'seg' in edge)
       if (edits.some(e => !e.text && e.start <= seg.span.start && e.end >= seg.span.end)) continue
-      const joined = next.filter(edge => arrow(edge) === mapOffset(start, edits))
-      const taken = new Set<Connection>()
-      const pair = (edge: Connection, match: Connection | undefined) => {
-        if (!match) return
-        taken.add(match)
-        map.set(edge.entityId, match.entityId)
-      }
+      const joined = (flowAt.get(mapOffset(start, edits)) ?? []).filter(candidate => candidate.lineIndex === line)
       for (const edge of fan) pair(edge, joined.find(e => !taken.has(e) && e.source === edge.source && e.target === edge.target))
       if (fan.length !== joined.length) continue
-      for (const [index, edge] of fan.entries()) {
-        if (map.get(edge.entityId) === null && !taken.has(joined[index])) pair(edge, joined[index])
-      }
+      for (const [index, edge] of fan.entries()) pair(edge, joined[index])
     }
   }
 }

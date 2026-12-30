@@ -2787,6 +2787,22 @@ test('a flowchart whose styled connections cannot be counted has no button to ad
   await expect(page.getByTitle('Add connected shape')).toHaveCount(0)
 })
 
+test('edits a label beside another flowchart statement without rewriting its neighbors', async ({ page }, { project }) => {
+  const code = 'flowchart LR\n  %% Keep this\n  A[Draft] --> B{Review}; B --> C[Publish]\n'
+  await mountDiagram(page, project.name, code, true)
+  const { x, y } = await linePoint(page, 'Publish')
+  await page.mouse.dblclick(x, y)
+  await expect(page.locator('main [contenteditable=true]')).toHaveText('Publish')
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('Send')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(code.replace('Publish', 'Send'))
+  await page.waitForFunction(() => window.canvas.renders.at(-1)?.code?.includes('Send'))
+  await linePoint(page, 'Send')
+  await page.keyboard.press('ControlOrMeta+z')
+  expect(await settledCode(page)).toBe(code)
+})
+
 test('a new shape does not take the name of one on a line with two connections', async ({ page }, { project }) => {
   const code = 'flowchart LR\n C[Keep] --> D; E --> F\n A[Start] --> B[End]\n'
   await mountDiagram(page, project.name, code, true)

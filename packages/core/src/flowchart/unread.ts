@@ -1,66 +1,19 @@
 import type { LineInfo } from '../types'
 import type { FlowGraph } from './graph'
-import { ACCESSIBLE_TEXT, parseFlowStatement, type FlowStmt } from './parse'
-
-export interface UnreadStatement {
-  start: number
-  end: number
-  text: string
-  statement: FlowStmt
-}
+import { outside, statementsFrom, type UnreadStatement } from './parse'
 
 const NUMBERED_STYLE = /(?:^|;)\s*linkStyle\s+\d/
 const CONNECTION = /--|==|-\.|\.-|~~~/
 const NAME = /[\p{L}\p{N}_]+(?:-[\p{L}\p{N}_]+)*/gu
 
-const blank = (part: string) => '_'.repeat(part.length)
-const outside = (text: string) => text.replace(/"[^"]*"/g, blank).replace(/\[[^\]]*\]|\([^)]*\)|\{[^}]*\}|\|[^|]*\|/g, blank)
-
-function statementsFrom(line: LineInfo, text: string, skip: number): UnreadStatement[] {
-  const outline = outside(text)
-  const read = (from: number, to: number) => {
-    const own = { text: text.slice(from, to), start: line.start + from, end: line.start + to }
-    return { ...own, statement: parseFlowStatement({ ...line, ...own, kind: 'statement' }) }
-  }
-  const stopAfter = (from: number) => {
-    const stop = outline.indexOf(';', from)
-    return stop === -1 ? text.length : stop
-  }
-  const next = (from: number): UnreadStatement => {
-    let to = stopAfter(from)
-    const first = read(from, to)
-    if (ACCESSIBLE_TEXT.test(first.text)) {
-      return { ...read(from, text.length), statement: { kind: 'metadata', lineIndex: line.index, ids: [], idsSpan: null } }
-    }
-    if (first.statement.kind !== 'unknown') return first
-    while (to < text.length) {
-      to = stopAfter(to + 1)
-      const longer = read(from, to)
-      if (longer.statement.kind === 'chain') return longer
-    }
-    return read(from, to)
-  }
-  const found: UnreadStatement[] = []
-  let at = skip ? stopAfter(0) + 1 : 0
-  while (at < text.length) {
-    if (!text.slice(at, stopAfter(at)).trim()) {
-      at = stopAfter(at) + 1
-      continue
-    }
-    const statement = next(at)
-    found.push(statement)
-    at = statement.end - line.start + 1
-  }
-  return found
-}
-
 export function unreadStatements(lines: LineInfo[], graph: FlowGraph): UnreadStatement[] {
-  const found = statementsFrom(lines[graph.headerLine], lines[graph.headerLine].text, 1)
+  const combined = (from: number, through: number) => lines.slice(from, through + 1)
+    .map(line => line.kind === 'statement' || line.kind === 'header' ? line.text : ' '.repeat(line.text.length)).join('\n')
+  const header = graph.headerLine
+  const found = statementsFrom(lines[header], combined(header, graph.headerEndLine ?? header), true)
   for (const [index, { kind, endLine = index }] of graph.statements) {
-    if (kind === 'chain' || kind === 'metadata') continue
-    const text = lines.slice(index, endLine + 1)
-      .map(line => line.kind === 'statement' ? line.text : ' '.repeat(line.text.length)).join('\n')
-    found.push(...statementsFrom(lines[index], text, kind === 'unknown' ? 0 : 1))
+    if (kind === 'chain' || kind === 'metadata' || kind === 'direction') continue
+    found.push(...statementsFrom(lines[index], combined(index, endLine), kind !== 'unknown'))
   }
   return found
 }

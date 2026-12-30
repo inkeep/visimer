@@ -4,10 +4,13 @@ import type { LineInfo, Span } from '../types'
 import { legacyAnimation, nativeAnimation } from './animation'
 import type { EdgeAnimation } from './ops'
 import {
+  statementsFrom,
+  type UnreadStatement,
   parseFlowStatement,
   flowStatementLine,
   nothingUnclosed,
   parseFlowHeader,
+  type ChainStmt,
   type EdgeSeg,
   type FlowStmt,
   type NodeRef,
@@ -89,6 +92,7 @@ export interface FlowGraph {
   direction: string | null
   directionSpan: Span | null
   headerLine: number
+  headerEndLine?: number
   nodes: FlowNode[]
   edges: FlowEdge[]
   subgraphs: FlowSubgraph[]
@@ -161,11 +165,16 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
     groupSpans.push(sg)
     sgStack.push(sg)
   }
+  const close = (lineIndex: number) => {
+    const sg = sgStack.pop()
+    if (sg) sg.endLine = lineIndex
+  }
   const edgeOccurrence = new Map<string, number>()
   const namedEdges = new Map<string, FlowEdge>()
   const config: LineInfo[] = []
   const unparsedMetadata = new Set<string>()
   let lastContentLine = headerIndex
+  let headerEndLine = headerIndex
 
   const classesByNode = new Map<FlowNode, Set<string>>()
   const addClass = (node: FlowNode, name: string) => {
@@ -214,12 +223,77 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
     for (const c of ref.classNames) addClass(n, c)
   }
 
+  const addChain = (stmt: ChainStmt, line: LineInfo) => {
+    const ref = stmt.groups[0][0]
+    if (!stmt.edges.length && stmt.groups[0].length === 1 && ref.attrsRaw) {
+      const owner = subgraphs.find(sg => sg.id === ref.id) ?? namedEdges.get(ref.id)
+      if (owner) {
+        const start = line.start + line.text.indexOf('@{', ref.idSpan.end - line.start) + 2
+        const content = { start, end: start + ref.attrsRaw.length - 3 }
+        owner.metadata.push({ lineIndex: line.index, span: ref.span, attrsRaw: ref.attrsRaw, content })
+        return ref
+      }
+    }
+    for (const group of stmt.groups) {
+      for (const ref of group) addRef(ref, stmt.lineIndex)
+    }
+    const added = stmt.edges.reduce((sum, _, i) => sum + stmt.groups[i].length * stmt.groups[i + 1].length, 0)
+    if (edges.length + added > MAX_EDGES) throw new Error(`Flowchart exceeds ${MAX_EDGES} edges`)
+    stmt.edges.forEach((seg, i) => {
+      for (const a of stmt.groups[i]) {
+        for (const b of stmt.groups[i + 1]) {
+          const key = `${a.id}->${b.id}`
+          const occ = edgeOccurrence.get(key) ?? 0
+          edgeOccurrence.set(key, occ + 1)
+          const ownsId = a === stmt.groups[i].at(-1) && b === stmt.groups[i + 1][0]
+          const id = ownsId && seg.id && !namedEdges.has(seg.id) ? seg.id : null
+          const edge: FlowEdge = {
+            animation: 'none',
+            id,
+            metadata: [],
+            entityId: `edge:${key}#${occ}`,
+            source: a.id,
+            target: b.id,
+            lineIndex: stmt.lineIndex,
+            segIndex: i,
+            seg,
+            sourceRef: a,
+            targetRef: b,
+            label: seg.label,
+            order: edges.length,
+          }
+          edges.push(edge)
+          if (id) namedEdges.set(id, edge)
+        }
+      }
+    })
+  }
+
+  const sharedParts = (line: LineInfo, skipFirst: boolean) => {
+    const separator = line.text.indexOf(';')
+    if (separator < 0 || !line.text.slice(separator + 1).trim()) return []
+    return statementsFrom(line, line.text, skipFirst)
+  }
+
+  const addSharedChains = (parts: UnreadStatement[], line: LineInfo) => {
+    for (const { statement } of parts) {
+      if (statement.kind === 'chain') addChain(statement, line)
+      else if (statement.kind === 'subgraphOpen') open({ openLine: line.index, endLine: -1 })
+      else if (statement.kind === 'end') close(line.index)
+    }
+  }
+
   const unclosed = nothingUnclosed()
   let embedDepth = 0
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     if (line.index === headerIndex) {
-      lastContentLine = line.index
+      if (line.text.includes(';')) {
+        const header = flowStatementLine(lines, line, unclosed)
+        while (lines[i].end < header.end) i++
+        addSharedChains(sharedParts(header, true), header)
+      }
+      headerEndLine = lastContentLine = i
       continue
     }
     if (embedDepth) {
@@ -247,7 +321,8 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
     statements.set(line.index, stmt)
     lastContentLine = i
 
-    if (stmt.kind === 'unknown') {
+    const parts = stmt.kind === 'chain' || stmt.kind === 'direction' ? [] : sharedParts(statementLine, stmt.kind !== 'unknown')
+    if (stmt.kind === 'unknown' && parts[0]?.statement.kind !== 'chain') {
       const target = /^\s*([^\s@]+)[ \t]*@\{/.exec(line.text)
       if (target) unparsedMetadata.add(target[1])
       if (/^\s*subgraph(?:\s|$)/.test(line.text)) open({ openLine: line.index, endLine: -1 })
@@ -265,56 +340,13 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
       subgraphs.push(sg)
       open(sg)
     } else if (stmt.kind === 'end') {
-      const sg = sgStack.pop()
-      if (sg) sg.endLine = stmt.lineIndex
+      close(stmt.lineIndex)
     } else if (stmt.kind === 'linkStyle') {
       const legacy = legacyAnimation(line.text)
       if (legacy && edges[legacy.order]) edges[legacy.order].animation = legacy.speed
     } else if (stmt.kind === 'chain') {
-      const ref = stmt.groups[0][0]
-      if (!stmt.edges.length && stmt.groups[0].length === 1 && ref.attrsRaw) {
-        const owner = subgraphs.find((sg) => sg.id === ref.id) ?? namedEdges.get(ref.id)
-        if (owner) {
-          const start = line.start + line.text.indexOf('@{', ref.idSpan.end - line.start) + 2
-          const content = { start, end: start + ref.attrsRaw.length - 3 }
-          owner.metadata.push({ lineIndex: line.index, span: ref.span, attrsRaw: ref.attrsRaw, content })
-          statements.set(line.index, { kind: 'metadata', lineIndex: line.index, endLine: i, ids: [ref.id], idsSpan: ref.idSpan })
-          continue
-        }
-      }
-      for (const group of stmt.groups) {
-        for (const ref of group) addRef(ref, stmt.lineIndex)
-      }
-      const added = stmt.edges.reduce((sum, _, i) => sum + stmt.groups[i].length * stmt.groups[i + 1].length, 0)
-      if (edges.length + added > MAX_EDGES) throw new Error(`Flowchart exceeds ${MAX_EDGES} edges`)
-      stmt.edges.forEach((seg, i) => {
-        for (const a of stmt.groups[i]) {
-          for (const b of stmt.groups[i + 1]) {
-            const key = `${a.id}->${b.id}`
-            const occ = edgeOccurrence.get(key) ?? 0
-            edgeOccurrence.set(key, occ + 1)
-            const ownsId = a === stmt.groups[i].at(-1) && b === stmt.groups[i + 1][0]
-            const id = ownsId && seg.id && !namedEdges.has(seg.id) ? seg.id : null
-            const edge: FlowEdge = {
-              animation: 'none',
-              id,
-              metadata: [],
-              entityId: `edge:${key}#${occ}`,
-              source: a.id,
-              target: b.id,
-              lineIndex: stmt.lineIndex,
-              segIndex: i,
-              seg,
-              sourceRef: a,
-              targetRef: b,
-              label: seg.label,
-              order: edges.length,
-            }
-            edges.push(edge)
-            if (id) namedEdges.set(id, edge)
-          }
-        }
-      })
+      const ref = addChain(stmt, statementLine)
+      if (ref) statements.set(line.index, { kind: 'metadata', lineIndex: line.index, endLine: i, ids: [ref.id], idsSpan: ref.idSpan })
     } else if (stmt.kind === 'classAssign') {
       const cls = /\s([A-Za-z0-9_-]+)\s*(?:;\s*)?$/.exec(line.text)?.[1]
       if (cls) {
@@ -324,6 +356,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
         }
       }
     }
+    addSharedChains(parts, statementLine)
   }
 
   for (const edge of namedEdges.values()) {
@@ -337,6 +370,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
     direction: header.direction,
     directionSpan: header.directionSpan,
     headerLine: headerIndex,
+    headerEndLine,
     nodes: [...nodes.values()],
     edges,
     subgraphs,
