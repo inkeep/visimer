@@ -3,6 +3,34 @@ import { MermaidWysiwygEditor, type EditorOp } from '../src'
 
 const add: EditorOp = { type: 'addNode', from: 'A', label: 'New node' }
 
+it.each(['flowchart LR\n  ', 'graph TD; ', 'flowchart LR;\n  %% a ; comment\n  '])('edits only the chosen shape or connection after %j', header => {
+  const code = header + 'A["Draft; copy"] --> B{Review};  B -->|yes| C[Publish]; B -->|no| A;'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.entityAt(code.indexOf('Draft'))).toBe('node:A')
+  expect(ed.entityAt(code.indexOf('Publish'))).toBe('node:C')
+  expect(ed.entityAt(code.indexOf('yes'))).toBe('edge:B->C#0')
+  ed.setSelection(['node:B'])
+  expect(ed.selectionSpans().map(s => code.slice(s.start, s.end))).toEqual(['B{Review}', 'B', 'B'])
+  ed.dispatch({ type: 'renameNode', id: 'A', label: 'Ready' })
+  ed.dispatch({ type: 'setNodeShape', id: 'C', shape: 'round' })
+  ed.dispatch({ type: 'setEdgeLabel', edgeId: 'edge:B->C#0', label: 'ship' })
+  expect(ed.code).toBe(header + 'A["Ready"] --> B{Review};  B -->|ship| C(Publish); B -->|no| A;')
+  ed.undo()
+  ed.undo()
+  ed.undo()
+  expect(ed.code).toBe(code)
+})
+
+it('distinguishes link text, entities and adjacent parallel arrows from separators', () => {
+  const code = 'flowchart LR\n  A -- ready; go --> B; A -->|again| B; C[Keep #59; this] --> D'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.result.flowchart?.edges.map(e => e.entityId)).toEqual(['edge:A->B#0', 'edge:A->B#1', 'edge:C->D#0'])
+  ed.dispatch({ type: 'setEdgeLabel', edgeId: 'edge:A->B#1', label: 'retry' })
+  expect(ed.code).toBe(code.replace('again', 'retry'))
+  expect(ed.dispatch({ type: 'deleteEdge', edgeId: 'edge:A->B#0' })).toBeNull()
+  expect(ed.code).toBe(code.replace('again', 'retry'))
+})
+
 it.each([
   ['a line with two connections', 'flowchart LR\nC[Keep] --> D; E --> F\nA[Start] --> B[End]', 'G'],
   ['a line that starts with a style', 'flowchart LR\nstyle A fill:#eee; C[Keep] --> D\nA[Start] --> B[End]', 'E'],
@@ -18,6 +46,139 @@ it.each([
   expect(ed.dispatch(add)?.created?.[0]).toBe('node:' + id)
   const copy = new MermaidWysiwygEditor({ code })
   expect(copy.dispatch({ type: 'duplicateNode', id: 'A' })?.created).toEqual(['node:' + id])
+})
+
+it('edits a leading shape declaration without changing a later statement on the line', () => {
+  const code = 'graph LR\n  A@{ shape: rect, label: "Start" }; A --> B; C --> A'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.dispatch({ type: 'renameNode', id: 'A', label: 'Next' })).not.toBeNull()
+  expect(ed.code).toBe(code.replace('Start', 'Next'))
+})
+
+it.each([
+  'A --> B; C[first\nsecond] --> D',
+  'A --> B; subgraph S\nC --> D\nend',
+  'subgraph S\nA --> B; end\nC --> D',
+])('never inserts inside a label or across a group boundary in %j', (body) => {
+  const code = 'flowchart LR\n' + body
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.dispatch(add)).toBeNull()
+  expect(ed.dispatch({ type: 'duplicateNode', id: 'A' })).toBeNull()
+  expect(ed.dispatch({ type: 'connect', source: 'A', target: 'B' })).toBeNull()
+  expect(ed.code).toBe(code)
+  ed.dispatch({ type: 'renameNode', id: 'A', label: 'Ready' })
+  expect(ed.code).toBe(code.replace('A -->', 'A[Ready] -->'))
+})
+
+it.each([
+  'graph LR; D[Real]; A["first\nD[Fake]; E\nlast"]',
+  'flowchart LR\nD[Real]; A["first\nD[Fake]; E\nlast"]',
+  'flowchart LR\nD[Real]; A["first\ndirection LR; D[Fake]\nlast"]',
+  'flowchart LR\nsubgraph S\nD[Real]\ndirection LR; D[Fake]\nend',
+  'flowchart LR\nsubgraph S\nD[Real]\nD[Fake]; direction LR; E\nend',
+])('keeps a reference inside a label or direction out of the graph: %j', code => {
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.entityAt(code.indexOf('Fake'))).toBe(code.includes('A["first') ? 'node:A' : null)
+  ed.dispatch({ type: 'renameNode', id: 'D', label: 'Ready' })
+  expect(ed.code).toBe(code.replace('Real', 'Ready'))
+})
+
+it.each(['flowchart LR\nA --> B; ', 'graph LR; ', 'flowchart LR\nstyle A fill:red; '])('continues the last connection after %j', start => {
+  const code = start + 'C -- first\nsecond; third --> D\nsecond --> E'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.entityAt(code.indexOf('second'))).toBe('edge:C->D#0')
+  ed.dispatch({ type: 'renameNode', id: 'second', label: 'Ready' })
+  expect(ed.code).toBe(code.replace('second -->', 'second[Ready] -->'))
+})
+
+it.each(['A --> B; subgraph S\nC --> D', 'A --> B\nsubgraph S; C --> D'])('does not move A across a shared group opening in %j', body => {
+  const code = 'flowchart LR\n' + body + '\nend'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.dispatch({ type: 'connect', source: 'A', target: 'D' })).toBeNull()
+  expect(ed.code).toBe(code)
+})
+
+it.each([
+  ['flowchart LR; A --> B', 'flowchart LR; A --> B\n%% saved'],
+  ['flowchart LR\nC --> D; A --> B', 'flowchart LR\nC --> D\n A --> B'],
+  ['flowchart LR\nC --> D\n A --> B', 'flowchart LR\nC --> D; A --> B'],
+])('retains the selected connection when splitting or joining %j', (code, after) => {
+  const ed = new MermaidWysiwygEditor({ code })
+  ed.setSelection(['edge:A->B#0'])
+  ed.setCode(after)
+  expect(ed.selection).toEqual(['edge:A->B#0'])
+  expect(ed.undo()).toBe(true)
+  expect(ed.code).toBe(code)
+  expect(ed.selection).toEqual(['edge:A->B#0'])
+})
+
+it('does not silently reset or override a fill on a shared declaration', () => {
+  const code = 'flowchart LR\nA[Node]; style A fill:red'
+  const ed = new MermaidWysiwygEditor({ code })
+  for (const value of [null, 'blue']) expect(ed.dispatch({ type: 'setNodeColor', id: 'A', prop: 'fill', value })).toBeNull()
+  expect(ed.code).toBe(code)
+})
+
+it('reads edge metadata on a shared line without inventing a node', () => {
+  const code = 'flowchart LR\nA e1@--> B; e1@{ animation: fast }'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.result.flowchart?.edges[0].animation).toBe('fast')
+  expect(ed.entityAt(code.indexOf('fast'))).toBe('edge:A->B#0')
+  expect(ed.entityExists('node:e1')).toBe(false)
+})
+
+it('refuses to rewrite a whole shared line to animate a branch', () => {
+  const code = 'flowchart LR\nA & B --> C; D --> E'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.dispatch({ type: 'setEdgeAnimation', edgeId: 'edge:A->C#0', value: 'fast' })).toBeNull()
+  expect(ed.code).toBe(code)
+})
+
+it('changes only the arrow after a leading style', () => {
+  const code = 'flowchart LR\nstyle A fill:red; A --> B; B --> C'
+  const ed = new MermaidWysiwygEditor({ code })
+  ed.dispatch({ type: 'setEdgeStyle', edgeId: 'edge:A->B#0', arrowEnd: 'circle' })
+  expect(ed.code).toBe(code.replace('A --> B', 'A --o B'))
+})
+
+it('does not delete a group setting along with a same-named edge', () => {
+  const code = 'flowchart LR\nsubgraph S\nX\nend\nA S@--> B\nS@{ view: collapsed }'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.dispatch({ type: 'deleteEdge', edgeId: 'edge:A->B#0' })).not.toBeNull()
+  expect(ed.code).toBe(code.replace('A S@--> B', 'A\nB'))
+})
+
+it.each(['accTitle', 'accDescr'])('keeps %s text that mentions a direction on deleting a group’s only node', field => {
+  const title = field + ': Set direction LR; review'
+  const ed = new MermaidWysiwygEditor({ code: 'flowchart LR\nsubgraph S\nX\n' + title + '\nend' })
+  expect(ed.dispatch({ type: 'deleteNode', id: 'X' })).not.toBeNull()
+  expect(ed.code).toContain(title)
+  expect(ed.entityExists('node:X')).toBe(false)
+})
+
+it.each(['flowchart LR; ', 'flowchart LR\nX; '])('stops an inline accessibility title at the newline after %j', start => {
+  const code = start + 'accTitle: 12" pipe\nA --> B\naccDescr: 6" pipe\nC --> D'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.entityExists('edge:A->B#0')).toBe(true)
+  ed.dispatch({ type: 'setEdgeColor', edgeId: 'edge:C->D#0', value: 'red' })
+  expect(ed.code).toBe(code + '\nlinkStyle 1 stroke:red')
+})
+
+it('preserves the actual group name beside a multiline label', () => {
+  const code = 'flowchart LR\nsubgraph S; C[first]\nX\nend'
+  const ed = new MermaidWysiwygEditor({ code })
+  ed.setSelection(['subgraph:S'])
+  ed.setCode(code.replace('first', 'first\nsecond'))
+  expect(ed.selection).toEqual(['subgraph:S'])
+  ed.dispatch({ type: 'renameSubgraph', id: 'S', title: 'Name' })
+  expect(ed.code).toBe('flowchart LR\nsubgraph S [Name]; C[first\nsecond]\nX\nend')
+})
+
+it.each(['subgraph S; X --> Y\nend', 'X; subgraph S\nY\nend'])('still connects shapes outside a closed shared group %j', group => {
+  const code = 'flowchart LR\n' + group + '\nA\nB'
+  const ed = new MermaidWysiwygEditor({ code })
+  expect(ed.dispatch({ type: 'connect', source: 'A', target: 'B' })).not.toBeNull()
+  expect(ed.code).toBe(code + '\nA --> B')
 })
 
 const shared = 'flowchart LR\nA --> B\nX --> Y; linkStyle 1 stroke:red'

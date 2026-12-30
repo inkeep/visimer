@@ -218,9 +218,59 @@ function pipeOpen(lines: LineInfo[], first: number, pipe: number): boolean {
   return OPENS_PIPE.test(text)
 }
 
+export interface UnreadStatement {
+  start: number
+  end: number
+  text: string
+  statement: FlowStmt
+}
+
+const blank = (part: string) => '_'.repeat(part.length)
+export const outside = (text: string) => text.replace(/"[^"]*"/g, blank).replace(/\[[^\[\]]*\]|\([^()]*\)|\{[^{}]*\}|\|[^|]*\|/g, blank)
+
+export function statementsFrom(line: LineInfo, text: string, skipFirst: boolean): UnreadStatement[] {
+  const outline = outside(text)
+  const read = (from: number, to: number) => {
+    const own = { text: text.slice(from, to), start: line.start + from, end: line.start + to }
+    return { ...own, statement: parseFlowStatement({ ...line, ...own, kind: 'statement' }) }
+  }
+  const stopAfter = (from: number) => {
+    const stop = outline.indexOf(';', from)
+    return stop === -1 ? text.length : stop
+  }
+  const next = (from: number): UnreadStatement => {
+    const to = stopAfter(from)
+    const first = read(from, to)
+    if (ACCESSIBLE_TEXT.test(first.text)) {
+      return { ...read(from, text.length), statement: { kind: 'metadata', lineIndex: line.index, ids: [], idsSpan: null } }
+    }
+    if (first.statement.kind !== 'unknown' || to === text.length) return first
+    const end = flowChainEnd({ ...line, text: text.slice(from), start: line.start + from })
+    return read(from, end === null ? text.length : from + end)
+  }
+  const found: UnreadStatement[] = []
+  let at = skipFirst ? stopAfter(0) + 1 : 0
+  while (at < text.length) {
+    if (!text.slice(at, stopAfter(at)).trim()) {
+      at = stopAfter(at) + 1
+      continue
+    }
+    const statement = next(at)
+    found.push(statement)
+    at = statement.end - line.start + 1
+  }
+  return found
+}
+
+const SHARED_DIRECTION = /^[^\n]*direction[ \t]+(TB|TD|BT|RL|LR)/
+
 export function flowStatementLine(lines: LineInfo[], first: LineInfo, unclosed: Unclosed): LineInfo {
   if (ACCESSIBLE_TEXT.test(first.text)) return first
-  const chain = !CONTINUED_CHAIN.test(first.text) && !KEYWORD_STATEMENT.test(first.text)
+  if (first.text.includes(';')) {
+    if (SHARED_DIRECTION.test(first.text)) return first
+    if (first.text.includes('acc') && statementsFrom(first, first.text, first.kind === 'header').some(part => ACCESSIBLE_TEXT.test(part.text))) return first
+  }
+  const chain = !CONTINUED_CHAIN.test(first.text) && (!KEYWORD_STATEMENT.test(first.text) || first.text.includes(';'))
   const quotes = new QuoteReader(lines, first.index, unclosed)
   const pipeAfter = (after: number) => {
     let index = after + 1
@@ -270,7 +320,9 @@ export function flowStatementLine(lines: LineInfo[], first: LineInfo, unclosed: 
     const from = checked
     checked = last
     if (chain && lines.slice(from + 1, last + 1).some((line) => !between(line) && MAY_STAY_OPEN.test(line.text))) {
+      const header = copied === first.index && first.kind === 'header'
       while (copied <= last) tail += (copied === first.index ? '' : '\n') + written(copied++)
+      if (tail.includes(';')) tail = statementsFrom(first, tail, header).at(-1)?.text ?? ''
       const parser = new LineParser({ ...first, text: tail })
       if (!parser.parseChain() && parser.closer) {
         const end = nextWith(parser.closer, last)
@@ -462,7 +514,7 @@ class LineParser {
     return refs
   }
 
-  parseChain(): { groups: NodeRef[][]; edges: EdgeSeg[] } | null {
+  parseChain(stopAtSeparator = false): { groups: NodeRef[][]; edges: EdgeSeg[] } | null {
     const groups: NodeRef[][] = []
     const edges: EdgeSeg[] = []
     for (;;) {
@@ -472,7 +524,7 @@ class LineParser {
       if (!group) return null
       groups.push(group)
       this.skipWs()
-      if (this.atEnd()) return { groups, edges }
+      if (this.atEnd() || (stopAtSeparator && this.text[this.pos] === ';')) return { groups, edges }
       const edge = this.parseEdge()
       if (!edge) return null
       edges.push(edge)
@@ -581,19 +633,24 @@ class LineParser {
   }
 }
 
+function flowChainEnd(line: LineInfo): number | null {
+  const parser = new LineParser(line)
+  return parser.parseChain(true) ? parser.pos : null
+}
+
 export function parseFlowStatement(line: LineInfo): FlowStmt {
   const t = line.text.trim()
   const lineIndex = line.index
 
+  if (ACCESSIBLE_TEXT.test(t)) return { kind: 'metadata', lineIndex, ids: [], idsSpan: null }
   if (/^end\s*(?:;\s*)?$/.test(t)) return { kind: 'end', lineIndex, ids: [], idsSpan: null }
 
-  const dirM = /^direction\s+(TB|TD|BT|RL|LR)\s*(?:;\s*)?$/.exec(t)
+  const dirM = t.includes(';') ? SHARED_DIRECTION.exec(t) : /^direction\s+(TB|TD|BT|RL|LR)$/.exec(t)
   if (dirM) return { kind: 'direction', lineIndex, ids: [dirM[1]], idsSpan: null }
 
   if (/^subgraph\s*(?:;\s*)?$/.test(t)) return { kind: 'unknown', lineIndex, ids: [], idsSpan: null }
 
-  const sgM = /^subgraph\s+(?:\S.*)?$/.exec(t)
-  if (sgM) {
+  if (/^subgraph\s+\S/.test(t) && (!t.includes('\n') || outside(t).split('\n', 1)[0].includes(';'))) {
     const p = new LineParser(line)
     p.pos = line.text.indexOf('subgraph') + 'subgraph'.length
     p.skipWs()
@@ -648,7 +705,7 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
   if (clickM) return { kind: 'click', lineIndex, ids: [clickM[1]], idsSpan: null }
 
   // chain (nodes and edges)
-  const chain = ACCESSIBLE_TEXT.test(line.text) ? null : new LineParser(line).parseChain()
+  const chain = new LineParser(line).parseChain()
   if (chain) return { kind: 'chain', lineIndex, ...chain }
 
   return { kind: 'unknown', lineIndex, ids: [], idsSpan: null }

@@ -56,6 +56,68 @@ new MermaidCanvasView({
 editor.on('change', ({ code }) => console.log(code)) // always-current source
 ```
 
+### Add Mermaid 13 code assistance
+
+Mermaid 13 hosts can add inline errors, completion and hover help to a code pane. Pass the same `editor` as the canvas above. Neither adapter is required by Visimer. These examples load only the flowchart grammar. For an editor that accepts other diagram types, preload those types too, or omit `preload` to load all supported grammars. Keep the language packages at the same version as your renderer. See [Mermaid editor tooling](https://mermaid.js.org/config/editors.html) for optional grammar dependencies.
+
+#### CodeMirror 6
+
+```bash
+npm i @visimer/codemirror @codemirror/state mermaid@13.0.0 @mermaid-js/language-service@13.0.0 @mermaid-js/language-service-codemirror@13.0.0
+```
+
+Give Mermaid's language higher precedence than Visimer's built-in highlighter so CodeMirror finds the completion source.
+
+```ts
+import { Prec } from '@codemirror/state'
+import { mermaid } from '@mermaid-js/language-service-codemirror'
+import { MermaidCodeMirror } from '@visimer/codemirror'
+import type { MermaidWysiwygEditor } from '@visimer/core'
+
+export async function mountCodeMirror(host: HTMLElement, editor: MermaidWysiwygEditor) {
+  const support = await mermaid({ preload: { types: ['flowchart'] } })
+  const pane = new MermaidCodeMirror(host, editor, [Prec.high(support)])
+  return () => pane.destroy()
+}
+```
+
+#### Monaco
+
+```bash
+npm i @visimer/monaco monaco-editor mermaid@13.0.0 @mermaid-js/language-service@13.0.0 @mermaid-js/language-service-monaco@13.0.0
+```
+
+Use the official registration instead of `registerMermaidLanguage`. Keep your app's Monaco worker setup. Visimer still handles selections, source updates and undo.
+
+```ts
+import { registerMermaid } from '@mermaid-js/language-service-monaco'
+import type { MermaidWysiwygEditor } from '@visimer/core'
+import { bindMonaco } from '@visimer/monaco'
+import * as monaco from 'monaco-editor'
+
+export async function mountMonaco(host: HTMLElement, editor: MermaidWysiwygEditor) {
+  const registration = await registerMermaid(monaco, { preload: { types: ['flowchart'] } })
+  const pane = monaco.editor.create(host, { language: 'mermaid', value: editor.code })
+  const binding = bindMonaco(editor, pane)
+  return () => {
+    binding.dispose()
+    pane.dispose()
+    registration.dispose()
+  }
+}
+```
+
+Style the decoration that `bindMonaco` puts on selected source ranges so a canvas selection is visible in the code:
+
+```css
+.mw-monaco-entity {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  outline: 1px solid currentColor;
+}
+```
+
+Call the function returned by either example when unmounting the pane.
+
 ### Use Pele instead of Mermaid
 
 Install `pele` (tested with 1.13.0) and pass a renderer instead of `mermaid`:
@@ -242,7 +304,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 
 **Item editing** is select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Every type round-trips losslessly, and every editable type syncs selection between code and canvas.
 
-Give each flowchart statement its own line to edit it on the canvas. On a line with several, such as `C --> D; E --> F`, shapes and connections are drawn but can't be edited, and Visimer refuses an edit elsewhere that could change the wrong connection.
+You can edit individual shapes, arrows and labels in [semicolon-separated flowchart statements](https://mermaid.js.org/syntax/flowchart.html#spaces-and-semicolons), such as `A[Draft] --> B; B --> C[Publish]`. Put each statement on its own line for full editing. Visimer can refuse additions, connections, deletions, colors or animations when shared lines make group boundaries, multiline labels or numbered styles ambiguous. A `direction LR` declaration takes the rest of its line.
 
 ZenUML is view-only. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml), registered with `mermaid.registerExternalDiagrams`; Mermaid 12 needs its version 1.0.1 or later. Pele does not draw ZenUML.
 

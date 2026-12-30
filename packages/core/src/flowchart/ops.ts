@@ -137,7 +137,8 @@ function bodyIndent(ctx: FlowOpContext): string {
 }
 
 function statementEnd(ctx: FlowOpContext, lineIndex: number): number {
-  return ctx.lines[ctx.graph.statements.get(lineIndex)?.endLine ?? lineIndex].end
+  const through = lineIndex === ctx.graph.headerLine ? ctx.graph.headerEndLine : ctx.graph.statements.get(lineIndex)?.endLine
+  return ctx.lines[through ?? lineIndex].end
 }
 
 function insertLinesAfter(ctx: FlowOpContext, lineIndex: number, texts: string[]): TextEdit {
@@ -187,7 +188,8 @@ function generateNodeId(ctx: FlowOpContext, preferred?: string): string {
   const { graph } = ctx
   const existing = takenNames(ctx)
   if (preferred && !existing.has(preferred)) return preferred
-  const allLetters = graph.nodes.length > 0 && graph.nodes.every((n) => /^[A-Z]$/.test(n.id))
+  const standalone = graph.nodes.filter(node => node.embedded || node.refs.some(ref => graph.statements.get(ref.lineIndex)?.kind === 'chain'))
+  const allLetters = standalone.length > 0 && standalone.every(node => /^[A-Z]$/.test(node.id))
   if (allLetters) {
     for (let i = 0; i < 26; i++) {
       const c = String.fromCharCode(65 + i)
@@ -428,7 +430,7 @@ function setAnimation(ctx: FlowOpContext, edge: FlowEdge, value: EdgeAnimation):
     id = `e${n}`
     if (ctx.graph.edges.some((e) => e !== edge && e.seg === edge.seg)) {
       const chain = ctx.graph.statements.get(edge.lineIndex)
-      if (chain?.kind !== 'chain') return { edits: [] }
+      if (chain?.kind !== 'chain') return null
       const texts = rebuildChain(ctx, edge.lineIndex, chain, { name: { edge, id } })
       edits.push(replaceLineEdit(ctx, edge.lineIndex, texts))
     } else if (edge.seg.prefixSpan) {
@@ -490,9 +492,25 @@ function setAnimation(ctx: FlowOpContext, edge: FlowEdge, value: EdgeAnimation):
 
 export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): CompiledOp | null {
   const compiled = compile(ctx, op)
-  const overwrites = compiled?.edits.length && unreadStatements(ctx.lines, ctx.graph)
-    .some(({ start, end }) => compiled.edits.some(edit => edit.start < end && edit.end > start))
-  return overwrites ? null : compiled
+  if (!compiled?.edits.length) return compiled
+  const pointEdit = op.type === 'renameNode' || op.type === 'setNodeShape' || op.type === 'setEdgeLabel' || op.type === 'setEdgeStyle'
+  for (const { start, end, statement } of unreadStatements(ctx.lines, ctx.graph)) {
+    const line = ctx.lines[statement.lineIndex]
+    const boundary = statement.kind === 'subgraphOpen' || statement.kind === 'end'
+    if (op.type === 'connect' && (boundary || ctx.graph.statements.get(line.index)?.kind === 'subgraphOpen')) {
+      const anchor = lastRefLine(ctx.graph, [op.source, op.target])
+      if (anchor >= line.index && ctx.graph.groupSpans.some(group =>
+        group.openLine === line.index && (group.endLine < 0 || anchor < group.endLine))) return null
+    }
+    const unsafeAnchor = start > line.start && (boundary || statement.kind === 'unknown' || statementEnd(ctx, line.index) > line.end)
+    for (const edit of compiled.edits) {
+      if (unsafeAnchor && edit.start === statementEnd(ctx, line.index) && edit.text.startsWith('\n')) return null
+      if (edit.start >= end || edit.end <= start) continue
+      if (pointEdit && statement.kind === 'chain' && edit.start >= start && edit.end <= end) continue
+      return null
+    }
+  }
+  return compiled
 }
 
 function compile(ctx: FlowOpContext, op: FlowchartOp): CompiledOp | null {
@@ -791,7 +809,7 @@ function compile(ctx: FlowOpContext, op: FlowchartOp): CompiledOp | null {
     case 'setNodeColor': {
       const node = nodeOf(graph, op.id)
       if (!node) return null
-      // manage a `style <id> k:v,k:v` statement for this node
+      if (unreadStatements(ctx.lines, graph).some(({ statement }) => statement.kind === 'style' && statement.ids.includes(op.id))) return null
       let styleLine = -1
       for (const [lineIndex, stmt] of graph.statements) {
         if (stmt.kind === 'style' && stmt.ids[0] === op.id) {
