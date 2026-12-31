@@ -37,6 +37,10 @@ What the current suite cannot catch:
   references, escaped and repeated terminals remain source-only; Pele and
   older Mermaid versions are not covered by these editing controls.
 
+- **Wardley maps:** `tests/browser/wardley.spec.ts` checks representative component rename,
+  references, coordinates, connections, nearby insertion and undo using real Mermaid 12.4.1 and 13;
+  it does not cover every supported name, layout or host integration.
+
 - **Connected architecture and requirement samples.** The architecture
   fixture keeps the services and group but omits unlabeled edges, which
   trigger warnings in older Mermaid versions. The requirement fixture

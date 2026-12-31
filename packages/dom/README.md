@@ -108,6 +108,7 @@ refused when the target frame's number, kind, identifier or reset status changes
 unrelated frame changes may still be followed.
 Cynefin also refuses a pending edit if a source, API or external change alters
 its decision text or owning domain, rather than following a potentially different target.
+Wardley similarly refuses a pending edit when its component declaration changes.
 If what it edits is gone, the canvas names the discarded edit.
 A label being typed stays open when the replacement leaves that label's text
 and element unchanged: typing continues on the new source, and text already

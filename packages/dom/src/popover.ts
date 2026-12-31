@@ -5,11 +5,13 @@ import { ICONS } from './icons'
 export const handledClicks = new WeakSet<Event>()
 
 export interface PopoverAction {
+  targetId?: string
   /** small text glyph shown on the button (fallback when no icon) */
   glyph?: string
   /** inline svg icon markup (see icons.ts); takes precedence over glyph */
   icon?: string
   title: string
+  ariaLabel?: string
   onClick?: () => void
   /** opens a secondary panel instead of firing directly */
   panel?: PopoverPanel
@@ -19,6 +21,7 @@ export interface PopoverAction {
 }
 
 export interface PopoverPanelItem {
+  targetId?: string
   /** text glyph for the cell */
   glyph?: string
   /** inline svg markup for the cell (takes precedence over glyph) */
@@ -66,7 +69,7 @@ export class Popover {
   private obstacles: readonly Obstacle[] = []
   private panelBelowSelection = false
 
-  constructor(host: HTMLElement, private readonly choose?: (owner: string, title: string, panel: string | null) => void) {
+  constructor(host: HTMLElement, private readonly choose?: (owner: string, title: string, panel: string | null, targetId?: string) => void) {
     this.host = host
   }
 
@@ -102,6 +105,7 @@ export class Popover {
       btn.type = 'button'
       btn.className = 'mw-popover-btn' + (action.active ? ' active' : '') + (action.danger ? ' danger' : '')
       btn.title = action.title
+      if (action.ariaLabel) btn.setAttribute('aria-label', action.ariaLabel)
       if (action.disabledReason) {
         btn.setAttribute('aria-disabled', 'true')
         btn.setAttribute('aria-description', action.disabledReason)
@@ -267,7 +271,10 @@ export class Popover {
       const owner = this.owner
       const panel = event.currentTarget.closest('.mw-popover-panel') ? this.panelAction : null
       this.hide()
-      if (owner && this.choose) this.choose(owner, action.title, panel)
+      if (owner && this.choose) {
+        if (action.targetId === undefined) this.choose(owner, action.title, panel)
+        else this.choose(owner, action.title, panel, action.targetId)
+      }
       else action.onClick?.()
     }
   }

@@ -72,7 +72,8 @@ function buildToolbar() {
   )
   connectBtn.dataset.tool = 'connect'
   const typeId = editor.result.typeInfo?.id
-  connectBtn.disabled = typeId === 'zenuml' || typeId === 'agentflow' || typeId === 'eventmodeling'
+  connectBtn.disabled = typeId === 'zenuml' || typeId === 'agentflow' || typeId === 'eventmodeling' || (typeId === 'wardley' && !editor.result.lineItems?.connectable)
+  if (typeId === 'wardley' && connectBtn.disabled) connectBtn.title = 'No new Wardley dependency is available'
   if (typeId === 'agentflow') connectBtn.title = 'Connecting Agentflow nodes is not supported'
   if (typeId === 'zenuml') connectBtn.title = 'Connecting ZenUML participants is not supported'
   if (typeId === 'eventmodeling') connectBtn.title = 'Connecting Event Modeling frames is not supported'

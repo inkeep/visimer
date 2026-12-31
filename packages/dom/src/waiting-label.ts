@@ -10,7 +10,7 @@ function ownShape(entity: Element, label: Element | null) {
 
 export function ownFill(entity: Element | null, label: Element | null = null) {
   const shape = entity && ownShape(entity, label)
-  if (!(shape instanceof SVGGeometryElement)) return CANVAS
+  if (!shape || typeof SVGGeometryElement === 'undefined' || !(shape instanceof SVGGeometryElement)) return CANVAS
   for (let el: Element | null = shape; el && el !== entity; el = el.parentElement) {
     if (getComputedStyle(el).filter !== 'none') return CANVAS
   }

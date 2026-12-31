@@ -55,6 +55,7 @@ describe('generic CST', () => {
       ishikawa: 'ishikawa-beta',
       venn: 'venn-beta',
       cynefin: 'cynefin-beta',
+      wardley: 'wardley-beta',
     }
     expect(Object.keys(headers).sort()).toEqual(DIAGRAM_TYPES.map((t) => t.id).sort())
     for (const [id, header] of Object.entries(headers)) {

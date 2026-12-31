@@ -44,7 +44,7 @@ export function remapIds(ids: readonly string[], map: IdRemap) {
 
 export function certainIds(before: ParseResult, after: ParseResult, map: IdRemap, edits: TextEdit[]): IdRemap {
   const [edit, ...others] = edits
-  if (before.typeInfo?.id !== 'cynefin' && !others.length && edit && !(before.code.slice(edit.start, edit.end) + edit.text).includes('\n')) return map
+  if (!['cynefin', 'wardley'].includes(before.typeInfo?.id ?? '') && !others.length && edit && !(before.code.slice(edit.start, edit.end) + edit.text).includes('\n')) return map
   const text = (result: ParseResult, { lineIndex }: { lineIndex: number }) => result.lines[lineIndex]?.text.trim()
   const pair = (edge: Connection) => edge.source + '\n' + edge.target
   const pairs = [before, after].map(result => {
@@ -63,6 +63,14 @@ export function certainIds(before: ParseResult, after: ParseResult, map: IdRemap
   keep<Connection>(connections(before), connections(after), (a, b) =>
     pair(a) === pair(b) && pairs.every(counts => counts.get(pair(a)) === 1))
   keep<ReturnType<typeof rows>[number]>(rows(before), rows(after), () => false)
+  if (before.lineItems?.typeId === 'wardley' && after.lineItems?.typeId === 'wardley') {
+    const next = new Map(after.lineItems.items.map(item => [item.entityId, item]))
+    for (const item of before.lineItems.items) {
+      const id = map.get(item.entityId)
+      const match = id && next.get(id)
+      if (id && match && item.text.split('%%', 1)[0].trimEnd() === match.text.split('%%', 1)[0].trimEnd()) certain.set(item.entityId, id)
+    }
+  }
   if (before.lineItems?.typeId === 'cynefin' && after.lineItems?.typeId === 'cynefin') {
     const owners = (result: ParseResult) => {
       const byId = new Map<string, string>()

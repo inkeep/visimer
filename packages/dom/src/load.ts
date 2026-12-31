@@ -35,6 +35,7 @@ const loaders: ReadonlyMap<string, () => Promise<CanvasDiagram>> = new Map([
   ['ishikawa', () => import('./diagrams/lineItems').then(m => m.ishikawa)],
   ['venn', () => import('./diagrams/lineItems').then(m => m.venn)],
   ['cynefin', () => import('./diagrams/lineItems').then(m => m.cynefin)],
+  ['wardley', () => import('./diagrams/lineItems').then(m => m.wardley)],
   ['usecase', () => import('./diagrams/lineItems').then(m => m.usecase)],
 ])
 

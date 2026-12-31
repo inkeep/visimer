@@ -9,6 +9,7 @@ import { usecaseGraph, usecaseOp } from './usecase'
 import { c4betaGraph, c4betaOp } from './c4beta'
 import { zenumlGraph, zenumlOp } from './zenuml'
 import { addTreeItem, renameTreeItem, treeLabel } from './treeview'
+import { addWardley, connectWardley, positionWardley, renameWardley, wardleyGraph } from './wardley'
 import type { LineInfo, Span, TextEdit } from '../types'
 
 /**
@@ -34,6 +35,8 @@ export interface LineItemsGraph {
   lastContentLine: number
   /** template inserted by `li.addItem` */
   addTemplate: string
+  connectable?: boolean
+  wardleyLinks?: readonly { source: string; target: string }[]
 }
 
 const firstQuoted = (t: string): string | null => /"([^"]+)"/.exec(t)?.[1] ?? null
@@ -79,6 +82,7 @@ interface LineTypeConfig {
 }
 
 export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
+  wardley: { match: () => null, addTemplate: '' },
   eventmodeling: { match: () => null, addTemplate: '' },
   cynefin: { match: t => domain(t) ? t[0].toUpperCase() + t.slice(1) : decision(t), addTemplate: '' },
   venn: { match: t => vennRow(t)?.label ?? null, addTemplate: '' },
@@ -174,6 +178,7 @@ export function buildLineItemsGraph(
   headerIndex: number,
   typeId: string,
 ): LineItemsGraph | null {
+  if (typeId === 'wardley') return wardleyGraph(lines, headerIndex)
   if (typeId === 'eventmodeling') return eventGraph(lines, headerIndex)
   if (typeId === 'usecase') return usecaseGraph(lines, headerIndex)
   if (typeId === 'venn' && unsafeVenn(lines, headerIndex)) return null
@@ -216,6 +221,7 @@ export type LineItemOp =
   | { type: 'li.setJourneyLabel'; itemId: string; label: string }
   | { type: 'li.setLine'; itemId: string; text: string }
   | { type: 'li.connect'; source: string; target: string }
+  | { type: 'li.setPosition'; itemId: string; axis: 'visibility' | 'evolution'; value: string }
   | ({ type: 'li.addItem'; text?: string } & ({ childOf?: string; after?: never } | { after: string; childOf?: never }))
   | { type: 'li.deleteItem'; itemId: string }
 
@@ -245,11 +251,22 @@ export function compileLineItemOp(
   const find = (id: string) => graph.items.find((i) => i.entityId === id) ?? null
 
   switch (op.type) {
+    case 'li.setPosition': {
+      if (graph.typeId !== 'wardley') return null
+      const item = find(op.itemId)
+      const edits = item && positionWardley(ctx, item, op.axis, op.value)
+      return edits && { edits }
+    }
     case 'li.setJourneyLabel':
     case 'li.setLabel': {
       const item = find(op.itemId)
       if (!item) return null
       const label = op.label.trim()
+      if (graph.typeId === 'wardley') {
+        if (op.type !== 'li.setLabel') return null
+        const edits = renameWardley(ctx, item, label)
+        return edits && { edits }
+      }
       if (graph.typeId === 'cynefin') {
         if (op.type !== 'li.setLabel') return null
         const edits = renameDecision(ctx, item, label)
@@ -278,6 +295,7 @@ export function compileLineItemOp(
       return edits && { edits }
     }
     case 'li.setLine': {
+      if (graph.typeId === 'wardley') return null
       if (graph.typeId === 'cynefin') return null
       if (graph.typeId === 'venn') return null
       if (graph.typeId === 'ishikawa') return null
@@ -294,6 +312,10 @@ export function compileLineItemOp(
     case 'li.addItem': {
       const place = op.childOf ? 'childOf' : 'after'
       const id = op[place]
+      if (graph.typeId === 'wardley') {
+        const item = id && find(id)
+        return item && place === 'after' && op.text === undefined ? addWardley(ctx, item) : null
+      }
       if (graph.typeId === 'cynefin') {
         const item = id && find(id)
         return item && op.text === undefined ? addDecision(ctx, item, place) : null
@@ -325,6 +347,7 @@ export function compileLineItemOp(
       }
     }
     case 'li.deleteItem': {
+      if (graph.typeId === 'wardley') return null
       if (graph.typeId === 'cynefin') return null
       if (graph.typeId === 'venn') return null
       if (graph.typeId === 'ishikawa') return null
@@ -333,7 +356,11 @@ export function compileLineItemOp(
       const edits = item && removeItem(ctx, item)
       return edits && { edits }
     }
-    case 'li.connect': return null
+    case 'li.connect': {
+      if (graph.typeId !== 'wardley') return null
+      const source = find(op.source), target = find(op.target)
+      return source && target ? connectWardley(ctx, source, target) : null
+    }
   }
 }
 

@@ -128,7 +128,7 @@ type LabelSubmission = {
 
 const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
 
-type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean }
+type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean; relatedId?: string }
 
 interface Tap {
   target?: Element
@@ -1021,7 +1021,7 @@ export class CanvasView {
     this.errorBadge.className = 'mw-error-badge'
     this.errorBadge.style.display = 'none'
     this.container.append(this.svgHost, this.overlayHost, this.errorBadge)
-    this.popover = new Popover(this.overlayHost, (id, title, panel) => this.chooseAction(id, title, panel))
+    this.popover = new Popover(this.overlayHost, (id, title, panel, targetId) => this.chooseAction(id, title, panel, targetId))
     this.heldCaret = new HeldCaret(() => this.viewport)
 
     this.renderer = options.renderer ?? mermaidAdapter(options.mermaid, options.mermaidConfig)
@@ -1065,19 +1065,20 @@ export class CanvasView {
       }),
       this.editor.on('change', ({ origin, code, edits, idRemap, sourceReplaced, result }) => {
         if (this.editor.result !== result) return
-        if (['agentflow', 'eventmodeling'].includes(result.typeInfo?.id ?? '') && this.tool === 'connect') {
+        if ((['agentflow', 'eventmodeling'].includes(result.typeInfo?.id ?? '') || (result.typeInfo?.id === 'wardley' && !result.lineItems?.connectable)) && this.tool === 'connect') {
           if (this.connectSource) this.announceInterruption()
           this.setTool('select')
         }
         const before = this.codeSeen
         this.codeSeen = code
         const previousItems = this.resultSeen.lineItems
-        const preciseItems = previousItems && ['c4beta', 'zenuml'].includes(previousItems.typeId)
+        const preciseItems = previousItems && ['c4beta', 'zenuml', 'wardley'].includes(previousItems.typeId)
         const nextItems = new Map(preciseItems ? result.lineItems?.items.map(item => [item.entityId, item.text]) ?? [] : [])
-        const changedPreciseItems = preciseItems && origin !== 'canvas'
+        const changedPreciseItems = preciseItems && (origin !== 'canvas' || (previousItems.typeId === 'wardley' && !this.writes.causedBy(this)))
           ? previousItems.items.filter(item => {
               const next = nextItems.get(idRemap.get(item.entityId) ?? '')
-              return previousItems.typeId === 'zenuml' ? !sameZenUmlTarget(item.text, next) : item.text !== next
+              return previousItems.typeId === 'zenuml' ? !sameZenUmlTarget(item.text, next)
+                : previousItems.typeId === 'wardley' ? item.text.split('%%', 1)[0].trimEnd() !== next?.split('%%', 1)[0].trimEnd() : item.text !== next
             })
           : []
         if (this.connectSource) {
@@ -1096,14 +1097,17 @@ export class CanvasView {
           const next = idRemap.get(item.entityId)
           if (next) this.changingIds.add(next)
         }
-        if (this.connectSource && origin !== 'canvas' && previousItems && ['usecase', 'c4beta'].includes(previousItems.typeId) &&
-          previousItems.items.find(item => item.entityId === this.connectSource)?.text !== result.lineItems?.items.find(next => next.entityId === idRemap.get(this.connectSource!))?.text) {
+        const previousConnect = previousItems?.items.find(item => item.entityId === this.connectSource)?.text
+        const nextConnect = result.lineItems?.items.find(next => next.entityId === idRemap.get(this.connectSource ?? ''))?.text
+        if (this.connectSource && (origin !== 'canvas' || (previousItems?.typeId === 'wardley' && !this.writes.causedBy(this))) && previousItems && ['usecase', 'c4beta', 'wardley'].includes(previousItems.typeId) &&
+          (previousItems.typeId === 'wardley' ? previousConnect?.split('%%', 1)[0].trimEnd() !== nextConnect?.split('%%', 1)[0].trimEnd() : previousConnect !== nextConnect)) {
           this.cancelPress()
           this.announceInterruption()
         }
         const outside = !this.writes.causedBy(this)
-        const outsideCynefin = this.resultSeen.typeInfo?.id === 'cynefin' && (origin === 'code' || origin === 'api' || origin === 'external')
-        this.certainIds = origin === 'external' || outsideCynefin ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
+        if (outside && previousItems?.typeId === 'wardley' && changedPreciseItems.length) this.popover.hide()
+        const outsidePrecise = (this.resultSeen.typeInfo?.id === 'cynefin' && (origin === 'code' || origin === 'api' || origin === 'external')) || (this.resultSeen.typeInfo?.id === 'wardley' && outside)
+        this.certainIds = origin === 'external' || outsidePrecise ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
         if (!sourceReplaced) this.certainIds = keepZenUmlFormatting(this.resultSeen, result, idRemap, this.certainIds)
         if (origin === 'external' && this.resultSeen.typeInfo?.id === 'agentflow') {
           const certain = new Map(this.certainIds)
@@ -1123,7 +1127,7 @@ export class CanvasView {
         this.guessedIds = new Set([...this.guessedIds].flatMap(id => idRemap.get(id) ?? []))
         for (const [id, next] of idRemap) if (next && !this.certainIds.get(id)) this.guessedIds.add(next)
         const activeId = this.inPlaceSession?.entityId ?? this.overlayEntity
-        const kept = outside && !sourceReplaced && !(outsideCynefin && activeId && !this.certainIds.get(activeId)) && !changedPreciseItems.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(eventModeling ? this.certainIds : idRemap, edits, before)
+        const kept = outside && !sourceReplaced && !(outsidePrecise && activeId && !this.certainIds.get(activeId)) && !changedPreciseItems.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(eventModeling ? this.certainIds : idRemap, edits, before)
         const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
         if (!kept && this.submission?.interrupted) this.writes.refused()
         const focus = document.activeElement
@@ -1136,7 +1140,7 @@ export class CanvasView {
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
         this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
-        this.followQueuedEdits(eventModeling || outsideCynefin ? this.certainIds : idRemap, sourceReplaced, origin === 'external' || outsideCynefin || (eventModeling && outside), outside && origin !== 'history', previousItems?.typeId)
+        this.followQueuedEdits(eventModeling || outsidePrecise ? this.certainIds : idRemap, sourceReplaced, origin === 'external' || outsidePrecise || (eventModeling && outside), outside && (origin !== 'history' || previousItems?.typeId === 'wardley'), previousItems?.typeId)
         this.removingEntities = this.remapTargets(eventModeling ? this.certainIds : idRemap, sourceReplaced, kept) && origin === 'canvas'
         if (kept) this.rebaseLabel()
         this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
@@ -1340,7 +1344,7 @@ export class CanvasView {
   }
 
   setTool(tool: Tool) {
-    if (tool === 'connect' && ['agentflow', 'eventmodeling'].includes(this.editor.result.typeInfo?.id ?? '')) tool = 'select'
+    if (tool === 'connect' && (['agentflow', 'eventmodeling'].includes(this.editor.result.typeInfo?.id ?? '') || (this.editor.result.typeInfo?.id === 'wardley' && !this.editor.result.lineItems?.connectable))) tool = 'select'
     this.tool = tool
     this.container.classList.toggle('mw-tool-connect', tool === 'connect')
     this.cancelConnect()
@@ -1434,6 +1438,8 @@ export class CanvasView {
     this.readOnly = readOnly
     if (this.editingUnavailable) this.setActionStatus('')
     this.container.classList.toggle('mw-readonly', readOnly)
+    this.syncWardleyKeyboard()
+    if (readOnly && document.activeElement instanceof Element && document.activeElement.matches('g.wardley-node[data-mw-entity]') && this.svg?.contains(document.activeElement)) this.focusCanvas()
     if (readOnly) {
       this.cancelPress()
       this.plusDragCleanup?.()
@@ -1445,6 +1451,14 @@ export class CanvasView {
     this.updatePopover()
     if (lost) this.announceDiscard(lost)
     if (!readOnly && this.editingUnavailable) void this.render()
+  }
+
+  private syncWardleyKeyboard() {
+    for (const node of this.svg?.querySelectorAll('g.wardley-node[data-mw-entity]') ?? []) {
+      node.setAttribute('tabindex', this.readOnly ? '-1' : '0')
+      if (this.readOnly) node.setAttribute('aria-disabled', 'true')
+      else node.removeAttribute('aria-disabled')
+    }
   }
 
   /** Replace the interaction hooks (bindings re-apply this when props change). */
@@ -2229,6 +2243,9 @@ export class CanvasView {
       this.removingEntities = false
       this.releaseWaiting()
       const interactive = this.activeDiagram ? this.svg : null
+      const focusedWardley = document.activeElement instanceof Element && this.svg?.contains(document.activeElement)
+        ? document.activeElement.closest('g.wardley-node[data-mw-entity]')?.getAttribute('data-mw-entity') : null
+      const restoreWardley = focusedWardley && !this.drawingReplaced && !this.changingIds.has(focusedWardley)
       if (!this.drawingReplaced) this.pressHistory.capture(interactive, code, this.overlayHost, this.popover.activeOwner)
       const inserted = insertDiagram(this.svgHost, diagram, this.renderer)
       if (!inserted) throw new Error('The renderer returned no SVG')
@@ -2256,6 +2273,11 @@ export class CanvasView {
       this.guessedIds.clear()
       if (this.svg) {
         this.bindSvg()
+        if (focusedWardley && document.activeElement === document.body) {
+          const target = restoreWardley && !this.readOnly ? this.entityElement(focusedWardley) : null
+          if (target instanceof SVGElement) target.focus({ preventScroll: true })
+          else this.focusCanvas()
+        }
         this.writes.drew(this, code, this.svg, this.activeDiagram)
         const reveal = this.pendingReveal
         this.pendingReveal = null
@@ -2348,6 +2370,7 @@ export class CanvasView {
     if (!svg) return
     const { sequence } = parsed
     this.correlation = correlateDiagram(svg, parsed, this.renderer, this.activeDiagram)
+    this.syncWardleyKeyboard()
     markHatching(svg)
     this.seqCorrelation = sequence ? this.correlateSequence(svg, sequence) : null
     this.overview?.invalidate()
@@ -2361,6 +2384,12 @@ export class CanvasView {
     svg.addEventListener('dblclick', (e) => {
       const hit = this.entityHitFromEvent(e)
       if (!this.redirectDouble(e, svg, hit)) this.onSvgDblClick(e, hit)
+    })
+    if (parsed.lineItems?.typeId === 'wardley') svg.addEventListener('focusin', event => {
+      const node = event.target instanceof Element ? event.target.closest('g.wardley-node[data-mw-entity]') : null
+      const id = node?.getAttribute('data-mw-entity')
+      if (!id || this.guessedIds.has(id) || !this.drawsSource()) return
+      this.editor.isolateListeners(() => this.editor.setSelection([id], 'canvas'))
     })
     if (this.lastTap) this.lastTap.redrawn = true
     if (this.press) this.press.redrawn = true
@@ -2979,7 +3008,7 @@ export class CanvasView {
       entity.startsWith('state:') ||
       entity.startsWith('class:') ||
       entity.startsWith('entity:') ||
-      (entity.startsWith('item:') && ['usecase', 'c4beta'].includes(this.editor.result.lineItems?.typeId ?? '')))
+      (entity.startsWith('item:') && ['usecase', 'c4beta', 'wardley'].includes(this.editor.result.lineItems?.typeId ?? '')))
     const wantConnect = this.tool === 'connect' || e.altKey
     if (connectable && wantConnect) {
       e.preventDefault()
@@ -3318,11 +3347,12 @@ export class CanvasView {
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
-      if (['ishikawa', 'venn', 'cynefin', 'eventmodeling'].includes(this.editor.result.lineItems.typeId)) {
+      if (['ishikawa', 'venn', 'cynefin', 'eventmodeling', 'wardley'].includes(this.editor.result.lineItems.typeId)) {
         const labels = new Set(this.editor.result.lineItems.items.map(row => row.label?.replace(/\s+/g, ' ').trim()))
-        const base = this.editor.result.lineItems.typeId === 'eventmodeling' ? 'NewFrame' : 'New cause'
+        const type = this.editor.result.lineItems.typeId
+        const base = type === 'eventmodeling' ? 'NewFrame' : type === 'wardley' ? 'NewComponent' : 'New cause'
         let probe = base
-        for (let n = 2; labels.has(probe); n++) probe = `${base}${base === 'NewFrame' ? '' : ' '}${n}`
+        for (let n = 2; labels.has(probe); n++) probe = `${base}${type === 'eventmodeling' || type === 'wardley' ? '' : ' '}${n}`
         if (!this.editor.preview({ type: 'li.setLabel', itemId: entityId, label: probe })) return
       }
       anchor = this.editor.result.lineItems.typeId === 'c4beta'
@@ -4154,9 +4184,11 @@ export class CanvasView {
   private openOverlayEditor(
     anchor: Element,
     current: string,
-    edit: { entityId?: string; operation: (value: string) => EditorOp; line?: boolean; mode?: LabelMode; row?: RowTarget } | ((value: string) => EditorOp[] | null),
+    edit: { entityId?: string; operation: (value: string) => EditorOp; line?: boolean; mode?: LabelMode; row?: RowTarget; structural?: boolean } | ((value: string) => EditorOp[] | null),
+    accessibleName = 'Edit label',
   ) {
     const { entityId, operation, line, row: follow = null } = typeof edit === 'function' ? { entityId: undefined, operation: undefined } : edit
+    const structural = typeof edit !== 'function' && !!edit.structural
     const mode = (typeof edit === 'function' ? undefined : edit.mode) ?? labelMode(entityId)
     const source = this.editor.code
     // A fresh edge whose label has never rendered comes in as its `<path>` —
@@ -4236,7 +4268,7 @@ export class CanvasView {
     div.classList.toggle('mw-source-caption', sourceEditor)
     div.contentEditable = 'true'
     div.setAttribute('role', 'textbox')
-    div.setAttribute('aria-label', 'Edit label')
+    div.setAttribute('aria-label', accessibleName)
     div.addEventListener('input', () => this.resetSubmission(div))
     div.spellcheck = false
     const drawn = drawnLabel(anchor)
@@ -4589,7 +4621,7 @@ export class CanvasView {
     const intent = (value: string | null): CanvasEdit | null => {
       if (value === null || (!value && !allowEmpty && !clearable)) return null
       if (line && entityId && !value) return { ids: [entityId] }
-      if (operation) return { op: operation(value), label: { display: shown(), original: originalShown, markdown: markdownCheck(div, mode, current), neighbors } }
+      if (operation) return structural ? { op: operation(value) } : { op: operation(value), label: { display: shown(), original: originalShown, markdown: markdownCheck(div, mode, current), neighbors } }
       const batch = typeof edit === 'function' ? edit(value) : null
       return batch && { batch }
     }
@@ -4992,9 +5024,9 @@ export class CanvasView {
   private gesture(action: (selection: readonly string[]) => void, target?: AnchorPick,
     ...request: [kind?: 'action' | 'toolbar' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
     const [kind, fixed] = request
-    const acts = kind === 'delete' || kind === 'toolbar'
+    const acts = kind === 'delete' || kind === 'toolbar' || (kind === 'action' && this.editor.result.typeInfo?.id === 'wardley')
     let selection = this.editor.selection.filter(id => !acts || !this.guessedIds.has(id))
-    let valid = !acts || ![...fixed?.ids ?? [], ...target ? [target.entityId] : []].some(id => this.guessedIds.has(id))
+    let valid = !acts || ![...fixed?.ids ?? [], ...target ? [target.entityId, ...target.relatedId ? [target.relatedId] : []] : []].some(id => this.guessedIds.has(id))
     if (kind === 'pick' && fixed) this.writes.planPick(fixed)
     const offSelection = !fixed && this.editor.on('selectionChange', ({ entityIds, origin }) => {
       if (origin === 'canvas' || origin === 'history') selection = entityIds
@@ -5009,6 +5041,11 @@ export class CanvasView {
         const id = remapSelection([target.entityId], ids)?.[0]
         if (id) target.entityId = id
         else valid = false
+        if (target.relatedId) {
+          const related = remapSelection([target.relatedId], ids)?.[0]
+          if (related) target.relatedId = related
+          else valid = false
+        }
       }
     })
     return this.writes.gesture(this.pendingDrawing, current => {
@@ -5032,14 +5069,15 @@ export class CanvasView {
     }, !!target || kind === 'history')
   }
 
-  private chooseAction(entityId: string, title: string, panel: string | null) {
-    const pick = { entityId, index: 0 }
+  private chooseAction(entityId: string, title: string, panel: string | null, targetId?: string) {
+    const pick: AnchorPick = { entityId, index: 0, relatedId: targetId }
     this.gesture(() => {
       if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== pick.entityId) return
       const actions = this.actionsFor(pick.entityId)
       const group = panel ? actions.find(action => action.title === panel)?.panel : null
       const items = panel ? group?.items ?? group?.sections?.flatMap(section => section.items) : actions
       const item = items?.find(action => action.title === title)
+      if (targetId && item?.targetId !== pick.relatedId) return this.explainRefusal('connect to a replaced item')
       if (item && 'disabledReason' in item && item.disabledReason) return this.announce(item.disabledReason)
       if (!item?.onClick) return this.explainRefusal('apply this action')
       item.onClick()
@@ -5111,8 +5149,8 @@ export class CanvasView {
         if (typed) this.announceQueuedDiscard(typed, 'another label is still open.')
         return
       }
-      const cynefinQueued = queuedEdit && this.editor.result.typeInfo?.id === 'cynefin'
-      const id = adding || cynefinQueued ? queuedEdit?.id : target?.entityId ?? selection[0]
+      const preciseQueued = queuedEdit && ['cynefin', 'wardley'].includes(this.editor.result.typeInfo?.id ?? '')
+      const id = adding || preciseQueued ? queuedEdit?.id : target?.entityId ?? selection[0]
       if (adding && !id) {
         const typed = queued?.typed
         queued?.release()
@@ -5204,6 +5242,16 @@ export class CanvasView {
       return
     }
     if (this.readOnly) return
+    if ((e.key === ' ' || e.key === 'Enter') && e.target instanceof Element && e.target.matches('g.wardley-node[data-mw-entity]')) {
+      const id = e.target.getAttribute('data-mw-entity')
+      if (!id || this.guessedIds.has(id) || !this.drawsSource()) {
+        e.preventDefault()
+        return this.explainRefusal('edit a replaced selection')
+      }
+      e.preventDefault()
+      this.editor.isolateListeners(() => this.editor.setSelection([id], 'canvas'))
+      return this.startEdit(target => this.editEntityLabel(target), { entityId: id, index: 0 })
+    }
     if (e.key === 'Escape') {
       if (this.press) this.cancelPress()
       this.plusDragCleanup?.()
@@ -5531,6 +5579,7 @@ export class CanvasView {
       dispatch: (op, reason) => this.dispatch(op, reason),
       addAndEdit: op => this.addAndEdit(op),
       isReadOnly: () => this.readOnly,
+      isChanging: entityId => this.changingIds.has(entityId) || this.guessedIds.has(entityId),
       openPrompt: open => {
         this.closeJsonPrompt?.()
         this.popover.hide()
@@ -5541,11 +5590,11 @@ export class CanvasView {
       canRename: () => !!this.labelTarget(id),
       editLabel: () => this.editEntityLabel(id),
       editLine: () => this.editEntity(id, null, true),
-      editValue: (current, edit) => {
+      editValue: (current, edit, accessibleName) => {
         const anchor = (id.startsWith('slice:') ? this.pieLabel(id) : null) ?? this.entityElement(id)
         if (!anchor) return
         this.popover.hide()
-        this.openOverlayEditor(anchor, current, edit)
+        this.openOverlayEditor(anchor, current, edit, accessibleName)
       },
     }, id, rename, del) ?? []
   }
