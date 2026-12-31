@@ -3,7 +3,7 @@ import { DIAGRAM_TYPES } from '@visimer/core'
 import { cases } from '../../../tests/browser/samples'
 import { createEditor } from '../src'
 import { createEditor as all } from '../src/all'
-import { createEditor as slim, flowchart, json, mindmap, treeview, usecase } from '../src/slim'
+import { createEditor as slim, flowchart, ishikawa, json, mindmap, treeview, usecase } from '../src/slim'
 import { loadDiagram } from '../src/load'
 
 const code = 'flowchart LR\n  A[Before] --> B'
@@ -23,6 +23,21 @@ it('preserves TreeView edits in lazy, slim and all builds', async () => {
     expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:2', label: 'lib' })).not.toBeNull()
     expect(editor.code).toBe(code.replace('src/', 'lib/'))
     expect(editor.previewDelete(['item:2'])).toBeNull()
+  }
+})
+
+it('loads Ishikawa editing in lazy, selected and all builds', async () => {
+  const code = 'ishikawa-beta\n  Problem\n  Cause\n    Detail'
+  const omitted = slim({ code, diagrams: [flowchart] })
+  expect(await omitted.prepare()).toBe(false)
+  for (const editor of [createEditor({ code }), slim({ code, diagrams: [ishikawa] }), all({ code })]) {
+    expect(await editor.prepare()).toBe(true)
+    expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:2', label: 'Method' })).not.toBeNull()
+    expect(editor.code).toBe(code.replace('Cause', 'Method'))
+    expect(editor.dispatch({ type: 'li.addItem', childOf: 'item:2' })).not.toBeNull()
+    expect(editor.code).toContain('    Detail\n    New cause')
+    expect(editor.undo()).toBe(true)
+    expect(editor.code).toBe(code.replace('Cause', 'Method'))
   }
 })
 
