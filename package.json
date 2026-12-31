@@ -18,7 +18,7 @@
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r typecheck && node node_modules/@typescript/native/bin/tsc -p tests/browser",
     "smoke": "playwright test --config tests/browser/playwright.config.ts",
-    "test:packed": "node --test tests/packed/bundles.test.mjs",
+    "test:packed": "node --test tests/packed/bundles.test.mjs examples/headless/render.test.mjs",
     "dev:js": "pnpm --filter js-playground dev",
     "dev:site": "pnpm --filter site dev",
     "build:site": "pnpm --filter site build",
