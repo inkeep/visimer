@@ -3,12 +3,26 @@ import { DIAGRAM_TYPES } from '@visimer/core'
 import { cases } from '../../../tests/browser/samples'
 import { createEditor } from '../src'
 import { createEditor as all } from '../src/all'
-import { createEditor as slim, c4beta, cynefin, flowchart, ishikawa, json, mindmap, treeview, usecase, venn, zenuml } from '../src/slim'
+import { createEditor as slim, c4beta, cynefin, flowchart, ishikawa, json, mindmap, treeview, usecase, venn, wardley, zenuml } from '../src/slim'
 import { loadDiagram } from '../src/load'
 
 const code = 'flowchart LR\n  A[Before] --> B'
 const other = 'sequenceDiagram\n  Alice->>Bob: Hello'
 const rename = { type: 'renameNode', id: 'A', label: 'After' } as const
+
+it('loads Wardley editing in lazy, selected and all builds', async () => {
+  const code = 'wardley-beta\n component API [0.5, 0.4]\n'
+  const omitted = slim({ code, diagrams: [flowchart] })
+  expect(await omitted.prepare()).toBe(false)
+  const unsupported = createEditor({ code: 'wardley-beta\n component API [0.5, 0.4]\n pipeline API {\n component Item [0.5]\n }' })
+  expect(await unsupported.prepare()).toBe(false)
+  expect(unsupported.result.typeInfo?.capability).toBe('render')
+  for (const editor of [createEditor({ code }), slim({ code, diagrams: [wardley] }), all({ code })]) {
+    expect(await editor.prepare()).toBe(true)
+    expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'Service' })).not.toBeNull()
+    expect(editor.code).toBe(code.replace('API', 'Service'))
+  }
+})
 
 it('can load each editable diagram from the core registry', async () => {
   for (const { id, capability } of DIAGRAM_TYPES) {

@@ -30,6 +30,8 @@ Agentflow supports `agentflow.addTask` with a `flow` ID for a selected, unambigu
 
 Event Modeling frames appear in `editor.result.lineItems`. `li.setLabel` renames an unambiguous frame identifier; `eventmodeling.addFrame` with the final frame's `after` ID and `kind` set to `cmd`, `evt`, `rmo`, `ui` or `pcr` appends an independent reset frame; omit `kind` to copy the selected frame's kind, or supply an optional `name` identifier. Unsupported source, repeated identifiers and ambiguous edits return `null`.
 
+Wardley components and anchors appear in `editor.result.lineItems.items`. Use their `entityId` values as `itemId` for `li.setLabel` or `li.setPosition`, as `after` for `li.addItem`, and as `source` and `target` for `li.connect`. For `li.setPosition`, pass `axis: 'visibility' | 'evolution'` and a string `value` from `0` to `1`; invalid inputs return `null`. Wardley's optional `lineItems.connectable` reports whether any distinct, non-coincident ordered pair remains unconnected. Its `wardleyLinks` contains existing directed pairs by component name. These fields are Wardley-specific; their absence does not imply other diagram types cannot connect. Unsupported or ambiguous maps remain view-only.
+
 YAML operations `yaml.setScalar`, `yaml.addProperty`, and `yaml.addItem` take a source path such as `users[0].name` or `$` for the root. Created entity IDs use the same path prefixed with `json:`; omit that prefix when dispatching an operation. Unsupported or ambiguous edits return `null`.
 
 Railroad operations `railroad.setTerminal` and `railroad.addAlternative` take the generated terminal `id` from `editor.result.railroad.terminals` (for example, `railroad:rule:0`). Unsupported or ambiguous edits return `null`.

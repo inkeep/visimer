@@ -75,7 +75,7 @@ import { createEditor, MermaidCanvasView, flowchart, sequence } from '@visimer/d
 const editor = createEditor({ code: 'flowchart LR\n  A --> B', diagrams: [flowchart, sequence] })
 ```
 
-The other diagram exports are `agentflow`, `architecture`, `block`, `c4`, `c4beta`, `classDiagram`, `cynefin`, `er`, `eventmodeling`, `gantt`, `gitgraph`, `ishikawa`, `journey`, `json`, `kanban`, `mindmap`, `packet`, `pie`, `quadrant`, `radar`, `railroad`, `requirement`, `sankey`, `state`, `swimlane`, `timeline`, `treemap`, `treeview`, `usecase`, `venn`, `xychart`, `yaml` and `zenuml`. Some share internal code. Your bundler must support tree shaking to omit unused engines.
+The other diagram exports are `agentflow`, `architecture`, `block`, `c4`, `c4beta`, `classDiagram`, `cynefin`, `er`, `eventmodeling`, `gantt`, `gitgraph`, `ishikawa`, `journey`, `json`, `kanban`, `mindmap`, `packet`, `pie`, `quadrant`, `radar`, `railroad`, `requirement`, `sankey`, `state`, `swimlane`, `timeline`, `treemap`, `treeview`, `usecase`, `venn`, `wardley`, `xychart`, `yaml` and `zenuml`. Some share internal code. Your bundler must support tree shaking to omit unused engines.
 
 The canvas loads editing support automatically. For programmatic edits, check `await editor.prepare()` before reading the graph or calling `dispatch`, including after changing the diagram type. It returns `false` if the type isn't available, changed during loading, or the engine couldn't build a graph. The existing `new MermaidWysiwygEditor()` and `parse()` from `@visimer/core` remain synchronous and include all editing engines.
 
@@ -353,6 +353,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [Use Case](https://mermaid.js.org/syntax/usecase.html) | `usecase`, `usecase-beta` | Supported actor, use case and boundary labels | Actor or use case; connect declared elements |
 | [Venn](https://mermaid.js.org/syntax/venn.html) | `venn`, `venn-beta` | Supported set and labeled-overlap labels | Set; overlap in the two-set case |
 | [Cynefin](https://mermaid.js.org/syntax/cynefin.html) | `cynefin`, `cynefin-beta` | Supported decision labels | Item in declared domain |
+| [Wardley map](https://mermaid.js.org/syntax/wardley.html) | `wardley`, `wardley-beta` | Supported component and anchor names, visibility and evolution | Component nearby; connect distinct items |
 | [Agentflow](https://mermaid.js.org/syntax/agentflow.html) | `agentflow`, `agentflow-beta` | Supported flow, node, connector and edge labels | Task in selected flow |
 | [Event Modeling](https://mermaid.js.org/syntax/eventmodeling.html) | `eventmodeling` | Unique frame identifiers | Independent frame after final frame |
 | [JSON](https://mermaid.js.org/syntax/json.html) | `json`, `json-beta` | Supported scalar values | Named object property |
@@ -389,6 +390,20 @@ Ishikawa supports problem and cause label edits and anchored cause or subcause a
 Venn supports set and labeled-overlap display-label edits and anchored set additions with Mermaid 12.4.1 (`venn-beta`) and Mermaid 13 (`venn` or `venn-beta`). A set can add an overlap only when exactly two unambiguous sets exist and no overlap is already declared. Existing set identifiers and references remain unchanged. Diagrams containing text nodes are view-only on the canvas to avoid ambiguous hit targets; unlabeled overlaps cannot be selected. Deletion, unanchored additions, duplicate-label targeting, quoted identifiers, and unrecognized source forms are not edited on the canvas. Style statements currently prevent additions.
 
 Cynefin supports editing double-quoted decision items and adding an item within an explicitly declared domain on Mermaid 12.4.1 (`cynefin-beta`) and Mermaid 13 (`cynefin` or `cynefin-beta`); the colon-terminated header forms also work. An empty framework cannot create its first domain on the canvas, and transition editing is unavailable. Duplicate domain blocks, accessibility metadata, inline comments, escaped transition labels, single-quoted or unrecognized source, deletion, unanchored additions and additions beyond the three visible confusion items are unavailable on the canvas. Visible decisions with formatting markers, entities or tags make the diagram view-only to avoid confusing rendered and hidden labels; ordinary `snake_case` remains editable. Duplicate decision labels cannot be selected or created by rename; renames containing `#`, `&`, `<` or `>` are refused. Tab indentation or an item containing `#` or `&` prevents additions.
+
+Wardley maps support renaming components and anchors, editing visibility and evolution coordinates, adding a component near a selected item, and connecting two distinct items on Mermaid 12.4.1 (`wardley-beta`) and Mermaid 13 (`wardley` or `wardley-beta`). Tab to a component and press Enter to edit its name; Alt+F10 opens its toolbar, including the keyboard- and tap-accessible **Connect to** menu. Alt-drag and the Connect tool also connect items. Connections are directed; existing ordered pairs, self-links and coincident endpoints are refused. Coordinate changes that would coincide with a linked component or its own evolution target are also refused. Rename updates recognized dependency and evolution references while preserving coordinates, decorators, comments and unrelated text. The canvas supports a conservative flat subset with unique simple names (including internal hyphens), decimal positions from `0.0` to `1.0`, basic arrow links and evolution statements. Lexer-sensitive names are quoted when renamed. Names with paired underscores, compact `-->` or `-.->` links after unquoted names, pipelines, notes, annotations, accessibility metadata, directives inside the map, other link forms, ambiguous names or unrecognized syntax remain view-only; deletion and unanchored insertion are unavailable. New components start at a nearby unoccupied position; their visibility and evolution can then be adjusted independently. If all nearby candidate positions are occupied, the insertion control is unavailable.
+
+For example, this editable subset works with Mermaid 12.4.1 and 13; on Mermaid 13 `wardley` also works as the header:
+
+```mermaid
+wardley-beta
+  anchor Customer [0.90, 0.95]
+  component API [0.60, 0.40] (build)
+  component Database [0.30, 0.75]
+  Customer -> API
+  API -> Database
+  evolve API 0.80
+```
 
 You can edit individual shapes, arrows and labels in [semicolon-separated flowchart statements](https://mermaid.js.org/syntax/flowchart.html#spaces-and-semicolons), such as `A[Draft] --> B; B --> C[Publish]`. Put each statement on its own line for full editing. Visimer can refuse additions, connections, deletions, colors or animations when shared lines make group boundaries, multiline labels or numbered styles ambiguous. A `direction LR` declaration takes the rest of its line.
 

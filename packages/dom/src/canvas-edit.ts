@@ -50,8 +50,8 @@ export function remapSelection(ids: readonly string[], mapping: IdRemap): string
 
 export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: ChangeEvent): CanvasEdit | null {
   if (change.sourceReplaced) return null
-  const outsideCynefin = before.typeInfo?.id === 'cynefin' && (change.origin === 'code' || change.origin === 'api')
-  const base = change.origin === 'external' || outsideCynefin ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
+  const outsidePrecise = (before.typeInfo?.id === 'cynefin' && (change.origin === 'code' || change.origin === 'api')) || before.typeInfo?.id === 'wardley'
+  const base = change.origin === 'external' || outsidePrecise ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
   const certain = keepZenUmlFormatting(before, change.result, change.idRemap, base)
   if ('ids' in edit) {
     const ids = remapSelection(edit.ids, certain)
@@ -84,7 +84,8 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
   const sameItem = (oldId: string, newId: string) => {
     const prior = before.lineItems?.items.find(item => item.entityId === oldId)?.text
     const next = change.result.lineItems?.items.find(item => item.entityId === newId)?.text
-    return before.lineItems?.typeId === 'zenuml' ? sameZenUmlTarget(prior, next) : prior === next
+    return before.lineItems?.typeId === 'zenuml' ? sameZenUmlTarget(prior, next)
+      : before.lineItems?.typeId === 'wardley' ? typeof prior === 'string' && typeof next === 'string' && prior.split('%%', 1)[0].trimEnd() === next.split('%%', 1)[0].trimEnd() : prior === next
   }
   if (op.type === 'json.setScalar' || op.type === 'json.addProperty' || op.type === 'yaml.setScalar' || op.type === 'yaml.addProperty' || op.type === 'yaml.addItem') {
     return change.origin === 'external' ? null : ids.get(`json:${op.path}`) === `json:${op.path}` ? op : null

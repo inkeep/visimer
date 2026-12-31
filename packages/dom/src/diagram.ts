@@ -14,12 +14,13 @@ export interface ActionContext {
   addAndEdit(op: EditorOp): void
   openPrompt(open: (host: HTMLElement, close: () => void) => () => void): void
   isReadOnly(): boolean
+  isChanging(id: string): boolean
   addAndType(make: (id: string) => EditorOp): void
   addItem(place: 'childOf' | 'after'): void
   canRename(): boolean
   editLabel(): void
   editLine(): void
-  editValue(current: string, edit: ((value: string) => EditorOp[] | null) | { entityId: string; operation: (value: string) => EditorOp }): void
+  editValue(current: string, edit: ((value: string) => EditorOp[] | null) | { entityId: string; operation: (value: string) => EditorOp; row?: { line: number; read(result: ParseResult, line: number): string | null }; structural?: boolean }, accessibleName?: string): void
 }
 
 export type DiagramActions = (view: ActionContext, id: string, rename: PopoverAction, del: PopoverAction) => PopoverAction[]

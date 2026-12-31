@@ -220,10 +220,11 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
     setStatus(view.renderError)
     return view.on('render', () => setStatus(view.renderError))
   }, [view])
+  useEffect(() => view?.on('toolChange', setToolState), [view])
 
   const setTool = (t: Tool) => {
     view?.setTool(t)
-    setToolState(t)
+    setToolState(view?.currentTool ?? t)
   }
 
   const typeInfo = editor.result.typeInfo
@@ -240,7 +241,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
       <main className="main">
         <div className={`toolbar${editable ? '' : ' disabled'}`}>
           <button className={tool === 'select' ? 'primary' : ''} onClick={() => setTool('select')}>Select</button>
-          <button disabled={['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '')} className={tool === 'connect' && !['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
+          <button disabled={['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') || (typeInfo?.id === 'wardley' && !editor.result.lineItems?.connectable)} className={tool === 'connect' && !['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') && (typeInfo?.id !== 'wardley' || !!editor.result.lineItems?.connectable) ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
           <TypeTools editor={editor} view={view} />
           <span className="spacer" />
           <button disabled={!editable || !editor.canDeleteEntities(editor.selection)} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>

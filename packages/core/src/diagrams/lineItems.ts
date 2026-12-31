@@ -6,6 +6,7 @@ const lineItems: Omit<Diagram, 'id'> = {
   project(result, id) {
     result.lineItems = buildLineItemsGraph(result.lines, result.headerIndex, id)
     if (id === 'zenuml' && !result.lineItems?.items.length && result.typeInfo) result.typeInfo = { ...result.typeInfo, capability: 'render' }
+    if (id === 'wardley' && !result.lineItems && result.typeInfo) result.typeInfo = { ...result.typeInfo, capability: 'render' }
   },
   compile({ code, lines, lineItems: graph }, op) {
     if (graph?.typeId === 'eventmodeling' && op.type === 'eventmodeling.addFrame') return eventOp({ code, lines, graph }, op)
@@ -47,5 +48,6 @@ export const treeview: Diagram = { id: 'treeview', ...lineItems }
 export const ishikawa: Diagram = { id: 'ishikawa', ...lineItems }
 export const venn: Diagram = { id: 'venn', ...lineItems }
 export const cynefin: Diagram = { id: 'cynefin', ...lineItems }
+export const wardley: Diagram = { id: 'wardley', ...lineItems }
 export const usecase: Diagram = { id: 'usecase', ...lineItems }
 export const eventmodeling: Diagram = { id: 'eventmodeling', ...lineItems }

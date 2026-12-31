@@ -182,6 +182,19 @@ test('packed default, slim and all editors load Cynefin operations', async t => 
   }
 })
 
+test('packed default, slim and all editors load Wardley operations', async t => {
+  const code = 'wardley-beta\n  component API [0.5, 0.4]'
+  const entry = await splitBundle('dom-wardley', "export { createEditor } from '@visimer/dom'", t)
+  const lazy = await import(entry)
+  const slim = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/slim.js')).href)
+  const all = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/all.js')).href)
+  for (const editor of [lazy.createEditor({ code }), slim.createEditor({ code, diagrams: [slim.wardley] }), all.createEditor({ code })]) {
+    assert.equal(await editor.prepare(), true)
+    assert.ok(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'Service' }))
+    assert.equal(editor.code, code.replace('API', 'Service'))
+  }
+})
+
 test('packed lazy, selected and all entries edit swimlanes without loading unrelated slim editors', async t => {
   const lazy = await splitBundle('swimlane-lazy', "export { createEditor } from '@visimer/dom'", t)
   const selected = await bundlers.esbuild("export { createEditor, swimlane } from '@visimer/dom/slim'")

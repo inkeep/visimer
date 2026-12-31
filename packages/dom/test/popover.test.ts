@@ -46,6 +46,19 @@ test('an owned popover with a chooser sends the choice there instead', () => {
   expect(onClick).not.toHaveBeenCalled()
 })
 
+test('a panel choice carries its destination to the chooser', () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const choose = vi.fn()
+  const popover = new Popover(host, choose)
+  popover.show(anchor, [{ title: 'Connect to', panel: { title: 'Connect to', items: [
+    { title: 'Connect to Customer', targetId: 'node:customer', onClick: vi.fn() },
+  ] } }], 'node:database')
+  host.querySelector<HTMLButtonElement>('.mw-popover > button')?.click()
+  host.querySelector<HTMLButtonElement>('.mw-popover-panel button')?.click()
+  expect(choose).toHaveBeenCalledWith('node:database', 'Connect to Customer', 'Connect to', 'node:customer')
+})
+
 test('an unavailable action keeps its name, goes to the chooser and leaves the toolbar open', () => {
   const host = document.createElement('div')
   document.body.append(host)
