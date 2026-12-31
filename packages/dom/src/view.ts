@@ -3287,8 +3287,12 @@ export class CanvasView {
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
-      if (this.editor.result.lineItems.typeId === 'ishikawa' &&
-        !this.editor.preview({ type: 'li.setLabel', itemId: entityId, label: 'New cause' })) return
+      if (['ishikawa', 'venn'].includes(this.editor.result.lineItems.typeId)) {
+        const labels = new Set(this.editor.result.lineItems.items.map(row => row.label?.replace(/\s+/g, ' ').trim()))
+        let probe = 'New cause'
+        for (let n = 2; labels.has(probe); n++) probe = `New cause ${n}`
+        if (!this.editor.preview({ type: 'li.setLabel', itemId: entityId, label: probe })) return
+      }
       anchor = this.editor.result.lineItems.typeId === 'c4beta'
         ? (hint ?? this.entityElement(entityId))?.closest('g.c4-shape, g.c4-boundary')?.querySelector('.c4-name, .c4-boundary-label') ?? hint ?? this.entityElement(entityId)
         : (item.label && this.sourceCaption(item.label)) || (hint ?? this.entityElement(entityId))

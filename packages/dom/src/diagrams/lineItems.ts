@@ -11,6 +11,7 @@ import type { RendererAdapter } from '../renderer'
 import { correlateTreemap } from '../treemap'
 
 const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
+  venn: { childOf: 'Add overlap', after: 'Add set' },
   treeview: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
   mindmap: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
   kanban: { childOf: 'Add card', after: 'Add card below' },
@@ -24,7 +25,7 @@ const actions: DiagramActions = (view, id, rename, del) => {
     const item = view.editor.result.lineItems.items.find(item => item.entityId === id)
     if (!item) return [del]
     const typeId = view.editor.result.lineItems.typeId
-    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase', 'c4beta'].includes(typeId)
+    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase', 'c4beta', 'venn'].includes(typeId)
     const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => view.editLine() }
     const titles = typeId === 'ishikawa'
       ? item === view.editor.result.lineItems.items[0]
@@ -38,8 +39,11 @@ const actions: DiagramActions = (view, id, rename, del) => {
     if (titles?.after && view.editor.preview({ type: 'li.addItem', after: id })) {
       adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => view.addItem('after') })
     }
-    const canRename = item.label !== null && (typeId !== 'ishikawa' ||
-      !!view.editor.preview({ type: 'li.setLabel', itemId: id, label: 'New cause' }))
+    const labels = new Set(view.editor.result.lineItems.items.map(row => row.label?.replace(/\s+/g, ' ').trim()))
+    let probe = 'New cause'
+    for (let n = 2; labels.has(probe); n++) probe = `New cause ${n}`
+    const canRename = item.label !== null && (!['ishikawa', 'venn'].includes(typeId) ||
+      !!view.editor.preview({ type: 'li.setLabel', itemId: id, label: probe }))
     return [...canRename ? [rename] : [], ...adds, ...protectedHierarchy ? [] : [editLine, del]]
   }
   return []
@@ -52,6 +56,9 @@ function normalize(value: string) {
 function correlate(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter) {
   const drawing = renderer[matching]
   const { lineItems } = parsed
+  if (lineItems?.typeId === 'venn' && lineItems.items.some(item => /^text\s/i.test(item.text))) {
+    return { nodes: new Map(), edges: new Map(), edgeLabels: new Map(), failed: lineItems.items.map(item => item.entityId) }
+  }
   if (lineItems?.typeId === 'treemap' && renderer.id === 'mermaid') {
     return correlateTreemap(svg, lineItems, parsed.lines)
   }
@@ -104,4 +111,5 @@ export const radar: CanvasDiagram = { engine: engines.radar, correlate, actions 
 export const treemap: CanvasDiagram = { engine: engines.treemap, correlate, actions }
 export const treeview: CanvasDiagram = { engine: engines.treeview, correlate, actions }
 export const ishikawa: CanvasDiagram = { engine: engines.ishikawa, correlate, actions }
+export const venn: CanvasDiagram = { engine: engines.venn, correlate, actions }
 export const usecase: CanvasDiagram = { engine: engines.usecase, correlate, actions }

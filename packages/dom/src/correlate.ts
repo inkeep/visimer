@@ -955,9 +955,14 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
   const edgeLabels = new Map<string, SVGGElement>()
   const failed: string[] = []
 
+  if (graph.typeId === 'venn' && graph.items.some(item => /^text\s/i.test(item.text))) {
+    return { nodes, edges, edgeLabels, failed: graph.items.map(item => item.entityId) }
+  }
+
   // leaf text carriers: svg <text>/<tspan-parents> and html label spans
   const candidates = [...svg.querySelectorAll<Element>('text, span, p, div')].filter(
-    (el) => el.tagName === 'text' || [...el.children].every(child => child.matches('br, strong, em, b, i, code')),
+    (el) => !(graph.typeId === 'venn' && el.closest('.venn-title')) &&
+      (el.tagName === 'text' || [...el.children].every(child => child.matches('br, strong, em, b, i, code'))),
   )
   const claimed = new Set<Element>()
   const modern = hasSourceIdentities(svg)
@@ -1009,7 +1014,7 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
       continue
     }
     const target = written(item.label ?? item.matchText)
-    if (['treeview', 'ishikawa'].includes(graph.typeId) && items.get(target) !== item) {
+    if (['treeview', 'ishikawa', 'venn'].includes(graph.typeId) && items.get(target) !== item) {
       failed.push(item.entityId)
       continue
     }
@@ -1060,6 +1065,8 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
     } else if (graph.typeId === 'treeview') {
       el = treeLabels.get(target)
     } else if (graph.typeId === 'ishikawa') {
+      el = byText.get(target)
+    } else if (graph.typeId === 'venn') {
       el = byText.get(target)
     } else if (modern) {
       const key = lineIdentity(graph.typeId, item.text)
