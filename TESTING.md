@@ -71,6 +71,8 @@ The playground doubles as a manual harness for its bundled samples. Other diagra
 
 ## Running
 
+The Event Modeling browser fixture in `tests/browser/eventmodeling.spec.ts` runs on the default Mermaid 11.17.2, 12.4.1 and 13.0.0 projects; use `MERMAID_PATH` to probe a different version.
+
 The Agentflow browser fixture in `tests/browser/agentflow.spec.ts` uses the
 real Mermaid 12 and 13 renderers, with version-gated headers. It checks a
 task label, typed branch label, nested-flow insertion, undo and read-only

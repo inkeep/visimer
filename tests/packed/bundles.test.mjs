@@ -150,6 +150,25 @@ test('packed default, slim and all editors load Venn operations', async t => {
   }
 })
 
+test('packed Event Modeling editors edit frames through lazy, selected and all entries', async t => {
+  const code = 'eventmodeling\n  tf 01 evt First'
+  const entry = await splitBundle('eventmodeling-lazy', "export { createEditor } from '@visimer/dom'", t)
+  const lazy = await import(entry)
+  const slim = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/slim.js')).href)
+  const all = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/all.js')).href)
+  for (const editor of [lazy.createEditor({ code }), slim.createEditor({ code, diagrams: [slim.eventmodeling] }), all.createEditor({ code })]) {
+    assert.equal(await editor.prepare(), true)
+    assert.ok(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'Changed' }))
+    assert.equal(editor.code, code.replace('First', 'Changed'))
+    assert.equal(editor.undo(), true)
+    assert.equal(editor.code, code)
+    assert.ok(editor.dispatch({ type: 'eventmodeling.addFrame', after: 'item:1', kind: 'cmd', name: 'DoWork' }))
+    assert.equal(editor.code, code + '\n  rf 02 cmd DoWork')
+    assert.equal(editor.undo(), true)
+    assert.equal(editor.code, code)
+  }
+})
+
 test('packed default, slim and all editors load Cynefin operations', async t => {
   const code = 'cynefin-beta\n  complex\n    "Investigate"'
   const entry = await splitBundle('dom-cynefin', "export { createEditor } from '@visimer/dom'", t)

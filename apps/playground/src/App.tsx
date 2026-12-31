@@ -113,9 +113,9 @@ const INK_THEME = {
   commitLabelBackground: '#111111',
 }
 
-function themeConfig(theme: string) {
+function themeConfig(theme: string, typeId?: string) {
   return theme === 'ink'
-    ? { theme: 'base', themeVariables: INK_THEME }
+    ? { theme: 'base', themeVariables: typeId === 'eventmodeling' ? { ...INK_THEME, emTextColor: '#171717', emSwimlaneLabelColor: '#171717', emRelationStroke: '#303030', emArrowhead: '#303030' } : INK_THEME }
     : { theme, themeVariables: {} }
 }
 
@@ -229,7 +229,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
   const typeInfo = editor.result.typeInfo
   const editable = typeInfo?.capability === 'edit' && !readOnly
   useEffect(() => {
-    if (['zenuml', 'agentflow'].includes(typeInfo?.id ?? '') && tool === 'connect') {
+    if (['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') && tool === 'connect') {
       view?.setTool('select')
       setToolState('select')
     }
@@ -240,7 +240,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
       <main className="main">
         <div className={`toolbar${editable ? '' : ' disabled'}`}>
           <button className={tool === 'select' ? 'primary' : ''} onClick={() => setTool('select')}>Select</button>
-          <button disabled={['zenuml', 'agentflow'].includes(typeInfo?.id ?? '')} className={tool === 'connect' && !['zenuml', 'agentflow'].includes(typeInfo?.id ?? '') ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
+          <button disabled={['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '')} className={tool === 'connect' && !['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
           <TypeTools editor={editor} view={view} />
           <span className="spacer" />
           <button disabled={!editable || !editor.canDeleteEntities(editor.selection)} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>
@@ -250,7 +250,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
         <MermaidCanvas
           editor={editor}
           mermaid={mermaid}
-          mermaidConfig={themeConfig(theme)}
+          mermaidConfig={themeConfig(theme, typeInfo?.id)}
           readOnly={readOnly}
           onReady={setView}
           className="canvas"

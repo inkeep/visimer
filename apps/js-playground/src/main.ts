@@ -72,9 +72,10 @@ function buildToolbar() {
   )
   connectBtn.dataset.tool = 'connect'
   const typeId = editor.result.typeInfo?.id
-  connectBtn.disabled = typeId === 'zenuml' || typeId === 'agentflow'
+  connectBtn.disabled = typeId === 'zenuml' || typeId === 'agentflow' || typeId === 'eventmodeling'
   if (typeId === 'agentflow') connectBtn.title = 'Connecting Agentflow nodes is not supported'
   if (typeId === 'zenuml') connectBtn.title = 'Connecting ZenUML participants is not supported'
+  if (typeId === 'eventmodeling') connectBtn.title = 'Connecting Event Modeling frames is not supported'
   if (connectBtn.disabled && view.currentTool === 'connect') view.setTool('select')
   const isSequence = typeId === 'sequence'
 

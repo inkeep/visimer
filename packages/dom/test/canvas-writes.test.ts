@@ -13,6 +13,18 @@ if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
 
 const CODE = 'flowchart TD\n  A[Start] --> B[End]\n'
 
+it.each(['external', 'code', 'api'] as const)('does not open a pending Event Modeling insertion on a replaced target from %s', async origin => {
+  const code = 'eventmodeling\n tf 01 evt Stable\n rf 02 evt NewEvent'
+  const editor = new MermaidWysiwygEditor({ code })
+  const { view } = mount(editor)
+  await view.render()
+  const internal = view as unknown as { pendingEditEntity: string | null }
+  internal.pendingEditEntity = 'item:2'
+  editor.setCode(code.replace('rf 02 evt NewEvent', 'rf 02 cmd Replacement'), origin)
+  expect(internal.pendingEditEntity).toBeNull()
+  expect(editor.code).toContain('rf 02 cmd Replacement')
+})
+
 it('keeps Connect after an earlier listener undoes an Agentflow switch', async () => {
   const editor = new MermaidWysiwygEditor({ code: CODE })
   editor.on('change', ({ origin }) => { if (origin === 'code') editor.undo() })

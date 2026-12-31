@@ -1,6 +1,7 @@
 import { certainIds, mapOffset } from '@visimer/core/base'
 import type { ChangeEvent, EditorOp, IdRemap, MermaidWysiwygEditor, ParseResult } from '@visimer/core'
 import type { LabelPreview } from './drawn-label'
+import { sameEventFrame } from './eventmodeling-identity'
 import { keepZenUmlFormatting, sameZenUmlTarget } from './zenuml-target'
 
 export type CanvasEdit =
@@ -70,6 +71,15 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 }
 
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
+  if (before.lineItems?.typeId === 'eventmodeling' && change.origin !== 'canvas') {
+    const id = 'itemId' in op ? op.itemId : op.type === 'eventmodeling.addFrame' ? op.after : op.type === 'li.addItem' ? op.after ?? op.childOf : undefined
+    const next = id && ids.get(id)
+    if (!id || !next || !sameEventFrame(before, change.result, id, next)) return null
+  }
+  if (op.type === 'eventmodeling.addFrame') {
+    const after = ids.get(op.after)
+    return after ? { ...op, after } : null
+  }
   if (op.type === 'railroad.setTerminal' || op.type === 'railroad.addAlternative') return change.origin === 'external' ? null : ids.get(op.id) === op.id ? op : null
   const sameItem = (oldId: string, newId: string) => {
     const prior = before.lineItems?.items.find(item => item.entityId === oldId)?.text

@@ -103,7 +103,9 @@ a collaborator's revision. The new source applies at once. A canvas edit that
 is still being checked is made again on the new source, unless that is a
 different diagram. Pending swimlane lane or step insertions and Agentflow task
 insertions are instead refused on any external source change, so a reused
-group ID cannot redirect an insertion.
+group ID cannot redirect an insertion. Event Modeling edits and insertions are
+refused when the target frame's number, kind, identifier or reset status changes;
+unrelated frame changes may still be followed.
 Cynefin also refuses a pending edit if a source, API or external change alters
 its decision text or owning domain, rather than following a potentially different target.
 If what it edits is gone, the canvas names the discarded edit.

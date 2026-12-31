@@ -10,6 +10,7 @@ const DOCS = 'https://mermaid.js.org'
  *               comments/frontmatter handling, lossless round-trip) only.
  */
 export const DIAGRAM_TYPES: DiagramTypeInfo[] = [
+  { id: 'eventmodeling', name: 'Event Modeling', match: /^eventmodeling(?=\s|%%|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/eventmodeling.html` },
   { id: 'cynefin', name: 'Cynefin', match: /^cynefin(?:-beta)?(?=\s|:|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/cynefin.html` },
   { id: 'railroad', name: 'Railroad', match: /^railroad(?:-(?:ebnf|abnf|peg))?(?:-beta)?\s*(?:%%.*)?$/, capability: 'edit', docsUrl: `${DOCS}/syntax/railroad.html` },
   { id: 'venn', name: 'Venn', match: /^venn(?:-beta)?(?=\s|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/venn.html` },
