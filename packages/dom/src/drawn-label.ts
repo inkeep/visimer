@@ -81,6 +81,7 @@ export function entityFor({ op, parsed }: Pick<LabelPreview, 'op' | 'parsed'>) {
     case 'li.setLabel': return op.itemId
     case 'json.setScalar': return `json:${op.path}`
     case 'yaml.setScalar': return `json:${op.path}`
+    case 'railroad.setTerminal': return op.id
     default: return null
   }
 }

@@ -3272,6 +3272,12 @@ export class CanvasView {
       anchor = hint ?? this.entityElement(entityId)
       current = t.name
       operation = v => ({ type: 'gantt.setTaskName', taskId: entityId, name: v })
+    } else if (this.editor.result.railroad && entityId.startsWith('railroad:')) {
+      const item = this.editor.result.railroad.terminals.find(item => item.id === entityId)
+      if (!item) return
+      anchor = this.correlation?.nodes.get(entityId) ?? this.entityElement(entityId)
+      current = item.value
+      operation = value => ({ type: 'railroad.setTerminal', id: entityId, value })
     } else if ((this.editor.result.json || this.editor.result.yaml) && entityId.startsWith('json:')) {
       const yaml = this.editor.result.yaml
       const yamlNode = yaml?.nodes.find(node => `json:${node.path}` === entityId)
@@ -4158,16 +4164,16 @@ export class CanvasView {
     const field = operation?.(current)
     const yamlNode = field?.type === 'yaml.setScalar' ? this.editor.result.yaml?.nodes.find(node => node.path === field.path) : undefined
     const jsonNode = field?.type === 'json.setScalar' ? this.editor.result.json?.nodes.find(node => node.path === field.path) : yamlNode
-    const jsonString = jsonNode?.kind === 'string'
-    const jsonOriginal = jsonString ? yamlNode ? yamlNode.value ?? '' : JSON.parse(this.editor.code.slice(jsonNode.start, jsonNode.end)) as string : null
-    const jsonEscaped = jsonOriginal !== null && /[\x00-\x1f\x7f]/.test(jsonOriginal)
+    const literalString = jsonNode?.kind === 'string' || field?.type === 'railroad.setTerminal'
+    const literalOriginal = field?.type === 'railroad.setTerminal' ? current : jsonNode?.kind === 'string' ? yamlNode ? yamlNode.value ?? '' : JSON.parse(this.editor.code.slice(jsonNode.start, jsonNode.end)) as string : null
+    const literalEscaped = literalOriginal !== null && /[\x00-\x1f\x7f]/.test(literalOriginal)
     const cell = field?.type === 'er.setAttributeCell' ? field.cell : null
     const allowEmpty = line || cell === 'key' || cell === 'comment'
     const clearable = !!field && this.canClear(field)
     const live = !!operation && !sourceEditor && this.renderer.id === 'mermaid' && LIVE_OVERLAY_OPS.has(field?.type ?? '')
     let owned = source
     let liveTimer: ReturnType<typeof setTimeout> | null = null
-    const initialValue = jsonOriginal ?? current
+    const initialValue = literalOriginal ?? current
     let lastCommitted = initialValue
     let base = initialValue
     const written = new Set([current])
@@ -4209,7 +4215,7 @@ export class CanvasView {
     const disagrees = paragraphs < 2 && markdownSource(mode, current) && !drawnMarkdownAgrees(current, drawn)
     if (disagrees) readsDrawnMarkdown(div)
     const flat = drawn instanceof HTMLElement && !drawn.querySelector('ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre')
-    if (jsonString) {
+    if (literalString) {
       for (const [index, part] of current.split('\n').entries()) {
         if (index) div.append(document.createElement('br'))
         div.append(part)
@@ -4217,15 +4223,15 @@ export class CanvasView {
       div.style.whiteSpace = 'pre-wrap'
     } else if (disagrees && flat) populateFromDrawing(div, drawn)
     else populateLabel(div, current, mode, anchor)
-    const originalText = jsonString ? literalLabelText(div) : labelText(div)
+    const originalText = literalString ? literalLabelText(div) : labelText(div)
     const readValue = () => {
-      if (!jsonString) return readLabel(div, current, originalText, mode)
+      if (!literalString) return readLabel(div, current, originalText, mode)
       const text = literalLabelText(div)
-      if (!jsonEscaped) return text
+      if (!literalEscaped) return text
       try { return JSON.parse('"' + text + '"') as string } catch { return null }
     }
     this.overlayHost.appendChild(div)
-    if (jsonString ? readValue() !== jsonOriginal : !holdsWhole(div, current, mode)) {
+    if (literalString ? readValue() !== literalOriginal : !holdsWhole(div, current, mode)) {
       div.remove()
       this.announce(DRAWN_DIFFERENTLY)
       return
@@ -4323,7 +4329,7 @@ export class CanvasView {
       if (!advance && /\s$/.test(div.textContent) && !hasBreak) {
         div.style.whiteSpace = chart ? 'pre-wrap' : 'nowrap'
       }
-      if (jsonString) div.style.whiteSpace = 'pre-wrap'
+      if (literalString) div.style.whiteSpace = 'pre-wrap'
       if (anchor.localName === 'text' && box.height && !advance) div.style.lineHeight = `${box.height / scale}px`
       const card = anchor.closest('.pele-card')
       if (card) {
@@ -4475,7 +4481,7 @@ export class CanvasView {
         this.boundInput(div, event)
       })
       div.addEventListener('input', event => {
-        if (!jsonString && !(event instanceof InputEvent && event.isComposing)) normalizeSpaces(div)
+        if (!literalString && !(event instanceof InputEvent && event.isComposing)) normalizeSpaces(div)
         const value = readValue()
         if (value === null) return
         if (value && value === requested && field?.type === 'renameNode') {
@@ -4792,7 +4798,7 @@ export class CanvasView {
     const session = this.inPlaceSession
     const input = session?.label ?? this.inlineInput
     const original = session?.originalText ?? this.overlayDraft?.original
-    const visible = input && this.overlayEntity?.startsWith('json:') ? literalLabelText(input) : input && labelText(input)
+    const visible = input && (this.overlayEntity?.startsWith('json:') || this.overlayEntity?.startsWith('railroad:')) ? literalLabelText(input) : input && labelText(input)
     if (!input || original === undefined || visible === original) return null
     const value = session ? readLabel(input, session.original, original, session.mode) : null
     if (session ? !input.contains(document.activeElement) && value === session.lastCommitted : this.overlayDraft?.written()) return null
@@ -5044,10 +5050,10 @@ export class CanvasView {
 
   private queuedCaption(id: string | null, line: boolean) {
     if (!id) return ''
-    if (this.submission && id === (this.inPlaceSession?.entityId ?? this.overlayEntity)) return id.startsWith('json:') ? literalLabelText(this.submission.input) : labelText(this.submission.input)
+    if (this.submission && id === (this.inPlaceSession?.entityId ?? this.overlayEntity)) return id.startsWith('json:') || id.startsWith('railroad:') ? literalLabelText(this.submission.input) : labelText(this.submission.input)
     const target = this.labelTarget(id, null, line)
     if (!target) return ''
-    if (id.startsWith('json:')) return target.current
+    if (id.startsWith('json:') || id.startsWith('railroad:')) return target.current
     const label = document.createElement('div')
     populateLabel(label, target.current, target.mode ?? labelMode(id))
     return labelText(label)
@@ -5096,7 +5102,7 @@ export class CanvasView {
       this.queuedEdits.delete(queuedEdit)
       const label = this.inlineInput ?? this.inPlaceSession?.label
       if (!label) return adding && queued.typed ? this.announceQueuedDiscard(queued.typed, 'this item cannot be drawn. Edit the diagram source instead.') : this.explainRefusal('edit this selection')
-      const edit = queued.resolve(id.startsWith('json:') ? literalLabelText(label) : labelText(label))
+      const edit = queued.resolve(id.startsWith('json:') || id.startsWith('railroad:') ? literalLabelText(label) : labelText(label))
       if (!edit) return
       if (edit.changed) {
         label.dispatchEvent(new InputEvent('beforeinput'))
