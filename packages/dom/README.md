@@ -44,6 +44,30 @@ checked right after: text in a label that the person leaves, as the next section
 says, and an edit that outside changes overtook while it waited: two of them, or
 one for a label that has waited for a second.
 
+### Render and validation diagnostics
+
+Read `editor.diagnostics` or listen for `editor.on('diagnostics', diagnostics => …)`.
+Check each entry's `severity`: a warning can accompany a successful drawing.
+For example, Mermaid 13 can report `HTML_NOT_RENDERED` when it shows HTML tags
+as text. A failed render keeps the last good drawing and sets `view.renderError`.
+
+Use `code` for a specific diagnostic (such as `UNCLOSED`) and `errorCode` for
+the enclosing error (such as `SYNTAX`), when available. A non-null `span`
+selects `editor.code.slice(span.start, span.end)` in UTF-16 offsets.
+`line` and `column` start at 1. A warning without a location has `span: null`.
+
+`await view.validate()` checks the source without redrawing. Warnings don't
+make it return `false`. A successful parse doesn't dismiss a rendering problem
+for the same source.
+
+Views sharing an editor contribute their own diagnostics. Destroying a view
+removes its entries. Pass the built-in adapter's `validate` function through
+unchanged to get all parser diagnostics. A wrapper that forwards only the
+return value carries the first error or `null`, not warnings. For a custom
+validator, `{ message }` is enough to report an error. To forward its codes
+and location too, return a `Diagnostic` with `severity: 'error'` and `source`
+matching the adapter's `id`.
+
 ### History and host updates
 
 Call `editor.undo()` and `editor.redo()` directly. Both still return a boolean

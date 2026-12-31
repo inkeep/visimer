@@ -50,6 +50,10 @@ export interface LineInfo {
 
 export interface Diagnostic {
   message: string
+  code?: string
+  errorCode?: string
+  line?: number
+  column?: number
   span: Span | null
   severity: 'error' | 'warning'
   source: 'core' | 'mermaid' | 'pele'
