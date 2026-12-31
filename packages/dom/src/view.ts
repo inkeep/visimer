@@ -46,6 +46,7 @@ import { LIVE_COMMIT_MS } from './live-commit'
 import { longestBlock, previewPace } from './preview-pace'
 import { ownFill, WaitingLabel } from './waiting-label'
 import { alreadyApplied, applyEdit, remapSelection, type CanvasEdit } from './canvas-edit'
+import { certainEventFrames } from './eventmodeling-identity'
 import { keepZenUmlFormatting, sameZenUmlTarget } from './zenuml-target'
 
 interface RowTarget {
@@ -1064,7 +1065,7 @@ export class CanvasView {
       }),
       this.editor.on('change', ({ origin, code, edits, idRemap, sourceReplaced, result }) => {
         if (this.editor.result !== result) return
-        if (result.typeInfo?.id === 'agentflow' && this.tool === 'connect') {
+        if (['agentflow', 'eventmodeling'].includes(result.typeInfo?.id ?? '') && this.tool === 'connect') {
           if (this.connectSource) this.announceInterruption()
           this.setTool('select')
         }
@@ -1100,6 +1101,7 @@ export class CanvasView {
           this.cancelPress()
           this.announceInterruption()
         }
+        const outside = !this.writes.causedBy(this)
         const outsideCynefin = this.resultSeen.typeInfo?.id === 'cynefin' && (origin === 'code' || origin === 'api' || origin === 'external')
         this.certainIds = origin === 'external' || outsideCynefin ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
         if (!sourceReplaced) this.certainIds = keepZenUmlFormatting(this.resultSeen, result, idRemap, this.certainIds)
@@ -1108,17 +1110,20 @@ export class CanvasView {
           for (const group of this.resultSeen.flowchart?.subgraphs ?? []) certain.set(group.entityId, null)
           this.certainIds = certain
         }
+        if (outside && this.resultSeen.typeInfo?.id === 'eventmodeling') {
+          this.certainIds = certainEventFrames(this.resultSeen, result, this.certainIds)
+        }
         if (changedPreciseItems.length) {
           const certain = new Map(this.certainIds)
           for (const item of changedPreciseItems) certain.set(item.entityId, null)
           this.certainIds = certain
         }
+        const eventModeling = this.resultSeen.typeInfo?.id === 'eventmodeling'
         this.resultSeen = result
         this.guessedIds = new Set([...this.guessedIds].flatMap(id => idRemap.get(id) ?? []))
         for (const [id, next] of idRemap) if (next && !this.certainIds.get(id)) this.guessedIds.add(next)
-        const outside = !this.writes.causedBy(this)
         const activeId = this.inPlaceSession?.entityId ?? this.overlayEntity
-        const kept = outside && !sourceReplaced && !(outsideCynefin && activeId && !this.certainIds.get(activeId)) && !changedPreciseItems.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(idRemap, edits, before)
+        const kept = outside && !sourceReplaced && !(outsideCynefin && activeId && !this.certainIds.get(activeId)) && !changedPreciseItems.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(eventModeling ? this.certainIds : idRemap, edits, before)
         const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
         if (!kept && this.submission?.interrupted) this.writes.refused()
         const focus = document.activeElement
@@ -1131,8 +1136,8 @@ export class CanvasView {
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
         this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
-        this.followQueuedEdits(outsideCynefin ? this.certainIds : idRemap, sourceReplaced, origin === 'external' || outsideCynefin, outside && origin !== 'history', previousItems?.typeId === 'zenuml')
-        this.removingEntities = this.remapTargets(idRemap, sourceReplaced, kept) && origin === 'canvas'
+        this.followQueuedEdits(eventModeling || outsideCynefin ? this.certainIds : idRemap, sourceReplaced, origin === 'external' || outsideCynefin || (eventModeling && outside), outside && origin !== 'history', previousItems?.typeId)
+        this.removingEntities = this.remapTargets(eventModeling ? this.certainIds : idRemap, sourceReplaced, kept) && origin === 'canvas'
         if (kept) this.rebaseLabel()
         this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
         const [id] = this.editor.selection
@@ -1335,7 +1340,7 @@ export class CanvasView {
   }
 
   setTool(tool: Tool) {
-    if (tool === 'connect' && this.editor.result.typeInfo?.id === 'agentflow') tool = 'select'
+    if (tool === 'connect' && ['agentflow', 'eventmodeling'].includes(this.editor.result.typeInfo?.id ?? '')) tool = 'select'
     this.tool = tool
     this.container.classList.toggle('mw-tool-connect', tool === 'connect')
     this.cancelConnect()
@@ -3312,10 +3317,11 @@ export class CanvasView {
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
-      if (['ishikawa', 'venn', 'cynefin'].includes(this.editor.result.lineItems.typeId)) {
+      if (['ishikawa', 'venn', 'cynefin', 'eventmodeling'].includes(this.editor.result.lineItems.typeId)) {
         const labels = new Set(this.editor.result.lineItems.items.map(row => row.label?.replace(/\s+/g, ' ').trim()))
-        let probe = 'New cause'
-        for (let n = 2; labels.has(probe); n++) probe = `New cause ${n}`
+        const base = this.editor.result.lineItems.typeId === 'eventmodeling' ? 'NewFrame' : 'New cause'
+        let probe = base
+        for (let n = 2; labels.has(probe); n++) probe = `${base}${base === 'NewFrame' ? '' : ' '}${n}`
         if (!this.editor.preview({ type: 'li.setLabel', itemId: entityId, label: probe })) return
       }
       anchor = this.editor.result.lineItems.typeId === 'c4beta'
@@ -3324,8 +3330,11 @@ export class CanvasView {
       const tag = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? '')?.[0]
       const form = item.label === null || !anchor || (tag && item.text.includes(tag)) ? 'other' : drawnForm(item.label, anchor)
       if (['usecase', 'c4beta', 'zenuml'].includes(this.editor.result.lineItems.typeId) && (line || form === 'other')) return
-      line ||= form === 'other'
-      if (form === 'markdown') mode = 'markdown'
+      if (this.editor.result.lineItems.typeId === 'eventmodeling') mode = 'plain'
+      else {
+        line ||= form === 'other'
+        if (form === 'markdown') mode = 'markdown'
+      }
       current = line || item.label === null ? item.text : item.label
       operation = line ? text => ({ type: 'li.setLine', itemId: entityId, text })
         : label => ({ type: 'li.setLabel', itemId: entityId, label })
@@ -5051,9 +5060,9 @@ export class CanvasView {
       lineItems?.items.find(item => item.entityId === id)?.label ?? ''
   }
 
-  private followQueuedEdits(ids: IdRemap, replaced: boolean, external: boolean, foreign: boolean, wasZenUml: boolean) {
+  private followQueuedEdits(ids: IdRemap, replaced: boolean, external: boolean, foreign: boolean, previousType?: string) {
     for (const edit of this.queuedEdits) {
-      const precise = wasZenUml || this.resultSeen.lineItems?.typeId === 'zenuml'
+      const precise = ['zenuml', 'eventmodeling'].includes(previousType ?? '') || ['zenuml', 'eventmodeling'].includes(this.resultSeen.lineItems?.typeId ?? '')
       const outside = edit.added || precise ? foreign : external
       const mapping = edit.added || (outside && precise) ? this.certainIds : ids
       edit.id = replaced || !edit.id ? null : mapping.get(edit.id) ?? null
@@ -5484,6 +5493,9 @@ export class CanvasView {
     }
     const obstacles = [...svg.querySelectorAll('[data-mw-entity]')].flatMap(el =>
       areas(el).map(area => ({ ...area, selected: el.getAttribute('data-mw-entity') === id })))
+    if (this.editor.result.typeInfo?.id === 'eventmodeling') {
+      for (const edge of svg.querySelectorAll('path.em-relation')) obstacles.push(...areas(edge).map(area => ({ ...area, selected: false })))
+    }
     if (this.editor.result.lineItems?.typeId === 'zenuml') {
       const selected = anchor.closest('g.zenuml-message, g.message')
       for (const part of svg.querySelectorAll('.zenuml-seq-num, .seq-number, .zenuml-message-line, .message-line, .zenuml-arrowhead, .arrow-head')) {

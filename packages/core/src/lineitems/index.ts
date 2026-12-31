@@ -1,6 +1,7 @@
 import { addItemAt } from './add'
 import { addDecision, decision, domain, renameDecision, transition, unsafeCynefin } from './cynefin'
 import { addVenn, renameVenn, unsafeVenn, vennRow } from './venn'
+import { eventGraph, eventOp } from './eventmodeling'
 import { addCause, renameCause } from './ishikawa'
 import { itemLines, removeItem } from './delete'
 import { editItemLabel, labelField, parseSankeyRow } from './label'
@@ -78,6 +79,7 @@ interface LineTypeConfig {
 }
 
 export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
+  eventmodeling: { match: () => null, addTemplate: '' },
   cynefin: { match: t => domain(t) ? t[0].toUpperCase() + t.slice(1) : decision(t), addTemplate: '' },
   venn: { match: t => vennRow(t)?.label ?? null, addTemplate: '' },
   c4beta: { match: () => null, addTemplate: '' },
@@ -172,6 +174,7 @@ export function buildLineItemsGraph(
   headerIndex: number,
   typeId: string,
 ): LineItemsGraph | null {
+  if (typeId === 'eventmodeling') return eventGraph(lines, headerIndex)
   if (typeId === 'usecase') return usecaseGraph(lines, headerIndex)
   if (typeId === 'venn' && unsafeVenn(lines, headerIndex)) return null
   if (typeId === 'cynefin' && unsafeCynefin(lines, headerIndex)) return null
@@ -235,6 +238,7 @@ export function compileLineItemOp(
   op: LineItemOp,
 ): { edits: TextEdit[]; created?: string[] } | null {
   const { graph, lines } = ctx
+  if (graph.typeId === 'eventmodeling') return eventOp(ctx, op)
   if (graph.typeId === 'usecase') return usecaseOp(ctx, op)
   if (graph.typeId === 'c4beta') return c4betaOp(ctx, op)
   if (graph.typeId === 'zenuml') return zenumlOp(ctx, op)

@@ -1,5 +1,6 @@
 import type { Diagram } from '../editor'
 import { buildLineItemsGraph, compileLineItemOp, lineItemAt, lineItemSpans, type LineItemOp } from '../lineitems/index'
+import { eventOp } from '../lineitems/eventmodeling'
 
 const lineItems: Omit<Diagram, 'id'> = {
   project(result, id) {
@@ -7,6 +8,7 @@ const lineItems: Omit<Diagram, 'id'> = {
     if (id === 'zenuml' && !result.lineItems?.items.length && result.typeInfo) result.typeInfo = { ...result.typeInfo, capability: 'render' }
   },
   compile({ code, lines, lineItems: graph }, op) {
+    if (graph?.typeId === 'eventmodeling' && op.type === 'eventmodeling.addFrame') return eventOp({ code, lines, graph }, op)
     if (!graph || !op.type.startsWith('li.')) return null
     return compileLineItemOp({ code, lines, graph }, op as LineItemOp)
   },
@@ -46,3 +48,4 @@ export const ishikawa: Diagram = { id: 'ishikawa', ...lineItems }
 export const venn: Diagram = { id: 'venn', ...lineItems }
 export const cynefin: Diagram = { id: 'cynefin', ...lineItems }
 export const usecase: Diagram = { id: 'usecase', ...lineItems }
+export const eventmodeling: Diagram = { id: 'eventmodeling', ...lineItems }

@@ -19,11 +19,12 @@ import type { ErOp } from './er/ops'
 import type { PieGraph, PieOp } from './pie/index'
 import type { GanttGraph, GanttOp } from './gantt/index'
 import type { LineItemsGraph, LineItemOp } from './lineitems/index'
+import type { EventModelingOp } from './lineitems/eventmodeling'
 import type { JsonDocument } from './json'
 import type { YamlDocument } from './yaml'
 import type { RailroadGraph } from './railroad'
 
-export type EditorOp = FlowchartOp | SwimlaneOp | AgentflowOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
+export type EditorOp = FlowchartOp | SwimlaneOp | AgentflowOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp | EventModelingOp
   | { type: 'json.setScalar'; path: string; value: string }
   | { type: 'json.addProperty'; path: string; key: string; value: string }
   | { type: 'yaml.setScalar'; path: string; value: string }

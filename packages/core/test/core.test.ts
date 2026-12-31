@@ -23,6 +23,7 @@ describe('generic CST', () => {
       flowchart: 'flowchart LR',
       swimlane: 'swimlane-beta LR',
       agentflow: 'agentflow-beta LR',
+      eventmodeling: 'eventmodeling',
       sequence: 'sequenceDiagram',
       class: 'classDiagram',
       state: 'stateDiagram-v2',
