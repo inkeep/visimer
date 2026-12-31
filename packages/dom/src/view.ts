@@ -217,6 +217,7 @@ type LabelSubmission = {
 }
 
 const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
+  treeview: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
   mindmap: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
   kanban: { childOf: 'Add card', after: 'Add card below' },
   timeline: { after: 'Add event' },
@@ -1546,7 +1547,11 @@ export class MermaidCanvasView {
 
   private readonly growFromLabel = (e: KeyboardEvent) => {
     if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || isCompositionKey(e) ||
-      this.editor.result.typeInfo?.id !== 'mindmap') return
+      !['mindmap', 'treeview'].includes(this.editor.result.typeInfo?.id ?? '')) return
+    if (this.editor.result.typeInfo?.id === 'treeview') {
+      const id = this.editor.selection[0]
+      if (!id || !this.editor.preview({ type: 'li.addItem', childOf: id })) return
+    }
     const label = this.openInput()
     if (!this.pendingInput && (this.overlayDraft?.line || !(label && e.target instanceof Node && label.contains(e.target)))) return
     e.preventDefault()
@@ -5155,8 +5160,12 @@ export class MermaidCanvasView {
       return
     }
     const grows = e.key === 'Tab' && !e.shiftKey ? 'childOf' : e.key === 'Enter' && e.shiftKey ? 'after' : null
-    if (grows && !mod && !e.altKey && e.target === this.viewport && this.editor.result.typeInfo?.id === 'mindmap' &&
+    if (grows && !mod && !e.altKey && e.target === this.viewport && ['mindmap', 'treeview'].includes(this.editor.result.typeInfo?.id ?? '') &&
       this.writes.selected?.length === 1 && !(e.key === 'Tab' && this.tabbedIn)) {
+      if (this.editor.result.typeInfo?.id === 'treeview') {
+        const id = this.writes.selected[0]
+        if (!this.editor.preview(grows === 'childOf' ? { type: 'li.addItem', childOf: id } : { type: 'li.addItem', after: id })) return
+      }
       e.preventDefault()
       return e.repeat ? undefined : this.addItem(grows)
     }
@@ -5889,6 +5898,7 @@ export class MermaidCanvasView {
     if (this.editor.result.lineItems && id.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find(item => item.entityId === id)
       if (!item) return [del]
+      const treeview = this.editor.result.lineItems.typeId === 'treeview'
       const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => this.editEntity(id, null, true) }
       const titles = ADD_TITLES[this.editor.result.lineItems.typeId]
       const adds: PopoverAction[] = []
@@ -5898,7 +5908,7 @@ export class MermaidCanvasView {
       if (titles?.after && this.editor.preview({ type: 'li.addItem', after: id })) {
         adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => this.addItem('after') })
       }
-      return [...item.label === null ? [] : [rename], ...adds, editLine, del]
+      return [...item.label === null ? [] : [rename], ...adds, ...treeview ? [] : [editLine, del]]
     }
 
     if (sequence && id.startsWith('participant:')) {
