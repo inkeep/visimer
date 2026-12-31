@@ -137,6 +137,54 @@ textarea {
 .pg-hint-short {
   display: none;
 }
+.visimer-playground .pg-copy-text {
+  display: flex;
+  flex: none;
+  margin-left: auto;
+}
+.pg-copy-text .demo-control {
+  white-space: nowrap;
+  min-height: 30px;
+  touch-action: manipulation;
+}
+.pg-copy-text button:first-child {
+  border-radius: 8px 0 0 8px;
+  min-width: 94px;
+}
+.pg-copy-text button:last-child {
+  border-radius: 0 8px 8px 0;
+  margin-left: -1px;
+  min-width: 62px;
+}
+.pg-copy-text button:hover {
+  z-index: 1;
+}
+.visimer-playground .pg-copy-error {
+  position: absolute;
+  z-index: 10;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 12px;
+  border: 1px solid var(--pg-border);
+  border-radius: 8px;
+  background: var(--demo-pane);
+  color: var(--demo-text);
+  font-size: 13px;
+  pointer-events: none;
+}
+@media (max-width: 1100px) and (min-width: 721px), (max-width: 620px) {
+  .visimer-playground .pg-extra-hint {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .pg-copy-text .demo-control {
+    min-height: 40px;
+  }
+}
 @media (pointer: coarse) and ((max-width: 640px) or (max-height: 640px)) {
   .pg-hint-long {
     display: none;

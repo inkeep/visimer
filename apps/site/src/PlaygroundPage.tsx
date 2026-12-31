@@ -1,8 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
+import type { MermaidCanvasView } from '@visimer/dom'
 import { track } from './analytics'
 import { themeConfig } from './editor-theme'
 import { usePresetCanvas } from './preset-renderer'
+import { copyPlayground, type CopyKind } from './playground-copy'
 import {
   CodeMirrorPane,
   Logo,
@@ -31,8 +33,12 @@ export default function PlaygroundPage() {
 
   const [skin, setSkin] = useState<'light' | 'dark'>('dark')
   const [menuOpen, setMenuOpen] = useState(false)
-  const [copied, setCopied] = useState(false)
-  const [shareCopied, setShareCopied] = useState(false)
+  const [copied, setCopied] = useState<CopyKind>()
+  const [copyError, setCopyError] = useState('')
+  const copyRequest = useRef<AbortController>()
+  const copyTimer = useRef<number>()
+  const textControls = useRef<HTMLDivElement>(null)
+  const canvas = useRef<MermaidCanvasView>()
   const menuRef = useRef<HTMLDivElement>(null)
   const samplesButton = useRef<HTMLButtonElement>(null)
   const samplesId = useId()
@@ -108,20 +114,65 @@ export default function PlaygroundPage() {
     track('preset_switched', { preset: k, surface: 'playground-page' })
   }
 
-  const copySource = () => {
-    void navigator.clipboard?.writeText(editor.code)
-    setCopied(true)
-    window.setTimeout(() => setCopied(false), 1400)
+  useLayoutEffect(() => {
+    const cancel = () => {
+      copyRequest.current?.abort()
+      window.clearTimeout(copyTimer.current)
+    }
+    const off = editor.on('change', () => {
+      const pending = copyRequest.current
+      cancel()
+      copyRequest.current = undefined
+      setCopied(undefined)
+      setCopyError(pending ? 'Diagram changed. Copy again.' : '')
+      if (pending) copyTimer.current = window.setTimeout(() => setCopyError(''), 6000)
+    })
+    const keepSelection = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !textControls.current?.contains(event.target)) return
+      event.stopPropagation()
+      setMenuOpen(false)
+    }
+    window.addEventListener('pointerdown', keepSelection, true)
+    return () => {
+      cancel()
+      off()
+      window.removeEventListener('pointerdown', keepSelection, true)
+    }
+  }, [editor])
+
+  const copy = async (kind: CopyKind) => {
+    const settled = kind === 'ascii' || kind === 'unicode' ? canvas.current?.commitEdit() : undefined
+    copyRequest.current?.abort()
+    window.clearTimeout(copyTimer.current)
+    const request = new AbortController()
+    copyRequest.current = request
+    setCopied(undefined)
+    setCopyError('')
+    const value = kind === 'link' ? window.location.href : editor.code
+    const result = await copyPlayground(value, kind, request.signal, navigator.clipboard, settled)
+    if (result === 'copied' && kind === 'link') track('share_link_copied')
+    if (request.signal.aborted) return
+    copyRequest.current = undefined
+    if (result === 'copied') {
+      setCopied(kind)
+      copyTimer.current = window.setTimeout(() => setCopied(undefined), 1400)
+      return
+    }
+    copyTimer.current = window.setTimeout(() => setCopyError(''), 6000)
+    if (result === 'render-error') {
+      setCopyError('Couldn’t render this diagram as text. Check the preview or try again.')
+    } else if (result === 'non-ascii') {
+      setCopyError('This diagram contains non-ASCII text. Use Copy as text instead.')
+    } else {
+      setCopyError('Couldn’t copy. Check clipboard access and try again.')
+    }
   }
 
   const share = () => {
     // make sure the hash is current before copying (the debounce may not
     // have fired yet)
     window.history.replaceState(null, '', `#code=${encodeCode(editor.code)}`)
-    void navigator.clipboard?.writeText(window.location.href)
-    track('share_link_copied')
-    setShareCopied(true)
-    window.setTimeout(() => setShareCopied(false), 1400)
+    void copy('link')
   }
 
   const dark = skin === 'dark'
@@ -215,7 +266,7 @@ export default function PlaygroundPage() {
             className="pg-share-btn demo-control demo-control-primary"
             onClick={share}
           >
-            {shareCopied ? 'Link copied' : '↗ Share'}
+            {copied === 'link' ? 'Link copied' : '↗ Share'}
           </button>
         </div>
       </div>
@@ -251,8 +302,8 @@ export default function PlaygroundPage() {
             <span style={{ width: 9, height: 9, borderRadius: 99, background: 'var(--demo-action)' }} />
             <span style={{ fontFamily: mono, fontSize: 12.5, color: paneText }}>diagram.mmd</span>
             <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-              <button type="button" onClick={copySource} className="demo-control demo-control-source">
-                {copied ? 'Copied' : 'Copy'}
+              <button type="button" onClick={() => copy('source')} className="demo-control demo-control-source">
+                {copied === 'source' ? 'Copied' : 'Copy'}
               </button>
             </div>
           </div>
@@ -271,17 +322,31 @@ export default function PlaygroundPage() {
           >
             <span style={{ fontSize: 12.5, fontWeight: 600, color: paneText }}>Preview</span>
             <span className="pg-hint-long" style={chromeLabel}>
-              double-click to edit · alt + drag to connect · Pan &amp; zoom to explore
+              double-click to edit<span className="pg-extra-hint"> · alt + drag to connect · Pan &amp; zoom to explore</span>
             </span>
             <span className="pg-hint-short" style={chromeLabel}>
-              tap to expand · drag or pinch · double-tap to edit
+              <span className="pg-extra-hint">tap to expand · drag or pinch · </span>double-tap to edit
             </span>
+            <div ref={textControls} className="pg-copy-text" role="group" aria-label="Copy diagram">
+              <button type="button" className="demo-control" onClick={() => copy('unicode')}>
+                {copied === 'unicode' ? 'Text copied' : 'Copy as text'}
+              </button>
+              <button type="button" className="demo-control" aria-label="Copy as plain ASCII" onClick={() => copy('ascii')}>
+                {copied === 'ascii' ? 'Copied' : 'ASCII'}
+              </button>
+            </div>
           </div>
           <div style={{ position: 'relative', flex: 1, minHeight: 0 }}>
+            <div role="status" className={copyError ? 'pg-copy-error' : 'sr-only'}>
+              {copyError || (copied && (copied === 'unicode' ? 'Diagram copied as text' : `Copied ${copied}`))}
+            </div>
             <MermaidCanvas
               editor={editor}
               mermaid={presetCanvas.mermaid}
-              onReady={presetCanvas.onReady}
+              onReady={view => {
+                canvas.current = view
+                presetCanvas.onReady(view)
+              }}
               mermaidConfig={themeConfig(skin)}
               accentColor="var(--demo-action)"
               panZoom
