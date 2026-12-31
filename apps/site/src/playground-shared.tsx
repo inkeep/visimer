@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { EditorView } from '@codemirror/view'
 import { MermaidCodeMirror } from '@visimer/codemirror'
 import type { MermaidWysiwygEditor } from '@visimer/core'
@@ -76,6 +76,24 @@ Customer --> Checkout`,
     triage[Triage]
   end
   request -->|Handoff| triage`,
+  ishikawa: `ishikawa
+  Blurry photo
+  Process
+    Out of focus
+  Equipment
+    Lens`,
+  yaml: `yaml
+project:
+  name: Visimer
+tasks:
+  - Draft
+  - Review`,
+  c4beta: `c4-beta container
+person customer "Customer"
+softwareSystem bank "Bank" {
+  container api "API" "Service"
+}
+customer --> api : "Uses" "HTTPS"`,
 }
 
 export const TYPE_LABELS = {
@@ -89,6 +107,9 @@ export const TYPE_LABELS = {
   json: 'JSON',
   usecase: 'Use Case',
   swimlane: 'Swimlanes',
+  ishikawa: 'Ishikawa',
+  yaml: 'YAML',
+  c4beta: 'C4 beta',
 } as const
 
 export type PresetKey = keyof typeof TYPE_LABELS
@@ -96,6 +117,22 @@ export type PresetKey = keyof typeof TYPE_LABELS
 export const PRESET_KEYS = Object.keys(TYPE_LABELS) as PresetKey[]
 export const FEATURED_PRESET_KEYS: PresetKey[] = ['flowchart', 'sequence', 'class', 'state', 'er', 'gantt']
 export const FEATURED_PRESETS = Object.fromEntries(FEATURED_PRESET_KEYS.map(key => [key, PRESETS[key]]))
+
+const CONNECTABLE_TYPES = new Set(['flowchart', 'swimlane', 'state', 'class', 'er', 'usecase', 'c4beta'])
+
+export function useConnectHint(editor: MermaidWysiwygEditor) {
+  const subscribe = useCallback((notify: () => void) => {
+    const offChange = editor.on('change', notify)
+    const offDiagnostics = editor.on('diagnostics', notify)
+    return () => { offChange(); offDiagnostics() }
+  }, [editor])
+  const snapshot = useCallback(() => {
+    const type = editor.result.typeInfo
+    return type?.capability === 'edit' && CONNECTABLE_TYPES.has(type.id) &&
+      !editor.diagnostics.some(diagnostic => diagnostic.severity === 'error')
+  }, [editor])
+  return useSyncExternalStore(subscribe, snapshot, snapshot)
+}
 
 export function useCopy() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
