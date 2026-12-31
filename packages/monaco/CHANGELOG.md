@@ -1,5 +1,41 @@
 # @visimer/monaco
 
+## 2.2.0
+
+### Minor Changes
+
+- 7c78091: Edit Agentflow labels and insert tasks into unambiguous flows on supported Mermaid renderers.
+- 14434d7: Edit unambiguous Event Modeling frames and append independent commands, events, views, screens and processors.
+
+### Patch Changes
+
+- ad9deb5: Edit supported C4 beta elements and add connections with Mermaid 13 while retaining classic C4 support.
+- 02fd848: Edit Cynefin decision items and add items inside existing domains.
+- c8b0174: Edit Ishikawa labels and add causes or subcauses without rewriting the diagram.
+- 0f928b4: Edit safe Railroad terminals and add a literal alternative in supported Mermaid versions.
+- b49fc43: Edit supported Use Case labels, add actors and use cases in context, and connect declared actors and use cases with Mermaid 12 or 13.
+- 635a599: Edit Venn labels and add sets or unambiguous overlaps while preserving set identifiers.
+- b588cd4: Edit safe scalar values and add properties or sequence items in Mermaid 13 YAML diagrams.
+- e7712ce: Add safe canvas editing for simple Wardley map components.
+- Updated dependencies [8d34ca6]
+- Updated dependencies [7de0e6d]
+- Updated dependencies [7c78091]
+- Updated dependencies [ad9deb5]
+- Updated dependencies [02fd848]
+- Updated dependencies [14434d7]
+- Updated dependencies [c8b0174]
+- Updated dependencies [2ac9950]
+- Updated dependencies [0f928b4]
+- Updated dependencies [8f8ffd3]
+- Updated dependencies [3fb4fdf]
+- Updated dependencies [b49fc43]
+- Updated dependencies [635a599]
+- Updated dependencies [b588cd4]
+- Updated dependencies [9dced6c]
+- Updated dependencies [8dd6a19]
+- Updated dependencies [e7712ce]
+  - @visimer/core@2.2.0
+
 ## 2.1.2
 
 ### Patch Changes
