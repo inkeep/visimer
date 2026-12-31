@@ -3,6 +3,7 @@ import { addCause, renameCause } from './ishikawa'
 import { itemLines, removeItem } from './delete'
 import { editItemLabel, labelField, parseSankeyRow } from './label'
 import { usecaseGraph, usecaseOp } from './usecase'
+import { c4betaGraph, c4betaOp } from './c4beta'
 import { addTreeItem, renameTreeItem, treeLabel } from './treeview'
 import type { LineInfo, Span, TextEdit } from '../types'
 
@@ -74,6 +75,7 @@ interface LineTypeConfig {
 }
 
 export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
+  c4beta: { match: () => null, addTemplate: '' },
   ishikawa: { match: t => t || null, addTemplate: '' },
   usecase: { match: () => null, addTemplate: '' },
   treeview: { match: t => treeLabel(t)?.label ?? null, addTemplate: '' },
@@ -165,6 +167,7 @@ export function buildLineItemsGraph(
   typeId: string,
 ): LineItemsGraph | null {
   if (typeId === 'usecase') return usecaseGraph(lines, headerIndex)
+  if (typeId === 'c4beta') return c4betaGraph(lines, headerIndex)
   const config = LINE_ITEM_CONFIGS[typeId]
   if (!config) return null
   const items: LineItem[] = []
@@ -222,6 +225,7 @@ export function compileLineItemOp(
 ): { edits: TextEdit[]; created?: string[] } | null {
   const { graph, lines } = ctx
   if (graph.typeId === 'usecase') return usecaseOp(ctx, op)
+  if (graph.typeId === 'c4beta') return c4betaOp(ctx, op)
   const find = (id: string) => graph.items.find((i) => i.entityId === id) ?? null
 
   switch (op.type) {

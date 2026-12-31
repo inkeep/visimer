@@ -206,4 +206,9 @@ describe('bindMonaco', () => {
     expect(header.test('usecase')).toBe(true)
     expect(header.exec('usecase-beta')?.[0]).toBe('usecase-beta')
   })
+
+  it('highlights the C4 beta header', () => {
+    const header = mermaidMonarchTokens.tokenizer.root.find(rule => rule[1] === 'keyword')![0] as RegExp
+    expect(header.exec('c4-beta context')?.[0]).toBe('c4-beta')
+  })
 })

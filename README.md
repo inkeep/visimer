@@ -75,7 +75,7 @@ import { createEditor, MermaidCanvasView, flowchart, sequence } from '@visimer/d
 const editor = createEditor({ code: 'flowchart LR\n  A --> B', diagrams: [flowchart, sequence] })
 ```
 
-The other dedicated editors are `classDiagram`, `state`, `er`, `gantt`, `json`, `yaml` and `pie`. These exports share one editing engine: `architecture`, `block`, `c4`, `gitgraph`, `journey`, `kanban`, `mindmap`, `packet`, `quadrant`, `radar`, `requirement`, `sankey`, `timeline`, `treemap`, `treeview` and `xychart`. Your bundler must support tree shaking to omit unused engines.
+The other dedicated editors are `classDiagram`, `state`, `er`, `gantt`, `json`, `yaml` and `pie`. These exports share one editing engine: `architecture`, `block`, `c4`, `c4beta`, `gitgraph`, `journey`, `kanban`, `mindmap`, `packet`, `quadrant`, `radar`, `requirement`, `sankey`, `timeline`, `treemap`, `treeview`, `usecase` and `xychart`. Your bundler must support tree shaking to omit unused engines.
 
 The canvas loads editing support automatically. For programmatic edits, check `await editor.prepare()` before reading the graph or calling `dispatch`, including after changing the diagram type. It returns `false` if the type isn't available, changed during loading, or the engine couldn't build a graph. The existing `new MermaidWysiwygEditor()` and `parse()` from `@visimer/core` remain synchronous and include all editing engines.
 
@@ -357,13 +357,17 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [xychart](https://mermaid.js.org/syntax/xyChart.html) | ✅ | ✅ | ❌ |
 | [requirement](https://mermaid.js.org/syntax/requirementDiagram.html) | ✅ | ✅ | ❌ |
 | [C4](https://mermaid.js.org/syntax/c4.html) | ✅ | ✅ | ❌ |
+| [C4 beta](https://github.com/mermaid-js/mermaid/blob/mermaid@13.0.0/packages/diagram-c4/grammar/c4beta.ebnf) | Mermaid 13 | Partial | Connect |
 | [architecture](https://mermaid.js.org/syntax/architecture.html) | ✅ | ✅ | ❌ |
 | [block](https://mermaid.js.org/syntax/block.html) | ✅ | ✅ | ❌ |
 | [zenuml](https://mermaid.js.org/syntax/zenuml.html) | ✅ | ❌ | ❌ |
 
-**Item editing** generally includes select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Use Case, JSON and YAML have the narrower controls described below. Source round-trips losslessly, and supported items sync selection between code and canvas.
+**Item editing** generally includes select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Use Case, C4 beta, JSON and YAML have the narrower controls described below. Source round-trips losslessly, and supported items sync selection between code and canvas.
 
 With Mermaid 12's `usecase-beta`, or Mermaid 13's `usecase` and `usecase-beta`, Visimer can edit supported actor, use case and boundary labels, add an actor beside an existing actor or a use case inside a boundary, and connect declared actors and use cases. Deleting elements, editing relationship labels or types, and adding an initial actor remain source-only. Duplicate labels or identifiers, labels repeated on relationship endpoints, anonymous declarations, JSON, Markdown labels and multiline structures are view-only rather than guessed. JSON or a multiline construct makes the whole diagram view-only. Some other label forms, including Mermaid 12 goals with stereotypes, remain source-only; encoded labels can also prevent additions. Mermaid 11 and Pele do not render Use Case diagrams.
+
+Mermaid 13's `c4-beta` uses a separate grammar from classic C4. Visimer can rename supported element labels, add a similar element or an element inside a boundary, and connect declared elements. Deletion, relation labels, complex labels and duplicate labels or identifiers remain source-only. Mermaid 11, Mermaid 12 and Pele do not render `c4-beta`; classic C4 remains available as before.
+
 JSON's partial support covers visible string, number and boolean values and adding a named property to a visible object, using `json` or `json-beta`. Existing values keep their type, and a new property starts as a string. Strings containing control characters are edited as JSON escapes such as `\n` and `\t`. It does not provide key renaming, deletion, array insertion, null or empty-string editing, duplicate-key documents, or insertion into collapsed or multiline empty objects. Mermaid 11, Mermaid 12 and Pele do not render JSON diagrams.
 
 YAML's partial support covers visible, single-line string, number and boolean values, and insertion into unambiguous nonempty block mappings and nested sequences, using `yaml` or `yaml-beta`. Existing scalar types and quote styles stay intact; inserted values start as strings. Escaped control characters in double-quoted values are edited as JSON escapes such as `\n`. Numeric replacements must use decimal syntax even when the original uses hexadecimal or a leading plus. Block and multiline scalar edits, null or empty-string edits, deletion, and insertion into root sequences, flow or collapsed collections are unavailable on canvas. Documents with aliases, anchors, explicit tags, duplicate, non-string or Mermaid-dropped prototype keys are view-only. Ambiguous insertion points and plain values that would change type, require quoting (such as `x: y` or `x # y`), or are interpreted differently by Mermaid are refused. Mermaid 11, Mermaid 12 and Pele do not render YAML diagrams.

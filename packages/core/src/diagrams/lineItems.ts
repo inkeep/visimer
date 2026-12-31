@@ -26,6 +26,7 @@ export const quadrant: Diagram = { id: 'quadrant', ...lineItems }
 export const requirement: Diagram = { id: 'requirement', ...lineItems }
 export const gitgraph: Diagram = { id: 'gitgraph', ...lineItems }
 export const c4: Diagram = { id: 'c4', ...lineItems }
+export const c4beta: Diagram = { id: 'c4beta', ...lineItems }
 export const mindmap: Diagram = { id: 'mindmap', ...lineItems }
 export const timeline: Diagram = { id: 'timeline', ...lineItems }
 export const sankey: Diagram = { id: 'sankey', ...lineItems }

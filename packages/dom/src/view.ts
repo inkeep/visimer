@@ -846,6 +846,7 @@ export class CanvasView {
   private disposers: Array<() => void> = []
   private listeners = new Map<keyof ViewEventMap, Set<(p: never) => void>>()
   private connectSource: string | null = null
+  private readonly connectChanged = new Set<string>()
   private suppressNextClick = false
   private readonly pressHistory = new PressHistory()
   private backgroundPress?: PointerEvent
@@ -1065,17 +1066,42 @@ export class CanvasView {
         const before = this.codeSeen
         this.codeSeen = code
         const previousItems = this.resultSeen.lineItems
-        if (this.connectSource && origin !== 'canvas' && previousItems?.typeId === 'usecase' &&
+        const nextItems = new Map(previousItems?.typeId === 'c4beta' ? result.lineItems?.items.map(item => [item.entityId, item.text]) ?? [] : [])
+        const changedC4Items = previousItems?.typeId === 'c4beta' && origin !== 'canvas'
+          ? previousItems.items.filter(item => item.text !== nextItems.get(idRemap.get(item.entityId) ?? ''))
+          : []
+        if (this.connectSource) {
+          for (const id of [...this.connectChanged]) {
+            const next = idRemap.get(id)
+            if (next) this.connectChanged.add(next)
+          }
+          for (const item of changedC4Items) {
+            this.connectChanged.add(item.entityId)
+            const next = idRemap.get(item.entityId)
+            if (next) this.connectChanged.add(next)
+          }
+        }
+        for (const item of changedC4Items) {
+          this.changingIds.add(item.entityId)
+          const next = idRemap.get(item.entityId)
+          if (next) this.changingIds.add(next)
+        }
+        if (this.connectSource && origin !== 'canvas' && previousItems && ['usecase', 'c4beta'].includes(previousItems.typeId) &&
           previousItems.items.find(item => item.entityId === this.connectSource)?.text !== result.lineItems?.items.find(next => next.entityId === idRemap.get(this.connectSource!))?.text) {
           this.cancelPress()
           this.announceInterruption()
         }
         this.certainIds = origin === 'external' ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
+        if (changedC4Items.length) {
+          const certain = new Map(this.certainIds)
+          for (const item of changedC4Items) certain.set(item.entityId, null)
+          this.certainIds = certain
+        }
         this.resultSeen = result
         this.guessedIds = new Set([...this.guessedIds].flatMap(id => idRemap.get(id) ?? []))
         for (const [id, next] of idRemap) if (next && !this.certainIds.get(id)) this.guessedIds.add(next)
         const outside = !this.writes.causedBy(this)
-        const kept = outside && !sourceReplaced && this.keepsLabel(idRemap, edits, before)
+        const kept = outside && !sourceReplaced && !changedC4Items.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(idRemap, edits, before)
         const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
         if (!kept && this.submission?.interrupted) this.writes.refused()
         const focus = document.activeElement
@@ -2929,7 +2955,7 @@ export class CanvasView {
       entity.startsWith('state:') ||
       entity.startsWith('class:') ||
       entity.startsWith('entity:') ||
-      (entity.startsWith('item:') && this.editor.result.lineItems?.typeId === 'usecase')
+      (entity.startsWith('item:') && ['usecase', 'c4beta'].includes(this.editor.result.lineItems?.typeId ?? ''))
     const wantConnect = this.tool === 'connect' || e.altKey
     if (connectable && wantConnect) {
       e.preventDefault()
@@ -3039,10 +3065,11 @@ export class CanvasView {
           ? 'class:'
           : source.startsWith('item:') ? 'item:' : 'entity:'
     const target = this.releasedOver(e, drawing, el => this.entityOver(el, kind))
+    const changedTarget = !!target && this.connectChanged.has(target)
     this.cancelConnect()
     this.suppressNextClick = true
     this.focusCanvas()
-    if (this.stalePeleDiagram || (target && this.changingIds.has(target))) return this.explainRefusal('connect while the diagram updates')
+    if (this.stalePeleDiagram || changedTarget || (target && this.changingIds.has(target))) return this.explainRefusal('connect while the diagram updates')
     if (target && target !== source && kind === 'node:') {
       this.dispatch({
         type: 'connect',
@@ -3082,6 +3109,7 @@ export class CanvasView {
   }
 
   private cancelConnect() {
+    this.connectChanged.clear()
     if (this.connectSource) {
       this.entityElement(this.connectSource)?.classList.remove('mw-connect-source')
     }
@@ -3261,10 +3289,12 @@ export class CanvasView {
       if (!item) return
       if (this.editor.result.lineItems.typeId === 'ishikawa' &&
         !this.editor.preview({ type: 'li.setLabel', itemId: entityId, label: 'New cause' })) return
-      anchor = (item.label && this.sourceCaption(item.label)) || (hint ?? this.entityElement(entityId))
+      anchor = this.editor.result.lineItems.typeId === 'c4beta'
+        ? (hint ?? this.entityElement(entityId))?.closest('g.c4-shape, g.c4-boundary')?.querySelector('.c4-name, .c4-boundary-label') ?? hint ?? this.entityElement(entityId)
+        : (item.label && this.sourceCaption(item.label)) || (hint ?? this.entityElement(entityId))
       const tag = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? '')?.[0]
       const form = item.label === null || !anchor || (tag && item.text.includes(tag)) ? 'other' : drawnForm(item.label, anchor)
-      if (this.editor.result.lineItems.typeId === 'usecase' && (line || form === 'other')) return
+      if (['usecase', 'c4beta'].includes(this.editor.result.lineItems.typeId) && (line || form === 'other')) return
       line ||= form === 'other'
       if (form === 'markdown') mode = 'markdown'
       current = line || item.label === null ? item.text : item.label

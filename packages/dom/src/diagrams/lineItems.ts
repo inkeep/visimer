@@ -16,6 +16,7 @@ const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
   kanban: { childOf: 'Add card', after: 'Add card below' },
   timeline: { after: 'Add event' },
   usecase: { childOf: 'Add use case', after: 'Add actor' },
+  c4beta: { childOf: 'Add element inside', after: 'Add similar element' },
 }
 
 const actions: DiagramActions = (view, id, rename, del) => {
@@ -23,7 +24,7 @@ const actions: DiagramActions = (view, id, rename, del) => {
     const item = view.editor.result.lineItems.items.find(item => item.entityId === id)
     if (!item) return [del]
     const typeId = view.editor.result.lineItems.typeId
-    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase'].includes(typeId)
+    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase', 'c4beta'].includes(typeId)
     const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => view.editLine() }
     const titles = typeId === 'ishikawa'
       ? item === view.editor.result.lineItems.items[0]
@@ -90,6 +91,7 @@ export const quadrant: CanvasDiagram = { engine: engines.quadrant, correlate, ac
 export const requirement: CanvasDiagram = { engine: engines.requirement, correlate, actions }
 export const gitgraph: CanvasDiagram = { engine: engines.gitgraph, correlate, actions }
 export const c4: CanvasDiagram = { engine: engines.c4, correlate, actions }
+export const c4beta: CanvasDiagram = { engine: engines.c4beta, correlate, actions }
 export const mindmap: CanvasDiagram = { engine: engines.mindmap, correlate, actions }
 export const timeline: CanvasDiagram = { engine: engines.timeline, correlate, actions }
 export const sankey: CanvasDiagram = { engine: engines.sankey, correlate, actions }
