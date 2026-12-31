@@ -4,6 +4,7 @@ import { applyEdits, classifyLines, composeEdits, touchesWord, diffText, moveEdi
 import { matchesLabel } from './label-match'
 import { writesEntityInFormula } from './flowchart/label'
 import { detectDiagramType } from './registry'
+import { addJsonProperty, editJsonScalar, jsonKeyPath, parseJsonDiagram, type JsonDocument } from './json'
 import { buildFlowGraph, entityAtOffset, entitySpans, type FlowGraph } from './flowchart/graph'
 import { compileFlowchartOp, type FlowchartOp, type CompiledOp } from './flowchart/ops'
 import {
@@ -24,6 +25,8 @@ import { buildGanttGraph, compileGanttOp, ganttEntityAt, ganttEntitySpans, type 
 import { buildLineItemsGraph, compileLineItemOp, lineItemAt, lineItemSpans, LINE_ITEM_CONFIGS, type LineItemsGraph, type LineItemOp } from './lineitems/index'
 
 export type EditorOp = FlowchartOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
+  | { type: 'json.setScalar'; path: string; value: string }
+  | { type: 'json.addProperty'; path: string; key: string; value: string }
 
 export interface ParseResult {
   code: string
@@ -46,6 +49,7 @@ export interface ParseResult {
   gantt: GanttGraph | null
   /** present for line-item chart types (journey, timeline, kanban, …) */
   lineItems: LineItemsGraph | null
+  json: JsonDocument | null
 }
 
 export function parse(code: string): ParseResult {
@@ -60,8 +64,10 @@ export function parse(code: string): ParseResult {
   let pie: PieGraph | null = null
   let gantt: GanttGraph | null = null
   let lineItems: LineItemsGraph | null = null
+  let json: JsonDocument | null = null
   try {
-    if (typeInfo?.id === 'flowchart') flowchart = buildFlowGraph(lines, headerIndex)
+    if (typeInfo?.id === 'json') json = parseJsonDiagram(code, lines[headerIndex].end + 1, lines[headerIndex].text)
+    else if (typeInfo?.id === 'flowchart') flowchart = buildFlowGraph(lines, headerIndex)
     else if (typeInfo?.id === 'sequence') sequence = buildSequenceGraph(lines, headerIndex)
     else if (typeInfo?.id === 'state') state = buildStateGraph(lines, headerIndex)
     else if (typeInfo?.id === 'class') classGraph = buildClassGraph(lines, headerIndex)
@@ -72,7 +78,7 @@ export function parse(code: string): ParseResult {
   } catch {
     // a failed projection degrades that diagram to render-only
   }
-  return { code, lines, headerIndex, typeInfo, flowchart, sequence, state, classGraph, er, pie, gantt, lineItems }
+  return { code, lines, headerIndex, typeInfo, flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, json }
 }
 
 export interface OpResult extends CompiledOp {
@@ -621,7 +627,12 @@ export class MermaidWysiwygEditor {
   dispatch(op: EditorOp, origin: Origin = 'canvas'): OpResult | null {
     const { flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, lines } = this._result
     let compiled: CompiledOp | null = null
-    if (op.type.startsWith('seq.')) {
+    if (op.type === 'json.setScalar' || op.type === 'json.addProperty') {
+      const node = this._result.json?.nodes.find(node => node.path === op.path)
+      const edits = node && (op.type === 'json.setScalar' ? editJsonScalar(this._code, node, op.value) : addJsonProperty(this._code, node, op.key, op.value))
+      const part = op.type === 'json.addProperty' ? jsonKeyPath(op.path, op.key) : ''
+      compiled = edits ? { edits, ...(part ? { created: [`json:${part}`] } : {}) } : null
+    } else if (op.type.startsWith('seq.')) {
       if (!sequence) return null
       compiled = compileSequenceOp({ code: this._code, lines, graph: sequence }, op as SequenceOp)
     } else if (op.type.startsWith('st.')) {
@@ -844,6 +855,7 @@ export class MermaidWysiwygEditor {
     if (gantt && id.startsWith('task:')) return gantt.tasks.some((t) => t.entityId === id)
     const li = this._result.lineItems
     if (li && id.startsWith('item:')) return li.items.some((i) => i.entityId === id)
+    if (id.startsWith('json:')) return !!this._result.json?.nodes.some(node => node.path === id.slice(5))
     return false
   }
 
@@ -864,6 +876,10 @@ export class MermaidWysiwygEditor {
   }
 
   entityRanges(id: string): Span[] {
+    if (id.startsWith('json:')) {
+      const node = this._result.json?.nodes.find(node => node.path === id.slice(5))
+      return node ? [{ start: node.start, end: node.end }] : []
+    }
     const { flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, lines } = this._result
     if (flowchart) return entitySpans(flowchart, lines, id)
     if (sequence) return sequenceEntitySpans(sequence, lines, id)
@@ -878,6 +894,8 @@ export class MermaidWysiwygEditor {
 
   /** Entity at a text offset (for code-cursor → canvas selection sync). */
   entityAt(offset: number): string | null {
+    const node = this._result.json?.nodes.filter(node => offset >= node.start && offset < node.end).at(-1)
+    if (node) return `json:${node.path}`
     const { flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, lines } = this._result
     if (flowchart) return entityAtOffset(flowchart, offset)
     if (sequence) return sequenceEntityAt(sequence, lines, offset)

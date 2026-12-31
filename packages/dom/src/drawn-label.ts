@@ -6,6 +6,7 @@ import {
 import { matching } from './matching'
 import { correlatePacket } from './packet'
 import { correlateTreemap, shortened } from './treemap'
+import { correlateJson } from './json'
 import { drawsRuns, labelText, matchesLines, svgLines, type MarkdownCheck } from './label-content'
 import type { RendererAdapter } from './renderer'
 import { hasInlineCaption, matchesInlineCaption } from './inline-caption'
@@ -27,6 +28,7 @@ export function correlateEvents(svg: SVGSVGElement, graph: SequenceGraph, render
 export function correlateDiagram(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter): Correlation<Element> | null {
   const drawing = renderer[matching]
   const { flowchart, state, classGraph, er, pie, gantt, lineItems } = parsed
+  if (parsed.json && renderer.id === 'mermaid') return correlateJson(svg, parsed)
   if (lineItems?.typeId === 'treemap' && renderer.id === 'mermaid') {
     return correlateTreemap(svg, lineItems, parsed.lines)
   }
@@ -71,6 +73,15 @@ function normalize(value: string) {
   return value.replace(/\s+/g, ' ').trim()
 }
 
+function jsonDrawn(value: string) {
+  return [...value].map(char => {
+    const code = char.charCodeAt(0)
+    if (code === 127) return '\\u007f'
+    if (code < 32 || (char.length === 1 && code >= 0xd800 && code <= 0xdfff)) return JSON.stringify(char).slice(1, -1)
+    return char
+  }).join('')
+}
+
 function typeParameters(generic: string) {
   let text = generic
   for (let inner = text.replace(/~([^~]*)~/, '<$1>'); inner !== text; inner = text.replace(/~([^~]*)~/, '<$1>')) text = inner
@@ -107,6 +118,7 @@ export function entityFor({ op, parsed }: Pick<LabelPreview, 'op' | 'parsed'>) {
     case 'gantt.setTaskName': return op.taskId
     case 'pie.setLabel': return op.sliceId
     case 'li.setLabel': return op.itemId
+    case 'json.setScalar': return `json:${op.path}`
     default: return null
   }
 }
@@ -299,6 +311,14 @@ export function matchesDrawing(svg: SVGSVGElement, preview: LabelPreview, render
     correlateEvents(svg, parsed.sequence, renderer)
   }
   const owners = [...svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`)]
+  if (op.type === 'json.setScalar') {
+    const node = parsed.json?.nodes.find(node => node.path === op.path)
+    const target = graph?.nodes.get(id)
+    if (!node || !target) return false
+    const expected = node.kind === 'string' ? jsonDrawn(op.value) : op.value
+    const lines = svgLines(target)
+    return target.textContent === expected || (lines.length > 1 && matchesLines(lines, normalize(expected)))
+  }
   if (!display && op.type !== 'er.setAttributeCell') {
     const drawn = [graph?.edgeLabels.get(id), ...owners.flatMap(labelRuns)]
     return owners.length > 0 && drawn.every(el => !el || !drawnText(el).replaceAll('\u200b', ''))

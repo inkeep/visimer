@@ -63,6 +63,9 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 }
 
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
+  if (op.type === 'json.setScalar' || op.type === 'json.addProperty') {
+    return change.origin === 'external' ? null : ids.get(`json:${op.path}`) === `json:${op.path}` ? op : null
+  }
   const named = (prefix: string, id: string) => {
     const next = ids.get(prefix + ':' + id)
     return next?.startsWith(prefix + ':') ? next.slice(prefix.length + 1) : null

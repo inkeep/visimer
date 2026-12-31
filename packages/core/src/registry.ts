@@ -34,6 +34,7 @@ export const DIAGRAM_TYPES: DiagramTypeInfo[] = [
   { id: 'architecture', name: 'Architecture', match: /^architecture(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/architecture.html` },
   { id: 'radar', name: 'Radar', match: /^radar(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/radar.html` },
   { id: 'treemap', name: 'Treemap', match: /^treemap(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/treemap.html` },
+  { id: 'json', name: 'JSON', match: /^json(?:-beta)?\s*(?:%%.*)?$/, capability: 'edit', docsUrl: `${DOCS}/syntax/json.html` },
 ]
 
 export function detectDiagramType(headerLine: string): DiagramTypeInfo | null {
