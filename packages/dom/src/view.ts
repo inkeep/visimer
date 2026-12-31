@@ -37,7 +37,8 @@ import {
   type PopoverPanelSection,
 } from './popover'
 import { ICONS } from './icons'
-import { mermaidAdapter, type RendererAdapter } from './renderer'
+import { mermaidAdapter, validateSource, type RendererAdapter } from './renderer'
+import { failure, publishDiagnostics, warnings, withWarnings } from './diagnostics'
 import { renderedMermaidMajor } from './mermaid-version'
 import {
   drawnForm, drawnMarkdownAgrees, drawnTags, drawsEmphasis, editShownTags, holdsWhole, isMarkdown, markdownCheck, labelText, markdownSource, populateFromDrawing, populateLabel, readLabel, readsDrawnMarkdown, visibleText, withoutTags,
@@ -934,6 +935,9 @@ export class MermaidCanvasView {
   private renderTimer: ReturnType<typeof setTimeout> | null = null
   private rendering: Promise<void> | null = null
   private lastRenderedCode = ''
+  private drawn: { code: string; warnings: Diagnostic[] } | null = null
+  private readonly published = new Set<Diagnostic>()
+  private validationSeq = 0
   private disposers: Array<() => void> = []
   private listeners = new Map<keyof ViewEventMap, Set<(p: never) => void>>()
   private connectSource: string | null = null
@@ -987,6 +991,7 @@ export class MermaidCanvasView {
   private revealOverlay: (() => void) | null = null
   private overlayPreview = false
   private chartPreviewCode: string | null = null
+  private chartWarnings: Diagnostic[] = []
   private inlineHidden: { el: HTMLElement | SVGElement; prevVisibility: string }[] = []
   private pendingEditEntity: string | null = null
   private pendingEditLine = false
@@ -1029,7 +1034,7 @@ export class MermaidCanvasView {
   private previewPause: ReturnType<typeof setTimeout> | null = null
   private waiting: WaitingLabel | null = null
   private codeSeen = ''
-  private lastError: string | null = null
+  private lastError: { code: string; diagnostics: Diagnostic[] } | null = null
   /** a render was requested while an in-place edit was typing; applied on finish */
   private renderHeldByEdit = false
   private overlayLive: { history: EditSession | null; stop: () => void; write: () => void } | null = null
@@ -1145,6 +1150,7 @@ export class MermaidCanvasView {
         }
       }),
       this.editor.on('change', ({ origin, code, edits, idRemap, sourceReplaced, result }) => {
+        if (this.editor.result !== result) return
         const before = this.codeSeen
         this.codeSeen = code
         this.certainIds = origin === 'external' ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
@@ -1174,6 +1180,8 @@ export class MermaidCanvasView {
           id.startsWith('node:') && this.correlation && !this.correlation.nodes.has(id)) {
           this.pendingReveal = { id, code, camera: this.cameraRevision, created: true }
         }
+        if (this.editor.result === result) this.invalidateDiagnostics()
+        if (this.editor.result !== result) return
         this.scheduleRender(origin === 'canvas' || origin === 'history', origin === 'external')
         if (origin === 'history' && ownedFocus && id && document.activeElement === document.body) this.focusCanvas()
         if (discarded) {
@@ -1363,7 +1371,7 @@ export class MermaidCanvasView {
   }
 
   get renderError(): string | null {
-    return this.lastError
+    return this.lastError?.diagnostics[0]?.message ?? null
   }
 
   setTool(tool: Tool) {
@@ -1484,8 +1492,13 @@ export class MermaidCanvasView {
     if (!this.mermaid) return
     this.mermaidConfig = { ...this.mermaidConfig, ...config }
     this.renderer = mermaidAdapter(this.mermaid, this.mermaidConfig)
+    this.lastError = null
+    this.errorBadge.style.display = 'none'
+    this.chartPreviewCode = null
+    this.drawn = null
     this.mountWrites()
     this.lastRenderedCode = ''
+    this.invalidateDiagnostics()
     void this.render()
   }
 
@@ -2134,6 +2147,19 @@ export class MermaidCanvasView {
     return work
   }
 
+  private invalidateDiagnostics() {
+    this.renderSeq++
+    this.validationSeq++
+    if (this.published.size) publishDiagnostics(this.editor, this.published, [])
+  }
+
+  private drawnSuccessfully(code: string, warnings: Diagnostic[]) {
+    this.validationSeq++
+    this.drawn = { code, warnings }
+    publishDiagnostics(this.editor, this.published, warnings)
+    this.emit('render', { ok: true })
+  }
+
   private async draw(): Promise<void> {
     if (this.destroyed || this.tearingDown) return
     if (this.renderTimer) {
@@ -2158,8 +2184,9 @@ export class MermaidCanvasView {
       this.changingIds.clear()
       this.guessedIds.clear()
       this.applySelectionStyles()
-      this.editor.isolateListeners(() => this.editor.setDiagnostics([]))
-      this.emit('render', { ok: true })
+      this.lastError = null
+      this.errorBadge.style.display = 'none'
+      this.drawnSuccessfully(code, this.chartWarnings)
       return
     }
     if (code === this.lastRenderedCode && !this.guessedIds.size) {
@@ -2173,14 +2200,15 @@ export class MermaidCanvasView {
       // an intervening failed parse can leave a stale error badge even though
       // the document is back to the last successfully rendered text (e.g. undo
       // right after a broken keystroke)
-      if (this.lastError) {
+      if (this.lastError || (!this.published.size && this.drawn?.warnings.length)) {
         this.lastError = null
         this.errorBadge.style.display = 'none'
-        this.editor.isolateListeners(() => this.editor.setDiagnostics([]))
+        if (!this.published.size) publishDiagnostics(this.editor, this.published, this.drawn?.warnings ?? [])
         this.emit('render', { ok: true })
       }
       return
     }
+    this.validationSeq++
     try {
       const [diagram, block] = await longestBlock(() => this.renderer.render(code))
       this.previewCost = block
@@ -2248,8 +2276,7 @@ export class MermaidCanvasView {
           }
         }
       }
-      this.editor.isolateListeners(() => this.editor.setDiagnostics([]))
-      this.emit('render', { ok: true })
+      this.drawnSuccessfully(code, this.renderer.id === 'mermaid' ? warnings(code, diagram) : [])
       this.remeasureWhenFontsSettle()
       if (this.activeInPlaceSession()) {
         this.resumeInPlaceSession(liveEdit)
@@ -2259,14 +2286,15 @@ export class MermaidCanvasView {
         if (this.editor.entityExists(entity)) this.editEntity(entity, null, this.pendingEditLine)
       }
     } catch (err) {
-      if (seq !== this.renderSeq || this.destroyed) return
+      if (seq !== this.renderSeq || this.destroyed || code !== this.editor.code) return
       this.releaseWaiting()
-      const message = err instanceof Error ? err.message.split('\n')[0] : String(err)
-      this.lastError = message
+      const diagnostics = failure(code, this.renderer.id, err)
+      const message = diagnostics[0].message
+      this.lastError = { code, diagnostics }
+      this.validationSeq++
       this.errorBadge.textContent = `render error: ${message}`
       this.errorBadge.style.display = 'block'
-      const diag: Diagnostic = { message, span: null, severity: 'error', source: this.renderer.id }
-      this.editor.isolateListeners(() => this.editor.setDiagnostics([diag]))
+      publishDiagnostics(this.editor, this.published, diagnostics)
       this.emit('render', { ok: false, error: message })
     }
   }
@@ -3853,11 +3881,13 @@ export class MermaidCanvasView {
 
   private async previewDiagram(code: string, canAdvance?: () => boolean) {
     const seq = this.liveLayoutSeq
+    const renderer = this.renderer
     try {
-      const [diagram, block] = await longestBlock(() => this.renderer.render(code))
+      const [diagram, block] = await longestBlock(() => renderer.render(code))
       this.previewCost = block
-      if (this.destroyed || (seq !== this.liveLayoutSeq && !canAdvance?.())) return null
-      return insertDiagram(document.createElement('div'), diagram, this.renderer)
+      if (this.destroyed || renderer !== this.renderer || (seq !== this.liveLayoutSeq && !canAdvance?.())) return null
+      const svg = insertDiagram(document.createElement('div'), diagram, renderer)
+      return svg && { svg, diagram }
     } catch {
       return null
     }
@@ -3870,11 +3900,11 @@ export class MermaidCanvasView {
     if (!label) return
     const draft = labelText(label)
     const revision = this.liveLayoutSeq
-    const fresh = await this.previewDiagram(code, () => {
+    const fresh = (await this.previewDiagram(code, () => {
       const held = session.pending?.held
       return !!held && this.inPlaceSession === session && labelText(label).startsWith(draft) &&
         draft.startsWith(labelText(held))
-    })
+    }))?.svg
     const svg = this.svg
     if (this.inPlaceSession !== session || this.destroyed) return
     if (!svg || !label?.isConnected || !svg.contains(label)) return
@@ -4387,7 +4417,7 @@ export class MermaidCanvasView {
         const value = readLabel(div, current, originalText, mode)
         if (!operation || !fitSource || value === null) return
         this.previewLabel(operation, value, async (code, parsed) => {
-          const fresh = await this.previewDiagram(code)
+          const fresh = (await this.previewDiagram(code))?.svg
           if (!fresh || !parsed || !entityId || this.inlineInput !== div) return
           const wrap = this.measureDrawnWrap(fresh, parsed, entityId, targets)
           if (wrap === undefined) return
@@ -4431,7 +4461,8 @@ export class MermaidCanvasView {
         }
         if (!div.style.opacity) this.followWaiting(div, anchor, div.getBoundingClientRect())
         this.previewLabel(operation, value, async (code, parsed) => {
-          const fresh = await this.previewDiagram(code)
+          const preview = await this.previewDiagram(code)
+          const fresh = preview?.svg
           const svg = this.svg
           if (!svg || this.inlineInput !== div || this.editor.code !== owned) return
           if (!fresh) {
@@ -4447,6 +4478,7 @@ export class MermaidCanvasView {
             svg.replaceWith(fresh)
             this.svg = fresh
             this.chartPreviewCode = code
+            this.chartWarnings = this.renderer.id === 'mermaid' ? warnings(code, preview.diagram) : []
             this.overlayPreview = true
             if (this.panZoomEnabled) this.prepareSvgForPanZoom()
             else fresh.style.maxWidth = '100%'
@@ -6271,10 +6303,18 @@ export class MermaidCanvasView {
   }
 
   async validate(): Promise<boolean> {
-    const error = await this.renderer.validate?.(this.editor.code)
-    if (!error) return true
-    this.editor.isolateListeners(() => this.editor.setDiagnostics([{ message: error.message, span: null, severity: 'error', source: this.renderer.id }]))
-    return false
+    const renderer = this.renderer
+    if (!renderer.validate) return true
+    const seq = ++this.validationSeq
+    const code = this.editor.code
+    const diagnostics = await validateSource(renderer, code)
+    const valid = !diagnostics.some(d => d.severity === 'error')
+    if (!this.destroyed && seq === this.validationSeq) {
+      const rendered = this.lastError?.code === code ? this.lastError.diagnostics
+        : this.drawn?.code === code ? this.drawn.warnings : []
+      publishDiagnostics(this.editor, this.published, valid ? withWarnings(rendered, diagnostics) : diagnostics)
+    }
+    return valid
   }
 
   destroy() {
@@ -6285,6 +6325,7 @@ export class MermaidCanvasView {
     } finally {
       this.inPlaceSession?.finish?.('stop')
       this.destroyed = true
+      this.invalidateDiagnostics()
       this.pressHistory.reset()
       if (this.noticeTimer) clearTimeout(this.noticeTimer)
       this.cancelPress()

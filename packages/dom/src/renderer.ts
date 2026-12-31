@@ -1,6 +1,10 @@
 import { correlatePele, correlatePeleSequence, peleCaption, peleDecoration } from './correlate.pele'
 import { matching, type DrawingMatching } from './matching'
 import type { MermaidLike } from './view'
+import type { Diagnostic } from '@visimer/core'
+import { failure, validationFailure, warnings } from './diagnostics'
+
+const diagnose = Symbol('diagnose')
 
 export interface RendererAdapter {
   readonly id: 'mermaid' | 'pele'
@@ -21,15 +25,30 @@ export interface PeleLike {
 
 let renderIdCounter = 0
 
-function validator(parse: (code: string) => unknown) {
-  return async (code: string) => {
+function validator(source: RendererAdapter['id'], parse: (code: string) => unknown) {
+  async function check(code: string): Promise<Diagnostic[]> {
     try {
-      if (await parse(code) === false) return { message: 'Invalid diagram' }
-      return null
+      const result = await parse(code)
+      if (result === false) return failure(code, source, 'Invalid diagram')
+      return source === 'mermaid' ? warnings(code, result) : []
     } catch (err) {
-      return { message: err instanceof Error ? err.message.split('\n')[0] : String(err) }
+      return failure(code, source, err)
     }
   }
+  async function validate(code: string) {
+    return (await check(code)).find(d => d.severity === 'error') ?? null
+  }
+  return Object.assign(validate, { [diagnose]: check })
+}
+
+export async function validateSource(renderer: RendererAdapter, code: string): Promise<Diagnostic[]> {
+  const validate: (NonNullable<RendererAdapter['validate']> & {
+    [diagnose]?: (code: string) => Promise<Diagnostic[]>
+  }) | undefined = renderer.validate
+  if (!validate) return []
+  if (validate[diagnose]) return validate[diagnose](code)
+  const error = await validate.call(renderer, code)
+  return error ? [validationFailure(code, renderer.id, error)] : []
 }
 
 export function mermaidAdapter(mermaid: MermaidLike, config?: Record<string, unknown>): RendererAdapter {
@@ -39,7 +58,7 @@ export function mermaidAdapter(mermaid: MermaidLike, config?: Record<string, unk
   return {
     id: 'mermaid',
     mermaidConfig,
-    validate: validator(code => {
+    validate: validator('mermaid', code => {
       mermaid.initialize(mermaidConfig)
       return mermaid.parse(code)
     }),
@@ -78,6 +97,6 @@ export function peleAdapter(pele: PeleLike, options?: object): RendererAdapter {
     async render(code) {
       return { svg: pele.render(code, options).svg }
     },
-    ...(parse ? { validate: validator(code => parse(code, options)) } : {}),
+    ...(parse ? { validate: validator('pele', code => parse(code, options)) } : {}),
   }
 }
