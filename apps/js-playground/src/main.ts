@@ -1,3 +1,5 @@
+import { handDrawn } from '@mermaid-js/plugin-hand-drawn'
+import { math } from '@mermaid-js/plugin-math'
 import mermaid from 'mermaid'
 import {
   MermaidWysiwygEditor,
@@ -11,7 +13,10 @@ import {
 import { MermaidCanvasView, type Tool } from '@visimer/dom'
 import { MermaidCodeMirror } from '@visimer/codemirror'
 import { SAMPLES } from './samples'
+import { canvasTheme } from './canvas-theme'
 import './style.css'
+
+await mermaid.registerPlugins([math, handDrawn, canvasTheme])
 
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T
 
@@ -24,23 +29,6 @@ const typebadgeEl = $('#typebadge')
 const themeSel = $('#theme') as unknown as HTMLSelectElement
 const accentInput = $('#accent') as unknown as HTMLInputElement
 const readonlyChk = $('#readonly') as unknown as HTMLInputElement
-
-// ZenUML needs an external mermaid plugin — register it lazily and remember the outcome.
-let zenumlReady: Promise<boolean> | null = null
-function ensureZenuml(): Promise<boolean> {
-  if (!zenumlReady) {
-    zenumlReady = import('@mermaid-js/mermaid-zenuml')
-      .then(async (m) => {
-        await mermaid.registerExternalDiagrams([m.default])
-        return true
-      })
-      .catch((err) => {
-        console.warn('zenuml plugin failed to load', err)
-        return false
-      })
-  }
-  return zenumlReady
-}
 
 let editor: MermaidWysiwygEditor
 let view: MermaidCanvasView
@@ -323,7 +311,9 @@ function updateStatus() {
     ? `<a href="${t.docsUrl}" target="_blank">${t.name}</a> <em class="${t.capability}">${cap}</em>`
     : '<em>unknown type</em>'
   const diags = editor.diagnostics
-  if (view.renderError) {
+  if (!editor.code.trim()) {
+    statusbarEl.textContent = ''
+  } else if (view.renderError) {
     statusbarEl.innerHTML = `<span class="err">✕ ${escapeHtml(view.renderError)}</span>`
   } else if (diags.length) {
     statusbarEl.innerHTML = `<span class="err">✕ ${escapeHtml(diags[0].message)}</span>`
@@ -357,13 +347,8 @@ function buildSidebar(activeIndex: number) {
 
 // ---------- wiring ----------
 
-let currentSample = 0
-
-async function loadSample(index: number) {
-  currentSample = index
+function loadSample(index: number) {
   const sample = SAMPLES[index]
-
-  if (sample.typeId === 'zenuml') await ensureZenuml()
 
   view?.destroy()
   canvasEl.innerHTML = ''
@@ -373,7 +358,7 @@ async function loadSample(index: number) {
     editor,
     container: canvasEl,
     mermaid,
-    mermaidConfig: { theme: themeSel.value, securityLevel: 'loose' },
+    mermaidConfig: { theme: themeSel.value },
     accentColor: accentInput.value,
     readOnly: readonlyChk.checked,
   })
@@ -381,7 +366,7 @@ async function loadSample(index: number) {
   editor.on('change', () => {
     buildToolbar()
     buildInspector()
-    void view.validate().then(updateStatus)
+    updateStatus()
   })
 
   editor.on('selectionChange', () => {
@@ -400,7 +385,7 @@ async function loadSample(index: number) {
   buildSidebar(index)
   buildToolbar()
   buildInspector()
-  void view.validate().then(updateStatus)
+  updateStatus()
 }
 
 themeSel.addEventListener('change', () => view.setMermaidConfig({ theme: themeSel.value }))
@@ -413,4 +398,4 @@ readonlyChk.addEventListener('change', () => {
   buildToolbar()
 })
 
-void loadSample(0)
+loadSample(0)

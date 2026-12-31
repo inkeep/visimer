@@ -106,9 +106,15 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.1
         version: 1.2.3
-      '@mermaid-js/mermaid-zenuml':
-        specifier: ^0.2.0
-        version: 0.2.3(@types/react@18.3.31)(mermaid@11.17.2)(tailwindcss@4.3.2)
+      '@mermaid-js/core':
+        specifier: 13.0.0
+        version: 13.0.0
+      '@mermaid-js/plugin-hand-drawn':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
+      '@mermaid-js/plugin-math':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
       '@visimer/codemirror':
         specifier: workspace:*
         version: link:../../packages/codemirror
@@ -119,8 +125,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/dom
       mermaid:
-        specifier: ^11.17.2
-        version: 11.17.2
+        specifier: 13.0.0
+        version: 13.0.0
     devDependencies:
       typescript:
         specifier: ^5.9.3
@@ -199,9 +205,12 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.1
         version: 1.2.3
-      '@mermaid-js/mermaid-zenuml':
-        specifier: ^0.2.0
-        version: 0.2.3(@types/react@18.3.31)(mermaid@11.17.2)(tailwindcss@4.3.2)
+      '@mermaid-js/plugin-hand-drawn':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
+      '@mermaid-js/plugin-math':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
       '@visimer/codemirror':
         specifier: workspace:*
         version: link:../../packages/codemirror
@@ -218,8 +227,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react
       mermaid:
-        specifier: ^11.17.2
-        version: 11.17.2
+        specifier: 13.0.0
+        version: 13.0.0
       monaco-editor:
         specifier: ^0.58.0
         version: 0.58.0
@@ -263,6 +272,12 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.3
         version: 1.2.3
+      '@mermaid-js/plugin-hand-drawn':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
+      '@mermaid-js/plugin-math':
+        specifier: 13.0.0
+        version: 13.0.0(@mermaid-js/core@13.0.0)
       '@visimer/codemirror':
         specifier: workspace:*
         version: link:../../packages/codemirror
@@ -276,8 +291,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/react
       mermaid:
-        specifier: ^11.17.2
-        version: 11.17.2
+        specifier: 13.0.0
+        version: 13.0.0
       posthog-js:
         specifier: ^1.458.10
         version: 1.458.10(@types/react@18.3.31)(react@18.3.1)
@@ -357,7 +372,7 @@ importers:
         version: link:../core
       mermaid:
         specifier: ^11.13.0 || ^12.0.0 || ^13.0.0
-        version: 11.17.2
+        version: 13.0.0
     devDependencies:
       jsdom:
         specifier: ^31.3.0
@@ -401,7 +416,7 @@ importers:
         version: link:../dom
       mermaid:
         specifier: ^11.13.0 || ^12.0.0 || ^13.0.0
-        version: 11.17.2
+        version: 13.0.0
       pele:
         specifier: ^1.13.0
         version: 1.13.0
@@ -438,7 +453,7 @@ importers:
         version: link:../dom
       mermaid:
         specifier: ^11.13.0 || ^12.0.0 || ^13.0.0
-        version: 11.17.2
+        version: 13.0.0
       pele:
         specifier: ^1.13.0
         version: 1.13.0
@@ -1080,11 +1095,6 @@ packages:
     resolution: {integrity: sha512-PwJMOTxGztNyocJeGWtWVtny3xnPdWjFK74q+LKk8zOWjjD0n10R00TStRT2AM+Bb9bieRM6axzNrioW/1Yi8A==}
     engines: {node: '>=20'}
 
-  '@mermaid-js/mermaid-zenuml@0.2.3':
-    resolution: {integrity: sha512-RGBtgL6fc+5Y2Jm9odOH9HRJ80BP4l6atBYnAK5bBzEowF0PU3UtvZRRcbFxImPGPuLIzqZq31ur8lVO0AoF3Q==}
-    peerDependencies:
-      mermaid: ^10 || ^11
-
   '@mermaid-js/mermaid-zenuml@1.0.1':
     resolution: {integrity: sha512-O5DiRODoFVNgugOVloxcDXmd+bXe/sbGlDh3onnzuE4EWtgTWwaAlWuPPOXbU9QESsztnD4Gtnu7dr+tYLFE0A==}
     engines: {node: '>=22.12.0'}
@@ -1097,6 +1107,18 @@ packages:
   '@mermaid-js/parser@2.0.1':
     resolution: {integrity: sha512-j37dj/h6p6pots1L7pLPPNuABEEu9WP4OYg9pW1g+nYG331j0+3canE9OagtYdytYvdSAMG+2fKU5cxep6LgjA==}
     engines: {node: '>=22.12.0'}
+
+  '@mermaid-js/plugin-hand-drawn@13.0.0':
+    resolution: {integrity: sha512-5v+AFRDZPTaDiu1NLMImJRfoDEkVmuPowkYgRjhViNvG2jWFSbiD4ucEJqRZfFJNCnk53+qvdJMbzPCKF5TQOg==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
+
+  '@mermaid-js/plugin-math@13.0.0':
+    resolution: {integrity: sha512-apcVIOPwJk7DCNhQHU3U0FHKwVvazHmNFErZ2XykETLRlujIWwOKDpRjueDncBzi1uZgENf4hxMmnT9Pfo0PSQ==}
+    engines: {node: '>=20'}
+    peerDependencies:
+      '@mermaid-js/core': 13.0.0
 
   '@mermaid-js/shared@13.0.0':
     resolution: {integrity: sha512-6joIC1KFJ4v2GaAFG72ypXk5Ja5oH/HwN51gY7H28+gCb7ZRg91Z7cPDrW0e8QTSsOjXIEMkzDw4vtg1mNm8CQ==}
@@ -3970,17 +3992,6 @@ snapshots:
     dependencies:
       '@mermaid-js/core': 13.0.0
 
-  '@mermaid-js/mermaid-zenuml@0.2.3(@types/react@18.3.31)(mermaid@11.17.2)(tailwindcss@4.3.2)':
-    dependencies:
-      '@zenuml/core': 3.50.1(@types/react@18.3.31)(tailwindcss@4.3.2)
-      mermaid: 11.17.2
-    transitivePeerDependencies:
-      - '@babel/core'
-      - '@babel/template'
-      - '@types/react'
-      - playwright-core
-      - tailwindcss
-
   '@mermaid-js/mermaid-zenuml@1.0.1(@types/react@18.3.31)(mermaid@11.17.2)(tailwindcss@4.3.2)':
     dependencies:
       '@zenuml/core': 3.50.1(@types/react@18.3.31)(tailwindcss@4.3.2)
@@ -3999,6 +4010,15 @@ snapshots:
   '@mermaid-js/parser@2.0.1':
     dependencies:
       '@chevrotain/types': 13.2.0
+
+  '@mermaid-js/plugin-hand-drawn@13.0.0(@mermaid-js/core@13.0.0)':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
+      roughjs: 4.6.6
+
+  '@mermaid-js/plugin-math@13.0.0(@mermaid-js/core@13.0.0)':
+    dependencies:
+      '@mermaid-js/core': 13.0.0
 
   '@mermaid-js/shared@13.0.0(@mermaid-js/core@13.0.0)':
     dependencies:

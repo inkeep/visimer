@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import mermaid from 'mermaid'
+import mermaid from './mermaid'
 import { MermaidCodeMirror } from '@visimer/codemirror'
 import { MermaidWysiwygEditor } from '@visimer/core'
 import { MermaidCanvasView } from '@visimer/dom'
@@ -38,26 +38,6 @@ export default function HeroLoopPage() {
     const ghost = ghostRef.current
     if (!canvas || !codePane || !cursor || !ghost) return
 
-    // wrappingWidth is 200 by default — narrow enough that any single-line
-    // hero label past ~14 chars trips mermaid's `display: table; white-
-    // space: break-spaces; width: 200px` wrap-safe layout and reserves a
-    // phantom second line of height even when the SVG expands to fit the
-    // text on one visual line. Bump it so hero labels stay one line tall.
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: 'base',
-      flowchart: { wrappingWidth: 800 },
-      themeVariables: {
-        fontFamily: '"Inter", sans-serif',
-        primaryColor: '#EAF3F0',
-        primaryBorderColor: '#0E7C6B',
-        primaryTextColor: '#1C1A17',
-        lineColor: '#8A9B96',
-        secondaryColor: '#F5E9C9',
-        secondaryBorderColor: '#C9A227',
-      },
-    })
-
     const editor = new MermaidWysiwygEditor({ code: INITIAL })
     const view = new MermaidCanvasView({
       editor,
@@ -68,11 +48,6 @@ export default function HeroLoopPage() {
       debounceMs: 0,
       mermaidConfig: {
         theme: 'base',
-        // MermaidCanvasView calls `mermaid.initialize(mermaidConfig)` on
-        // every render, so the bump above must be repeated here or the
-        // very first re-render (after an edit) clobbers wrappingWidth
-        // back to the 200 default and the ghost-newline returns.
-        flowchart: { wrappingWidth: 800 },
         themeVariables: {
           fontFamily: '"Inter", sans-serif',
           primaryColor: '#EAF3F0',
@@ -87,7 +62,7 @@ export default function HeroLoopPage() {
     const cm = new MermaidCodeMirror(codePane, editor)
 
     const findNode = (id: 'A' | 'B' | 'C'): SVGGElement | null =>
-      canvas.querySelector(`.mw-svg-host svg g.node[id*="-${id}-"]`)
+      canvas.querySelector(`.mw-svg-host svg [data-mw-entity="node:${id}"]`)
 
     const nodeCenterInCanvas = (id: 'A' | 'B' | 'C'): { x: number; y: number } | null => {
       const n = findNode(id)
