@@ -45,7 +45,9 @@ body:has(.visimer-playground[data-skin='light']) {
   --focus-ring: var(--demo-action);
 }
 .visimer-site .site-demo-canvas.mw-canvas .mw-selected:not(.mw-connect-source, [data-mw-hatched]):is(.treeView-node-label, :has(.treeView-node-label), .json-value, .json-header, .json-key, :has(.json-value, .json-header, .json-key)),
-.visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='usecase'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]) {
+.visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='usecase'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]),
+.visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='ishikawa'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]),
+.visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='c4beta'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]) {
   filter: drop-shadow(0 0 1px var(--demo-action)) !important;
 }
 .visimer-editor[data-skin='light'] {

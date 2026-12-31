@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { track } from './analytics'
 import { HERO_LICENSE } from './hero-copy'
-import { CopyStatus, FEATURED_PRESET_KEYS, Logo, PRESETS, TYPE_LABELS, Wordmark, playgroundUrl, useCopy, type PresetKey } from './playground-shared'
+import { CopyStatus, FEATURED_PRESET_KEYS, Logo, PRESETS, PRESET_KEYS, TYPE_LABELS, Wordmark, playgroundUrl, useCopy, type PresetKey } from './playground-shared'
 
 export const REPO = 'inkeep/visimer'
 export const REPO_URL = `https://github.com/${REPO}`
@@ -92,19 +92,21 @@ const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset
   { name: 'JSON', doc: 'json', support: 'partial', preset: 'json', detail: 'Edit visible string, number and boolean values; add object properties. No deletion.' },
   { name: 'Use Case', doc: 'usecase', support: 'partial', preset: 'usecase', detail: 'Edit actors, use cases and boundaries; add actors or use cases and connect them. No deletion.' },
   { name: 'Swimlanes', doc: 'swimlane', support: 'partial', preset: 'swimlane', detail: 'Edit labels, add lanes or steps and connect them. No deleting steps or links to lanes.' },
+  { name: 'Ishikawa', doc: 'ishikawa', support: 'partial', preset: 'ishikawa', detail: 'Edit the problem and causes; add causes or subcauses. No deletion.' },
+  { name: 'YAML', doc: 'json', support: 'partial', preset: 'yaml', detail: 'Edit visible nonempty single-line strings, numbers or booleans; add to nonempty block maps or nonempty nested lists. No deletion.' },
   { name: 'Packet', doc: 'packet', support: 'item' },
   { name: 'Sankey', doc: 'sankey', support: 'item' },
   { name: 'Radar', doc: 'radar', support: 'item' },
   { name: 'Gitgraph', doc: 'gitgraph', support: 'item' },
   { name: 'XY chart', doc: 'xyChart', support: 'item' },
   { name: 'Requirement', doc: 'requirementDiagram', support: 'item' },
-  { name: 'C4', doc: 'c4', support: 'item' },
+  { name: 'C4 (classic)', doc: 'c4', support: 'item' },
+  { name: 'C4 beta', doc: 'c4', support: 'partial', preset: 'c4beta', detail: 'Rename elements, add similar elements or add inside boundaries, and connect. No deletion or relation-label editing.' },
   { name: 'Architecture', doc: 'architecture', support: 'item' },
   { name: 'Block', doc: 'block', support: 'item' },
   { name: 'ZenUML', doc: 'zenuml', support: 'view' },
 ]
 
-const EDITABLE_TYPES = DIAGRAM_TYPES.filter((t) => t.support !== 'view').length
 
 const SUPPORT_LABEL: Record<Support, string> = {
   structural: 'Structural editing',
@@ -472,7 +474,7 @@ const PACKAGES: Array<{ name: string; body: string }> = [
 
 export function StatStrip() {
   const stats: Array<{ value: string; label: string }> = [
-    { value: `${EDITABLE_TYPES} types`, label: 'With editing support' },
+    { value: `${PRESET_KEYS.length} examples`, label: 'Try them in the playground' },
     { value: 'Clean diffs', label: 'Only touches what you change' },
     { value: `${PACKAGES.length} packages`, label: 'React, Tiptap, CodeMirror, Monaco, JS' },
     { value: HERO_LICENSE, label: 'Free to fork, embed, and ship' },

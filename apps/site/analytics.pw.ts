@@ -15,7 +15,7 @@ function decode(buffer: Buffer): string {
 }
 
 test('analytics omit diagram content while preserving preset events', async ({ page }) => {
-  test.setTimeout(60_000)
+  test.setTimeout(90_000)
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'webdriver', { get: () => false })
     Object.defineProperty(navigator, 'userAgentData', { get: () => undefined })
@@ -67,16 +67,16 @@ test('analytics omit diagram content while preserving preset events', async ({ p
   await page.getByRole('button', { name: 'TreeView', exact: true }).click()
   await expect.poll(() => requests.filter(value => value.includes('preset_switched')).length, { timeout: 15000 }).toBeGreaterThan(before)
   const extraHashes: string[] = []
-  for (const [name, label] of [['Use Case', 'Buyer'], ['Swimlanes', 'Support']]) {
+  for (const [name, label] of [['Use Case', 'Buyer'], ['Swimlanes', 'Support'], ['Ishikawa', 'Process'], ['YAML', 'Visimer'], ['C4 beta', 'Customer']]) {
     await page.goto('/')
     const link = page.getByRole('link', { name: new RegExp(`${name}.*Partial editing`) })
     extraHashes.push((await link.getAttribute('href'))!.split('#code=')[1])
     await link.click()
-    await expect(page.getByText(label, { exact: true })).toBeVisible()
+    await expect(page.locator('.site-demo-canvas').getByText(label, { exact: true })).toBeVisible()
   }
-  await expect.poll(() => requests.some(value => value.includes('swimlane')), { timeout: 15000 }).toBe(true)
+  await expect.poll(() => ['usecase', 'swimlane', 'ishikawa', 'yaml', 'c4beta'].every(name => requests.some(value => value.includes(name))), { timeout: 15000 }).toBe(true)
   const captured = requests.join('\n')
-  for (const required of ['diagram_type_tried', 'treeview', 'preset_switched', 'json', 'usecase', 'swimlane']) {
+  for (const required of ['diagram_type_tried', 'treeview', 'preset_switched', 'json', 'usecase', 'swimlane', 'ishikawa', 'yaml', 'c4beta']) {
     expect(captured.includes(required), required).toBe(true)
   }
   expect(captured.includes('$autocapture')).toBe(false)

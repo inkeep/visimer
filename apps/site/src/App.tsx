@@ -20,6 +20,7 @@ import {
   mono,
   playgroundUrl,
   useCanvasControlTracking,
+  useConnectHint,
 } from './playground-shared'
 import {
   ClosingCta,
@@ -46,6 +47,7 @@ const homePresets = {
 export default function App() {
   const [type, setType] = useState<PresetKey>('flowchart')
   const { editor } = useMermaidEditor(homePresets.flowchart)
+  const canConnect = useConnectHint(editor)
   const presetCanvas = usePresetCanvas(FEATURED_PRESETS)
   const { skin, toggle, mermaidConfig, onReady } = useEditorTheme(editor, presetCanvas.onReady)
 
@@ -232,7 +234,7 @@ export default function App() {
                 >
                   <span style={{ fontSize: 12.5, fontWeight: 600, color: paneText }}>Preview</span>
                   <span className="pg-hint-long" style={chromeLabel}>
-                    double-click to edit · alt + drag to connect · Pan &amp; zoom to explore
+                    double-click to edit{canConnect ? ' · alt + drag to connect' : ''} · Pan &amp; zoom to explore
                   </span>
                   <span className="pg-hint-short" style={chromeLabel}>
                     tap to expand · drag or pinch · double-tap to edit
