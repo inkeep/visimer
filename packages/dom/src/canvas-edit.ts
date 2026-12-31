@@ -67,6 +67,8 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 }
 
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
+  const sameItem = (oldId: string, newId: string) =>
+    before.lineItems?.items.find(item => item.entityId === oldId)?.text === change.result.lineItems?.items.find(item => item.entityId === newId)?.text
   if (op.type === 'json.setScalar' || op.type === 'json.addProperty') {
     return change.origin === 'external' ? null : ids.get(`json:${op.path}`) === `json:${op.path}` ? op : null
   }
@@ -99,9 +101,8 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
   if ('itemId' in op) {
     const itemId = ids.get(op.itemId)
     if (!itemId) return null
-    if (op.type === 'li.setLine') {
-      const line = (result: ParseResult, id: string) => result.lineItems?.items.find(item => item.entityId === id)?.text
-      if (line(before, op.itemId) !== line(change.result, itemId)) return null
+    if (op.type === 'li.setLine' || before.lineItems?.typeId === 'usecase') {
+      if (!sameItem(op.itemId, itemId)) return null
     }
     return { ...op, itemId }
   }
@@ -110,7 +111,14 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     const id = op[place]
     if (!id) return op
     const next = ids.get(id)
-    return next ? { ...op, [place]: next } : null
+    if (!next) return null
+    if (before.lineItems?.typeId === 'usecase' && !sameItem(id, next)) return null
+    return { ...op, [place]: next }
+  }
+  if (op.type === 'li.connect') {
+    const mapped = remapSelection([op.source, op.target], ids)
+    if (!mapped || !sameItem(op.source, mapped[0]) || !sameItem(op.target, mapped[1])) return null
+    return { ...op, source: mapped[0], target: mapped[1] }
   }
   if (op.type === 'gantt.addTask') {
     if (!op.after) return op

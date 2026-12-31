@@ -237,7 +237,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
           <button className={tool === 'connect' ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
           <TypeTools editor={editor} view={view} />
           <span className="spacer" />
-          <button disabled={!editor.selection.length} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>
+          <button disabled={!editable || !editor.canDeleteEntities(editor.selection)} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>
           <button disabled={!editor.canUndo} onClick={() => editor.undo()}>Undo</button>
           <button disabled={!editor.canRedo} onClick={() => editor.redo()}>Redo</button>
         </div>
@@ -373,7 +373,7 @@ function TypeTools({ editor, view }: { editor: MermaidWysiwygEditor; view: Merma
   if (typeId === 'gantt') {
     return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'gantt.addTask' })?.created)}>+ Task</button>
   }
-  if (editor.result.lineItems) {
+  if (editor.result.lineItems?.addTemplate) {
     return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'li.addItem' })?.created)}>+ Item</button>
   }
   return null

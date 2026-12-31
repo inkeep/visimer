@@ -3,7 +3,7 @@ import { DIAGRAM_TYPES } from '@visimer/core'
 import { cases } from '../../../tests/browser/samples'
 import { createEditor } from '../src'
 import { createEditor as all } from '../src/all'
-import { createEditor as slim, flowchart, json, mindmap, treeview } from '../src/slim'
+import { createEditor as slim, flowchart, json, mindmap, treeview, usecase } from '../src/slim'
 import { loadDiagram } from '../src/load'
 
 const code = 'flowchart LR\n  A[Before] --> B'
@@ -23,6 +23,17 @@ it('preserves TreeView edits in lazy, slim and all builds', async () => {
     expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:2', label: 'lib' })).not.toBeNull()
     expect(editor.code).toBe(code.replace('src/', 'lib/'))
     expect(editor.previewDelete(['item:2'])).toBeNull()
+  }
+})
+
+it('preserves Use Case edits in lazy, slim and all builds', async () => {
+  const code = 'usecase\nactor A("Buyer")\nG("Pay")\nA --> G\n'
+  for (const editor of [createEditor({ code }), slim({ code, diagrams: [usecase] }), all({ code })]) {
+    expect(await editor.prepare()).toBe(true)
+    expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'Customer' })).not.toBeNull()
+    expect(editor.code).toBe(code.replace('Buyer', 'Customer'))
+    expect(editor.undo()).toBe(true)
+    expect(editor.code).toBe(code)
   }
 })
 

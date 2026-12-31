@@ -25,6 +25,7 @@ const loaders: ReadonlyMap<string, () => Promise<CanvasDiagram>> = new Map([
   ['radar', () => import('./diagrams/lineItems').then(m => m.radar)],
   ['treemap', () => import('./diagrams/lineItems').then(m => m.treemap)],
   ['treeview', () => import('./diagrams/lineItems').then(m => m.treeview)],
+  ['usecase', () => import('./diagrams/lineItems').then(m => m.usecase)],
 ])
 
 export const loadDiagram: LoadDiagram = id => loaders.get(id)?.()
