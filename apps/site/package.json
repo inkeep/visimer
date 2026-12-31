@@ -16,6 +16,7 @@
     "@codemirror/state": "^6.7.1",
     "@codemirror/view": "^6.43.6",
     "@lezer/highlight": "^1.2.3",
+    "@mermaid-js/core": "13.0.0",
     "@mermaid-js/plugin-hand-drawn": "13.0.0",
     "@mermaid-js/plugin-math": "13.0.0",
     "@visimer/codemirror": "workspace:*",

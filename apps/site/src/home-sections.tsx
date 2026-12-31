@@ -72,7 +72,7 @@ export function InstallPill({ location }: { location: string }) {
 }
 
 
-type Support = 'structural' | 'item' | 'partial' | 'view'
+type Support = 'structural' | 'item' | 'partial'
 
 const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset?: PresetKey; detail?: string }> = [
   { name: 'Flowchart', doc: 'flowchart', support: 'structural', preset: 'flowchart' },
@@ -97,6 +97,9 @@ const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset
   { name: 'Venn', doc: 'venn', support: 'partial', preset: 'venn', detail: 'Edit set and labeled overlap names; add sets. Add one overlap only with exactly two unambiguous sets and no existing overlap. Text-node diagrams are view-only. No deletion.' },
   { name: 'Railroad', doc: 'railroad', support: 'partial', preset: 'railroad', detail: 'Edit unique literals and add alternatives in single-line literal-only rules (IR, EBNF, ABNF, PEG). One complex rule makes the diagram view-only. No deletion.' },
   { name: 'Agentflow', doc: 'agentflow', support: 'partial', preset: 'agentflow', detail: 'Edit explicit labels; add tasks in unambiguous flows when the source has no word view, backslash, & or *. No connection or deletion.' },
+  { name: 'ZenUML', doc: 'zenuml', support: 'partial', preset: 'zenuml', detail: 'Edit and insert after participants or messages in simple flat diagrams with explicit participants and unique labels. Inserted messages keep the same endpoints. Nested or unsupported syntax is view-only. No deletion.' },
+  { name: 'Cynefin', doc: 'cynefin', support: 'partial', preset: 'cynefin', detail: 'Edit double-quoted decisions; add items in declared domains. Formatted or ambiguous diagrams can be view-only. Accessibility metadata prevents editing. No transition editing or deletion.' },
+  { name: 'Event Modeling', doc: 'eventmodeling', support: 'partial', preset: 'eventmodeling', detail: 'Rename unique frames and add independent frames after a unique final frame. Data or unsupported declarations make the diagram view-only. No connection or deletion.' },
   { name: 'Packet', doc: 'packet', support: 'item' },
   { name: 'Sankey', doc: 'sankey', support: 'item' },
   { name: 'Radar', doc: 'radar', support: 'item' },
@@ -107,7 +110,6 @@ const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset
   { name: 'C4 beta', doc: 'c4', support: 'partial', preset: 'c4beta', detail: 'Rename elements, add similar elements or add inside boundaries, and connect. No deletion or relation-label editing.' },
   { name: 'Architecture', doc: 'architecture', support: 'item' },
   { name: 'Block', doc: 'block', support: 'item' },
-  { name: 'ZenUML', doc: 'zenuml', support: 'view' },
 ]
 
 
@@ -115,7 +117,6 @@ const SUPPORT_LABEL: Record<Support, string> = {
   structural: 'Structural editing',
   item: 'Item editing',
   partial: 'Partial editing',
-  view: 'View only',
 }
 
 export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) {
@@ -141,23 +142,22 @@ export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) 
         <span className="support-key support-key-item">
           <i /> Partial editing <em>specific actions vary; see each type</em>
         </span>
-        <span className="support-key support-key-view">
-          <i /> View only <em>drawn by Mermaid 13, or by Mermaid 11 and 12 with the ZenUML plugin</em>
-        </span>
       </div>
       <ul className="type-grid">
         {DIAGRAM_TYPES.map((t) => {
           const featured = t.preset != null && FEATURED_PRESET_KEYS.includes(t.preset)
           const body = (
             <>
-              <span className="type-name">{t.name}</span>
+              <span className="type-heading">
+                <span className="type-name">{t.name}</span>
+                {t.preset ? (
+                  <span className="type-try">
+                    Try it <span aria-hidden>{featured ? '↑' : '→'}</span>
+                  </span>
+                ) : null}
+              </span>
               <span className={`type-badge type-badge-${t.support}`}>{SUPPORT_LABEL[t.support]}</span>
               {t.detail ? <span className="type-detail">{t.detail}</span> : null}
-              {t.preset ? (
-                <span className="type-try">
-                  Try it <span aria-hidden>{featured ? '↑' : '→'}</span>
-                </span>
-              ) : null}
             </>
           )
           const preset = t.preset

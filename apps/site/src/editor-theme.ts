@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MermaidWysiwygEditor } from '@visimer/core'
 import type { MermaidCanvasView } from '@visimer/dom'
+import { diagramStart, preprocess } from '@mermaid-js/core/preprocess'
+import { isThemeName, loadedTheme, resolveThemeName } from '@mermaid-js/core/theme'
 
 const dark = {
   base00: '#20271A',
@@ -119,6 +121,21 @@ function diagramColors(p: typeof dark) {
     railroadTerminalFill: p.base01,
     railroadTerminalStroke: p.base04,
     railroadTerminalTextColor: p.base06,
+    emTextColor: '#171717',
+    emSwimlaneLabelColor: '#171717',
+    emRelationStroke: '#7C8378',
+    emArrowhead: '#7C8378',
+    cynefinComplexBg: p === dark ? '#263D2D' : '#E8F5E9',
+    cynefinComplicatedBg: p === dark ? '#293C4C' : '#E3F2FD',
+    cynefinChaoticBg: p === dark ? '#49322F' : '#FBE9E7',
+    cynefinClearBg: p === dark ? '#443C29' : '#FFF8E1',
+    cynefinConfusionBg: p === dark ? '#40344B' : '#F3E5F5',
+    cynefinTextColor: p.base06,
+    cynefinLabelColor: p.base06,
+    cynefinBoundaryColor: p.base04,
+    cynefinCliffColor: p.base08,
+    cynefinItemFontSize: '16px',
+    cynefinDomainFontSize: '18px',
   }
 }
 
@@ -134,6 +151,83 @@ export function themeConfig(skin: Skin) {
 }
 
 const configs = { dark: themeConfig('dark'), light: themeConfig('light') }
+const authoredConfigs = {
+  dark: { theme: 'dark', themeVariables: { fontFamily: '"Inter", sans-serif' } },
+  light: { theme: 'default', themeVariables: { fontFamily: '"Inter", sans-serif' } },
+}
+
+export function nativeCynefinBackground(code: string, darkMode: boolean) {
+  let pre: ReturnType<typeof preprocess>
+  try {
+    pre = preprocess(code)
+  } catch {
+    return undefined
+  }
+  if (!/^cynefin(?:-beta)?\b/i.test(code.slice(diagramStart(code, pre)))) return undefined
+  let globalTheme: string | undefined
+  let scopedTheme: string | undefined
+  const sectionKeys = new Set(['theme', 'width', 'height', 'padding', 'boundaryAmplitude', 'showDomainDescriptions', 'seed', 'useMaxWidth', 'useWidth'])
+  const read = (value: unknown, directive: boolean) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const config = value as Record<string, unknown>
+    if (Object.keys(config).some(key => key !== 'theme' && key !== 'cynefin' && !(directive && key === 'config'))) return false
+    const sections = [config.cynefin, ...(directive ? [config.config] : [])].filter(value => value != null)
+    if (sections.some(value => !value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !sectionKeys.has(key)))) return false
+    let section = config.cynefin
+    if (directive && config.config !== undefined) {
+      section = config.cynefin && config.config && typeof config.cynefin === 'object' && typeof config.config === 'object'
+        ? { ...config.cynefin, ...config.config }
+        : config.config
+    }
+    const scoped = section && typeof section === 'object' ? (section as Record<string, unknown>).theme : undefined
+    for (const chosen of [config.theme, scoped]) {
+      if (chosen != null && (typeof chosen !== 'string' || (chosen !== 'auto' && !isThemeName(chosen)))) return false
+    }
+    if (typeof config.theme === 'string') globalTheme = config.theme
+    if (typeof scoped === 'string') scopedTheme = scoped
+    return true
+  }
+  if (pre.frontMatter?.config && !read(pre.frontMatter.config, false)) return undefined
+  for (const directive of pre.directives) {
+    if (directive.kind !== 'init' || !read(directive.args, true)) return undefined
+  }
+  const theme = scopedTheme ?? globalTheme
+  if (!theme) return undefined
+  const choice = resolveThemeName(theme)
+  const name = darkMode && choice.dark ? choice.dark : choice.name
+  return loadedTheme(name)?.base.background
+}
+
+export function hasAuthoredConfig(editor: MermaidWysiwygEditor) {
+  const code = editor.code
+  const detected = editor.result.typeInfo?.id
+  if (detected && !['cynefin', 'eventmodeling'].includes(detected)) return false
+  let pre: ReturnType<typeof preprocess>
+  try {
+    pre = preprocess(code)
+  } catch {
+    return true
+  }
+  const id = detected ?? /^(cynefin|eventmodeling)(?:-beta)?\b/i.exec(code.slice(diagramStart(code, pre)))?.[1].toLowerCase()
+  if (!id || !['cynefin', 'eventmodeling'].includes(id)) return false
+  const hasTheme = (value: unknown, directive = false): boolean => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+    const object = value as Record<string, unknown>
+    const effective = (settings: Record<string, unknown>) =>
+      (typeof settings.theme === 'string' && !!settings.theme.trim()) ||
+      typeof settings.darkMode === 'boolean' ||
+      (!!settings.themeVariables && typeof settings.themeVariables === 'object' && Object.values(settings.themeVariables).some(value =>
+        value != null && (typeof value !== 'object' || Object.values(value).some(nested => nested != null))))
+    return effective(object) ||
+      [id, ...(directive ? ['config'] : [])].some(key => {
+        const nested = object[key]
+        return !!nested && typeof nested === 'object' && !Array.isArray(nested) &&
+          effective(nested as Record<string, unknown>)
+      })
+  }
+  if (hasTheme(pre.frontMatter?.config)) return true
+  return pre.directives.some(directive => directive.kind !== 'init' || !directive.args || hasTheme(directive.args, true))
+}
 
 function supportsLivePalette(editor: MermaidWysiwygEditor) {
   const { flowchart, sequence, classGraph, state, lines } = editor.result
@@ -150,6 +244,7 @@ function supportsLivePalette(editor: MermaidWysiwygEditor) {
 
 export function useEditorTheme(editor: MermaidWysiwygEditor, ready: (canvas: MermaidCanvasView) => void) {
   const [skin, setSkin] = useState<Skin>('dark')
+  const authored = useMemo(() => hasAuthoredConfig(editor), [editor, editor.code, editor.result.typeInfo?.id])
   const button = useRef<HTMLButtonElement>(null)
   const view = useRef<MermaidCanvasView>()
   useEffect(() => {
@@ -188,7 +283,7 @@ export function useEditorTheme(editor: MermaidWysiwygEditor, ready: (canvas: Mer
   return {
     skin,
     toggle: { ref: button, onClick: () => setSkin(skin === 'dark' ? 'light' : 'dark') },
-    mermaidConfig: configs[supportsLivePalette(editor) ? 'dark' : skin],
+    mermaidConfig: (authored ? authoredConfigs : configs)[supportsLivePalette(editor) ? 'dark' : skin],
     onReady(canvas: MermaidCanvasView) {
       view.current = canvas
       const syncPalette = () => canvas.container.toggleAttribute('data-live-palette', supportsLivePalette(editor))

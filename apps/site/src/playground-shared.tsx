@@ -3,6 +3,7 @@ import { EditorView } from '@codemirror/view'
 import { MermaidCodeMirror } from '@visimer/codemirror'
 import type { MermaidWysiwygEditor } from '@visimer/core'
 import { track } from './analytics'
+import { CYNEFIN_SAMPLE_CONFIG } from './sample-config'
 
 /** Sample diagrams + chrome shared by the inline demo and /playground. */
 
@@ -106,6 +107,21 @@ mode = "auto" ;`,
   flow team["Team"]
     task["Work"]@{ shape: task }
   end`,
+  zenuml: `zenuml
+  @Actor Alice as "Buyer"
+  Bob
+  Alice->Bob: Order
+  Bob->Alice: Ready`,
+  cynefin: `${CYNEFIN_SAMPLE_CONFIG}
+cynefin
+  complex
+    "Investigate"
+  clear
+    "Restart"`,
+  eventmodeling: `eventmodeling
+  tf 01 ui CartUI
+  tf 02 cmd AddItem
+  tf 03 evt ItemAdded`,
 }
 
 export const TYPE_LABELS = {
@@ -125,6 +141,9 @@ export const TYPE_LABELS = {
   venn: 'Venn',
   railroad: 'Railroad',
   agentflow: 'Agentflow',
+  zenuml: 'ZenUML',
+  cynefin: 'Cynefin',
+  eventmodeling: 'Event Modeling',
 } as const
 
 export type PresetKey = keyof typeof TYPE_LABELS

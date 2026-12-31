@@ -32,7 +32,7 @@ test('TreeView and JSON examples are discoverable and editable', async ({ page }
     await page.screenshot({ path: `${evidence}/support-desktop.png` })
     writeFileSync(`${evidence}/home.dom.txt`, await page.locator('body').innerText())
   }
-  const treeLink = page.getByRole('link', { name: /TreeView.*Partial editing.*Try it/ })
+  const treeLink = page.getByRole('link', { name: /TreeView.*Try it.*Partial editing/ })
   await expect(treeLink).toBeVisible()
   await treeLink.click()
   await expect(page.locator('svg [data-mw-entity]')).not.toHaveCount(0)
@@ -153,13 +153,45 @@ test('support cards stay readable and reachable on narrow screens', async ({ pag
     }).toBe(true)
     const grid = page.locator('.type-grid')
     await expect.poll(() => grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(2)
-    for (const name of ['Venn', 'Railroad', 'Agentflow']) {
-      const card = page.getByRole('link', { name: new RegExp(`${name}.*Partial editing.*Try it`) })
+    for (const name of ['Venn', 'Railroad', 'Agentflow', 'ZenUML', 'Cynefin', 'Event Modeling']) {
+      const card = page.getByRole('link', { name: new RegExp(`${name}.*Try it.*Partial editing`) })
       await card.scrollIntoViewIfNeeded()
       await expect(card).toBeVisible()
       await expect(card.locator('.type-detail')).toBeVisible()
       await expect.poll(() => card.locator('.type-detail').evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true)
       if (evidence) await page.screenshot({ path: `${evidence}/support-${name.toLowerCase()}-${width}.png` })
+    }
+  }
+})
+
+test('long support names do not overlap their try links', async ({ page }) => {
+  await page.goto('/')
+  for (const enlarged of [false, true]) {
+    if (enlarged) await page.locator('.type-grid, .type-grid *').evaluateAll(elements => {
+      const sizes = elements.map(el => [el, parseFloat(getComputedStyle(el).fontSize)] as const)
+      for (const [el, size] of sizes) (el as HTMLElement).style.fontSize = `${size * 2}px`
+    })
+    const card = page.getByRole('link', { name: /Event Modeling.*Partial editing/ })
+    await card.scrollIntoViewIfNeeded()
+    const name = await card.locator('.type-name').boundingBox()
+    const link = await card.locator('.type-try').boundingBox()
+    expect(name && link && (name.x + name.width <= link.x || link.x + link.width <= name.x || name.y + name.height <= link.y || link.y + link.height <= name.y)).toBe(true)
+    for (const tile of await page.locator('.type-grid .type-tile').all()) {
+      const title = await tile.locator('.type-name').boundingBox()
+      const bounds = await tile.boundingBox()
+      if (title && bounds) expect(title.x + title.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1)
+      const detail = tile.locator('.type-detail')
+      if (await detail.count()) expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    if (enlarged && evidence) await page.screenshot({ path: `${evidence}/support-text-zoom.png` })
+    if (enlarged) {
+      await page.setViewportSize({ width: 320, height: 844 })
+      await expect.poll(() => page.locator('.type-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(1)
+      await card.scrollIntoViewIfNeeded()
+      const title = await card.locator('.type-name').boundingBox()
+      const bounds = await card.boundingBox()
+      expect(title && bounds && title.x + title.width <= bounds.x + bounds.width + 1).toBe(true)
+      if (evidence) await page.screenshot({ path: `${evidence}/support-text-zoom-320.png` })
     }
   }
 })
@@ -696,4 +728,852 @@ test('Agentflow sample is keyboard-accessible on small screens', async ({ page }
     await expect(page.locator('.pg-hint-long')).not.toContainText('alt + drag to connect')
     if (evidence) await page.screenshot({ path: `${evidence}/agentflow-mobile-${width}.png` })
   }
+})
+
+test('ZenUML sample edits a participant and inserts a message', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: /ZenUML.*Partial editing/ }).click()
+  const canvas = page.locator('.site-demo-canvas')
+  const buyer = canvas.getByText('Buyer', { exact: true })
+  await expect(buyer).toBeVisible()
+  await expect(canvas.getByRole('img', { name: 'ZenUML diagram' })).toBeVisible()
+  await expect(page.locator('.pg-hint-long')).not.toContainText('alt + drag to connect')
+  if (evidence) await page.screenshot({ path: `${evidence}/zenuml-before.png` })
+  await pause(page)
+  await buyer.dblclick()
+  const input = canvas.locator('[contenteditable=true]')
+  await expect(input).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('Customer', { delay: evidence ? 160 : 0 })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.cm-content')).toContainText('Alice as "Customer"')
+  await pause(page)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(canvas.getByText('Buyer', { exact: true })).toBeVisible()
+  await page.evaluate(ms => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, ms))), PRESS_INTENT_MS)
+  await canvas.getByText('Order', { exact: true }).click()
+  await page.getByTitle('Add message after').click()
+  await expect(input).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('Purchase', { delay: evidence ? 160 : 0 })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.cm-content')).toContainText('Alice->Bob: Purchase')
+  await expect(canvas.getByText('Purchase', { exact: true })).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/zenuml-after.png` })
+  await pause(page)
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.cm-content')).not.toContainText('Purchase')
+  const darkFill = await canvas.getByText('Order', { exact: true }).evaluate(el => getComputedStyle(el).fill)
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'light')
+  await expect(canvas.getByText('Order', { exact: true })).toBeVisible()
+  await expect.poll(() => canvas.getByText('Order', { exact: true }).evaluate(el => getComputedStyle(el).fill)).not.toBe(darkFill)
+  if (evidence) await page.screenshot({ path: `${evidence}/zenuml-light.png` })
+})
+
+test('Cynefin sample edits a decision and adds in a domain', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: /Cynefin.*Partial editing/ }).click()
+  const canvas = page.locator('.site-demo-canvas')
+  await expect(canvas.getByText('Investigate', { exact: true })).toBeVisible()
+  await expect(canvas.getByRole('img', { name: 'Cynefin diagram' })).toBeVisible()
+  const badgeContrast = () => canvas.getByText('Investigate', { exact: true }).evaluate(text => {
+    const rect = text.parentElement!.querySelector('rect')!
+    const luminance = (element: Element) => {
+      const values = getComputedStyle(element).fill.match(/[\d.]+/g)!.map(Number)
+      if (values.length > 3 && values[3] < 1) throw Error('Translucent paint')
+      const rgb = values.slice(0, 3)
+      const channels = rgb.map(value => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+    }
+    const a = luminance(text), b = luminance(rect)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })
+  expect(await badgeContrast()).toBeGreaterThanOrEqual(4.5)
+  await expect(page.locator('.pg-hint-long')).not.toContainText('alt + drag to connect')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-before.png` })
+  await pause(page)
+  await canvas.getByText('Investigate', { exact: true }).dblclick()
+  const input = canvas.locator('[contenteditable=true]')
+  await expect(input).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('Observe', { delay: evidence ? 160 : 0 })
+  await expect(canvas.locator('svg').getByText('Observe', { exact: true })).toBeVisible()
+  await expect(canvas.getByRole('img', { name: 'Cynefin diagram' })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.cm-content')).toContainText('"Observe"')
+  await expect(input).toHaveCount(0)
+  await expect(canvas.locator('svg').getByText('Observe', { exact: true })).toBeVisible()
+  await pause(page)
+  await page.evaluate(ms => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, ms))), PRESS_INTENT_MS)
+  await canvas.getByText('Complex', { exact: true }).click()
+  await page.getByTitle('Add item in domain').click()
+  await expect(input).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('Probe', { delay: evidence ? 160 : 0 })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.cm-content')).toContainText('"Probe"')
+  await expect(canvas.getByText('Probe', { exact: true })).toBeVisible()
+  const probe = await canvas.getByText('Probe', { exact: true }).boundingBox()
+  const confusion = await canvas.getByText('Confusion', { exact: true }).boundingBox()
+  expect(probe && confusion && (probe.x + probe.width <= confusion.x || confusion.x + confusion.width <= probe.x || probe.y + probe.height <= confusion.y || confusion.y + confusion.height <= probe.y)).toBe(true)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-after.png` })
+  await pause(page)
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.cm-content')).toContainText('"Investigate"')
+  await expect(page.locator('.cm-content')).not.toContainText('Probe')
+  const darkFill = await canvas.getByText('Investigate', { exact: true }).evaluate(el => getComputedStyle(el).fill)
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'light')
+  await expect(canvas.getByText('Investigate', { exact: true })).toBeVisible()
+  await expect.poll(() => canvas.getByText('Investigate', { exact: true }).evaluate(el => getComputedStyle(el).fill)).not.toBe(darkFill)
+  expect(await badgeContrast()).toBeGreaterThanOrEqual(4.5)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-light.png` })
+})
+
+test('Event Modeling sample edits a frame and appends an independent frame', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: /Event Modeling.*Partial editing/ }).click()
+  const canvas = page.locator('.site-demo-canvas')
+  await expect(canvas.getByText('AddItem', { exact: true })).toBeVisible()
+  await expect(canvas.getByRole('img', { name: 'Event Modeling diagram' })).toBeVisible()
+  const contrast = () => canvas.locator('.mw-svg-host > svg').evaluate(svg => {
+    const luminance = (element: Element, prop: 'fill' | 'stroke' | 'backgroundColor') => {
+      const values = getComputedStyle(element)[prop].match(/[\d.]+/g)!.map(Number)
+      if (values.length > 3 && values[3] < 1) throw Error('Translucent paint')
+      const channels = values.map(value => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+    }
+    const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    const lane = svg.querySelector('g.em-swimlane')!
+    const frame = [...svg.querySelectorAll('g.em-box')].find(el => el.textContent?.includes('AddItem'))!
+    return {
+      lane: ratio(luminance(lane.querySelector('text')!, 'fill'), luminance(lane.querySelector('rect')!, 'fill')),
+      frame: ratio(luminance(frame.querySelector('text')!, 'fill'), luminance(frame.querySelector('rect')!, 'fill')),
+      arrow: ratio(luminance(svg.querySelector('path.em-relation')!, 'stroke'), luminance(lane.querySelector('rect')!, 'fill')),
+      gap: ratio(luminance(svg.querySelector('path.em-relation')!, 'stroke'), luminance(svg.closest('.site-demo-canvas')!, 'backgroundColor')),
+    }
+  })
+  expect((await contrast()).lane).toBeGreaterThanOrEqual(4.5)
+  expect((await contrast()).frame).toBeGreaterThanOrEqual(4.5)
+  expect((await contrast()).arrow).toBeGreaterThanOrEqual(3)
+  expect((await contrast()).gap).toBeGreaterThanOrEqual(3)
+  await expect(page.locator('.pg-hint-long')).not.toContainText('alt + drag to connect')
+  if (evidence) await page.screenshot({ path: `${evidence}/eventmodeling-before.png` })
+  await pause(page)
+  await canvas.getByText('AddItem', { exact: true }).dblclick()
+  const input = canvas.locator('[contenteditable=true]')
+  await expect(input).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('PlaceOrder', { delay: evidence ? 160 : 0 })
+  await expect(canvas.locator('svg').getByText('PlaceOrder', { exact: true })).toBeVisible()
+  await expect(canvas.getByRole('img', { name: 'Event Modeling diagram' })).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.cm-content')).toContainText('cmd PlaceOrder')
+  await expect(input).toHaveCount(0)
+  await expect(canvas.locator('svg').getByText('PlaceOrder', { exact: true })).toBeVisible()
+  await pause(page)
+  await page.evaluate(ms => new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, ms))), PRESS_INTENT_MS)
+  await canvas.getByText('ItemAdded', { exact: true }).click()
+  await page.getByTitle('Add independent frame').click()
+  for (const kind of ['command', 'event', 'view', 'screen', 'processor']) await expect(page.getByTitle(`Add independent ${kind}`)).toBeVisible()
+  await page.getByTitle('Add independent event').click()
+  await expect(input).toBeFocused()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('OrderPlaced', { delay: evidence ? 160 : 0 })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.cm-content')).toContainText('rf 04 evt OrderPlaced')
+  await page.getByTitle('Fit diagram').click()
+  await expect.poll(async () => {
+    const frame = await canvas.locator('g.em-box').filter({ hasText: 'OrderPlaced' }).boundingBox()
+    const bounds = await canvas.boundingBox()
+    return !!frame && !!bounds && frame.x >= bounds.x && frame.y >= bounds.y && frame.x + frame.width <= bounds.x + bounds.width && frame.y + frame.height <= bounds.y + bounds.height
+  }).toBe(true)
+  if (evidence) await page.screenshot({ path: `${evidence}/eventmodeling-after.png` })
+  await pause(page)
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.cm-content')).toContainText('cmd AddItem')
+  await expect(page.locator('.cm-content')).not.toContainText('OrderPlaced')
+  await expect(canvas.getByText('AddItem', { exact: true })).toBeVisible()
+  await expect(canvas.locator('svg').getByText('OrderPlaced', { exact: true })).toHaveCount(0)
+  await page.getByTitle('Fit diagram').click()
+  const darkSvg = await canvas.locator('.mw-svg-host > svg').elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'light')
+  await expect.poll(() => darkSvg!.evaluate(el => el.isConnected)).toBe(false)
+  await expect(canvas.getByText('AddItem', { exact: true })).toBeVisible()
+  expect((await contrast()).lane).toBeGreaterThanOrEqual(4.5)
+  expect((await contrast()).frame).toBeGreaterThanOrEqual(4.5)
+  expect((await contrast()).arrow).toBeGreaterThanOrEqual(3)
+  expect((await contrast()).gap).toBeGreaterThanOrEqual(3)
+  if (evidence) await page.screenshot({ path: `${evidence}/eventmodeling-light.png` })
+})
+
+for (const [name, label] of [['ZenUML', 'Order'], ['Cynefin', 'Investigate'], ['Event Modeling', 'AddItem']]) {
+  test(`${name} sample is keyboard-accessible on small screens`, async ({ page }) => {
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await page.goto('/playground')
+      await chooseSampleByKeyboard(page, name)
+      await expect(page.locator('.site-demo-canvas').getByText(label, { exact: true })).toBeVisible()
+      await expect(page.locator('.pg-hint-long')).not.toContainText('alt + drag to connect')
+      if (evidence) await page.screenshot({ path: `${evidence}/${name.toLowerCase().replace(' ', '')}-mobile-${width}.png` })
+    }
+  })
+}
+
+test('unnamed diagram previews follow pasted types without replacing an author title', async ({ page }) => {
+  await page.goto('/playground')
+  const code = page.locator('.cm-content')
+  await code.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('cynefin\n  complex\n    "Investigate"')
+  const canvas = page.locator('.site-demo-canvas')
+  await expect(canvas.getByRole('img', { name: 'Cynefin diagram' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('zenuml\n  Alice\n  Bob\n  Alice->Bob: Order')
+  await expect(canvas.getByRole('img', { name: 'ZenUML diagram' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('zenuml\n  accTitle: My sequence\n  Alice\n  Bob\n  Alice->Bob: Order')
+  await expect(canvas.getByRole('img', { name: 'My sequence' })).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('venn\n  title Original title\n  set A["Alpha"]')
+  await expect(canvas.getByRole('img', { name: 'Original title' })).toBeVisible()
+  await page.goto('/')
+  const inline = page.locator('#demo')
+  await inline.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('eventmodeling\n  tf 01 cmd Start')
+  await expect(inline.getByRole('img', { name: 'Event Modeling diagram' })).toBeVisible()
+})
+
+test('new examples refuse unsupported source on the site', async ({ page }) => {
+  await page.goto('/playground')
+  const code = page.locator('.cm-content')
+  const canvas = page.locator('.site-demo-canvas')
+  const replace = async (source: string) => {
+    await code.click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText(source)
+  }
+  await replace('zenuml\nAlice\nBob\nAlice.call() {\n  Bob->Alice: Nested\n}')
+  await expect(canvas.getByText('Nested', { exact: true })).toBeVisible()
+  await expect(canvas.locator('svg [data-mw-entity]')).toHaveCount(0)
+  await replace('cynefin\n  complex\n    "`**Ship**`"')
+  await expect(canvas.locator('.cynefinItemText').first()).toBeVisible()
+  await canvas.locator('.cynefinItemText').first().click()
+  await expect(page.getByTitle('Edit text', { exact: true })).toHaveCount(0)
+  await replace('eventmodeling\n tf 01 cmd First\n tf 02 evt Second\n data Detail {\n  value: 1\n}')
+  await canvas.getByText('Second', { exact: true }).click()
+  await expect(page.getByTitle('Rename identifier')).toHaveAttribute('aria-disabled', 'true')
+  await expect(page.getByTitle('Add independent frame')).toHaveAttribute('aria-disabled', 'true')
+})
+
+test('flowchart node names do not change the site theme', async ({ page }) => {
+  const fills: string[] = []
+  let prior: import('@playwright/test').ElementHandle<SVGElement | HTMLElement> | null = null
+  for (const id of ['Input', 'cynefin', 'eventmodeling']) {
+    const code = `%%{init: {"flowchart": {"curve":"linear"}}}%%\nflowchart LR\n  ${id}[Input] --> B`
+    await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+    await expect(page.locator('.cm-content')).toContainText(`${id}[Input]`)
+    if (prior) await expect.poll(() => prior!.evaluate(element => element.isConnected)).toBe(false)
+    const node = page.locator('.site-demo-canvas svg .node rect').first()
+    await expect(node).toBeVisible()
+    fills.push(await node.evaluate(element => getComputedStyle(element).fill))
+    prior = await page.locator('.site-demo-canvas .mw-svg-host > svg').elementHandle()
+  }
+  expect(fills[1]).toBe(fills[0])
+  expect(fills[2]).toBe(fills[0])
+})
+
+test('Cynefin layout-only directive keeps readable site colors', async ({ page }) => {
+  const code = '%%{init: {"cynefin": {"width":401,"showDomainDescriptions":false}}}%%\ncynefin\n  clear\n    "Restart"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const text = page.locator('.site-demo-canvas').getByText('Restart', { exact: true })
+  await expect(text).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-directive-observed.png` })
+  await expect(text).toHaveCSS('font-size', '16px')
+  await expect(text).toHaveCSS('fill', 'rgb(244, 248, 234)')
+  await expect(text.locator('..').locator('rect')).toHaveCSS('fill', 'rgb(68, 60, 41)')
+})
+
+test('Cynefin layout-only frontmatter keeps readable site colors', async ({ page }) => {
+  const code = '---\nconfig:\n  cynefin:\n    width: 401 # custom width\n    height: 300\n    showDomainDescriptions: false\n---\ncynefin\n  clear\n    "Restart"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const text = page.locator('.site-demo-canvas').getByText('Restart', { exact: true })
+  await expect(text).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-layout-observed.png` })
+  await expect(text).toHaveCSS('font-size', '16px')
+  await expect(text).toHaveCSS('fill', 'rgb(244, 248, 234)')
+  await expect(text.locator('..').locator('rect')).toHaveCSS('fill', 'rgb(68, 60, 41)')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-layout-dark.png` })
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(text).toHaveCSS('fill', 'rgb(28, 33, 22)')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-layout-light.png` })
+})
+
+test('authored Cynefin title remains legible on the other site skin', async ({ page }) => {
+  const code = '---\nconfig:\n  theme: dark\n---\ncynefin\n title Decisions\n complex\n  "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinTitle')).toBeVisible()
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'light')
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinTitle')).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-title-observed.png` })
+  await expect.poll(() => svg.evaluate(root => {
+    const pixel = (color: string) => {
+      if (!CSS.supports('color', color)) throw Error('Invalid title paint')
+      const context = document.createElement('canvas').getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      const values = Array.from(context.getImageData(0, 0, 1, 1).data)
+      if (values[3] !== 255) throw Error('Translucent title paint')
+      return values.slice(0, 3).map(value => {
+        const c = value / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+    }
+    const bg = getComputedStyle(root).backgroundColor === 'rgba(0, 0, 0, 0)' ? root.closest('.site-demo-canvas')! : root
+    const title = getComputedStyle(root.querySelector('.cynefinTitle')!)
+    const a = pixel(title.fill)
+    const b = pixel(title.paintOrder.includes('stroke') ? title.stroke : getComputedStyle(bg).backgroundColor)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })).toBeGreaterThanOrEqual(4.5)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-authored-title-light.png` })
+})
+
+test('dark Cynefin domain labels remain readable on light chrome', async ({ page }) => {
+  const code = '---\nconfig:\n  theme: dark\n---\ncynefin\n title Decisions\n complex\n  "Investigate"\n clear\n  "Restart"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinTitle')).toBeVisible()
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinDomainLabel[data-id="complex"]')).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-dark-domains.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+  await expect(svg.locator('.cynefinItemText').filter({ hasText: 'Restart' })).toHaveCSS('paint-order', /stroke/)
+  await expect(svg.locator('.cynefinItemText').filter({ hasText: 'Restart' })).toHaveCSS('stroke-width', '3px')
+  await expect(svg.locator('.cynefinItemText').filter({ hasText: 'Restart' })).toHaveCSS('stroke-opacity', '1')
+  await expect.poll(() => svg.evaluate(root => {
+    const rgba = (color: string) => {
+      if (!CSS.supports('color', color)) throw Error('Invalid paint')
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+    }
+    const lum = (rgb: number[]) => rgb.map(value => {
+      const c = value / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+    const blend = (a: number[], b: number[], alpha: number) => a.slice(0, 3).map((v, i) => v * alpha + b[i] * (1 - alpha))
+    const svgBg = rgba(getComputedStyle(root).backgroundColor)
+    const canvas = rgba(getComputedStyle(root.closest('.site-demo-canvas')!).backgroundColor)
+    const base = blend(svgBg, canvas, svgBg[3] / 255)
+    const domain = root.querySelector('.cynefinDomain[data-id="complex"]')!
+    const paint = rgba(getComputedStyle(domain).fill)
+    const bg = blend(paint, base, paint[3] / 255 * Number(getComputedStyle(domain).fillOpacity))
+    const text = getComputedStyle(root.querySelector('.cynefinDomainLabel[data-id="complex"]')!)
+    const ink = rgba(text.fill)
+    const a = lum(blend(ink, bg, ink[3] / 255)), c = lum(bg)
+    const restart = [...root.querySelectorAll('.cynefinItemText')].find(element => element.textContent === 'Restart')!
+    const badge = restart.parentElement!.querySelector('rect')!
+    const clear = root.querySelector('.cynefinDomain[data-id="clear"]')!
+    const clearPaint = rgba(getComputedStyle(clear).fill)
+    const clearBg = blend(clearPaint, base, clearPaint[3] / 255 * Number(getComputedStyle(clear).fillOpacity))
+    const badgePaint = rgba(getComputedStyle(badge).fill)
+    const badgeBg = blend(badgePaint, clearBg, badgePaint[3] / 255 * Number(getComputedStyle(badge).fillOpacity))
+    const restartStyle = getComputedStyle(restart), restartInk = rgba(restartStyle.fill), restartOutline = rgba(restartStyle.stroke)
+    const d = lum(blend(restartInk, restartOutline, restartInk[3] / 255)), e = lum(restartOutline.slice(0, 3)), f = lum(badgeBg)
+    return restartStyle.paintOrder.includes('stroke') && restartOutline[3] === 255 &&
+      (Math.max(a, c) + 0.05) / (Math.min(a, c) + 0.05) >= 4.5 &&
+      (Math.max(d, e) + 0.05) / (Math.min(d, e) + 0.05) >= 4.5 &&
+      (Math.max(e, f) + 0.05) / (Math.min(e, f) + 0.05) >= 3
+  })).toBe(true)
+  const lightDrawing = await svg.elementHandle()
+  await page.getByRole('button', { name: /Light/ }).click()
+  await expect.poll(() => lightDrawing!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinDomainLabel[data-id="complex"]')).not.toHaveCSS('paint-order', /stroke/)
+})
+
+test('authored Cynefin transitions stay visible on light chrome', async ({ page }) => {
+  const code = '---\nconfig:\n  cynefin:\n    showDomainDescriptions: false\n  themeVariables:\n    cynefinComplexBg: "#000000"\n    cynefinComplicatedBg: "#000000"\n    cynefinChaoticBg: "#000000"\n    cynefinClearBg: "#000000"\n    cynefinConfusionBg: "#000000"\n    cynefinLabelColor: "#FFFFFF"\n    cynefinTextColor: "#000000"\n    cynefinArrowColor: "#000000"\n    cynefinBoundaryColor: "#000000"\n    cynefinCliffColor: "#000000"\n---\ncynefin\n complicated\n complex\n complicated --> complex : "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-transition.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(svg.locator('.cynefinArrowLine')).toHaveCSS('stroke', 'rgb(0, 0, 0)')
+  await expect(svg.locator('.cynefinArrowHead')).toHaveCSS('fill', 'rgb(0, 0, 0)')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveCSS('fill', 'rgb(0, 0, 0)')
+})
+
+test('plain built-in Cynefin dark theme keeps its native backdrop on light chrome', async ({ page }) => {
+  const code = '---\nconfig:\n  cynefin:\n    theme: dark\n    showDomainDescriptions: false\n---\ncynefin\n complicated\n complex\n complicated --> complex : "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-native-transition.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+  await expect(svg.locator('.cynefinArrowLine')).toHaveCSS('stroke', 'rgb(232, 233, 247)')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveCSS('fill', 'rgb(232, 233, 247)')
+  const ratios = await svg.evaluate(root => {
+    const rgba = (color: string) => {
+      if (!CSS.supports('color', color)) throw Error('Invalid transition paint')
+      const ctx = document.createElement('canvas').getContext('2d')!
+      ctx.fillStyle = color
+      ctx.fillRect(0, 0, 1, 1)
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data)
+    }
+    const lum = (rgb: number[]) => rgb.slice(0, 3).map(value => {
+      const c = value / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+    const base = rgba(getComputedStyle(root).backgroundColor)
+    const arrow = rgba(getComputedStyle(root.querySelector('.cynefinArrowLine')!).stroke)
+    const head = rgba(getComputedStyle(root.querySelector('.cynefinArrowHead')!).fill)
+    const caption = rgba(getComputedStyle(root.querySelector('.cynefinArrowLabel')!).fill)
+    if (base[3] !== 255 || arrow[3] !== 255 || head[3] !== 255 || caption[3] !== 255) throw Error('Translucent transition paint')
+    return ['complex', 'complicated'].map(id => {
+      const shape = root.querySelector(`.cynefinDomain[data-id="${id}"]`)!
+      const fill = rgba(getComputedStyle(shape).fill)
+      const opacity = fill[3] / 255 * Number(getComputedStyle(shape).fillOpacity)
+      const bg = fill.slice(0, 3).map((value, i) => value * opacity + base[i] * (1 - opacity))
+      const ratio = (ink: number[]) => {
+        const a = lum(ink), b = lum(bg)
+        return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+      }
+      return { arrow: ratio(arrow), head: ratio(head), caption: ratio(caption) }
+    })
+  })
+  for (const ratio of ratios) {
+    expect(ratio.arrow).toBeGreaterThanOrEqual(3)
+    expect(ratio.head).toBeGreaterThanOrEqual(3)
+    expect(ratio.caption).toBeGreaterThanOrEqual(4.5)
+  }
+  await page.getByRole('button', { name: /Samples/ }).click()
+  await page.getByRole('button', { name: 'Flowchart', exact: true }).click()
+  await expect(svg).not.toHaveAttribute('aria-roledescription', 'cynefin')
+  await expect(svg).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText(code)
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+})
+
+test('Cynefin auto theme follows the active system choice and returns', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  const code = '---\nconfig:\n  theme: auto\n---\ncynefin\n complex\n  "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.getByText('Investigate', { exact: true })).toBeVisible()
+  const prior = await svg.elementHandle()
+  const light = 'rgb(255, 255, 255)'
+  await expect(svg).toHaveCSS('background-color', light)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+  expect(await prior!.evaluate(element => element.isConnected)).toBe(true)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(svg).toHaveCSS('background-color', light)
+})
+
+test('scoped Cynefin theme wins over a later global directive', async ({ page }) => {
+  const code = '---\nconfig:\n  cynefin:\n    theme: dark\n    seed: 1\n    useMaxWidth: false\n    showDomainDescriptions: false\n---\n%%{init: {"theme":"default"}}%%\ncynefin\n complicated\n complex\n complicated --> complex : "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-mixed-theme.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+  await expect(svg.locator('.cynefinArrowLine')).toHaveCSS('stroke', 'rgb(232, 233, 247)')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveCSS('fill', 'rgb(232, 233, 247)')
+})
+
+test('null theme settings do not suppress a valid Cynefin theme', async ({ page }) => {
+  const code = '%%{init: {"theme":null,"cynefin":{"theme":"dark","showDomainDescriptions":false}}}%%\ncynefin\n complicated\n complex\n complicated --> complex : "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-null-theme.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+  await expect(svg.locator('.cynefinArrowLine')).toHaveCSS('stroke', 'rgb(232, 233, 247)')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveCSS('fill', 'rgb(232, 233, 247)')
+  const drawing = await svg.elementHandle()
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('%%{init: {"theme":"dark","cynefin":null}}%%\ncynefin\n complicated\n complex\n complicated --> complex : "Inspect"')
+  await expect.poll(() => drawing!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Inspect')
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+})
+
+test('legacy null config alias follows Mermaid Cynefin theme merging', async ({ page }) => {
+  const code = '%%{init: {"theme":"dark","cynefin":{"theme":"default"},"config":null}}%%\ncynefin\n complicated\n complex\n complicated --> complex : "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinArrowLabel')).toHaveText('Investigate')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-alias-theme.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+  await expect(svg.locator('.cynefinArrowLine')).toHaveCSS('stroke', 'rgb(232, 233, 247)')
+})
+
+test('a retained custom Cynefin drawing does not inherit a failed source backdrop', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  const code = '---\nconfig:\n  themeVariables:\n    cynefinComplexBg: "#123456"\n---\ncynefin\n complex\n  "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.getByText('Investigate', { exact: true })).toBeVisible()
+  const prior = await svg.elementHandle()
+  await expect(svg).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  const source = page.locator('.cm-content')
+  await source.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('---\nconfig:\n  theme: dark\n---\ncynefin\n !invalid!')
+  await expect(page.getByText(/render error:/)).toBeVisible()
+  expect(await prior!.evaluate(element => element.isConnected)).toBe(true)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(svg).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+})
+
+test('system theme changes do not reveal a label during inline editing', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  const code = '---\nconfig:\n  theme: dark\n---\ncynefin\n clear\n  "Restart"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  const label = svg.getByText('Restart', { exact: true })
+  await expect(label).toBeVisible()
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(element => element.isConnected)).toBe(false)
+  await expect(label).toHaveCSS('paint-order', /stroke/)
+  await label.dblclick()
+  const editor = page.locator('.site-demo-canvas [contenteditable=true]')
+  await expect(editor).toBeFocused()
+  await expect(label).toHaveCSS('visibility', 'hidden')
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-edit-before-media.png` })
+  await pause(page)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(label).toHaveCSS('visibility', 'hidden')
+  await expect(editor).toBeFocused()
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-edit-after-media.png` })
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('Queued', { delay: evidence ? 160 : 0 })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.cm-content')).toContainText('Queued')
+  await pause(page)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect(page.locator('.cm-content')).not.toContainText('Queued')
+  await expect(page.locator('.cm-content')).toContainText('Restart')
+  await expect(svg.getByText('Restart', { exact: true })).toBeVisible()
+  await pause(page)
+})
+
+for (const width of [320, 390]) test(`native dark Cynefin labels remain reachable at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 })
+  const code = '---\nconfig:\n  theme: dark\n  cynefin:\n    width: 400\n    height: 300\n    showDomainDescriptions: false\n---\ncynefin\n complex\n  "Investigate"\n clear\n  "Restart"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.getByText('Restart', { exact: true })).toBeVisible()
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  const label = svg.locator('.cynefinDomainLabel[data-id="complex"]')
+  await expect(label).toBeVisible()
+  const box = await label.boundingBox(), canvas = await page.locator('.site-demo-canvas').boundingBox()
+  expect(box && canvas && box.x >= canvas.x && box.y >= canvas.y && box.x + box.width <= canvas.x + canvas.width && box.y + box.height <= canvas.y + canvas.height).toBe(true)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-dark-mobile-${width}.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgb(19, 20, 31)')
+  await expect(label).not.toHaveCSS('paint-order', /stroke/)
+  await expect(svg.getByText('Restart', { exact: true })).toHaveCSS('paint-order', /stroke/)
+})
+
+test('Cynefin confusion and overflow do not change the diagram background', async ({ page }) => {
+  const code = '---\nconfig:\n  cynefin:\n    showDomainDescriptions: false\n  themeVariables:\n    cynefinComplexBg: "#797979"\n    cynefinComplicatedBg: "#797979"\n    cynefinChaoticBg: "#797979"\n    cynefinClearBg: "#797979"\n    cynefinConfusionBg: "#797979"\n    cynefinLabelColor: "#FFFFFF"\n    cynefinTextColor: "#FFFFFF"\n---\ncynefin\n confusion\n  "One"\n  "Two"\n  "Three"\n  "Four"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinItemOverflow')).toHaveCount(1)
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  await expect(svg.locator('.cynefinItemOverflow')).toHaveCount(1)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-confusion.png` })
+  await expect(svg).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(svg.locator('.cynefinItemText')).toHaveCount(4)
+  await expect(svg.locator('.cynefinItemText').first()).toHaveCSS('paint-order', /stroke/)
+  await expect(svg.locator('.cynefinItemText').last()).toHaveCSS('paint-order', /stroke/)
+})
+
+test('malformed metadata leaves the source editor usable', async ({ page }) => {
+  const code = '---\ntitle: {toString: 1}\n---\ncynefin\n complex\n  "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const source = page.locator('.cm-content')
+  if (evidence) await page.screenshot({ path: `${evidence}/metadata-error-observed.png` })
+  await expect(source).toContainText('toString')
+  if (evidence) await page.screenshot({ path: `${evidence}/metadata-error-observed.png` })
+  await source.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('cynefin\n complex\n  "Recovered"')
+  await expect(page.locator('.site-demo-canvas').getByText('Recovered', { exact: true })).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/metadata-recovered.png` })
+})
+
+test('authored Cynefin nested colors survive site skins', async ({ page }) => {
+  const open = async (code: string) => page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  await open('---\n---\nconfig:\n  cynefin:\n    showDomainDescriptions: false\n  themeVariables:\n    cynefin:\n      complexBg: "#123456"\n      textColor: "#F4F8EA"\n      itemFontSize: 20\n---\ncynefin\n  complex\n    "Investigate"')
+  const canvas = page.locator('.site-demo-canvas')
+  const text = canvas.getByText('Investigate', { exact: true })
+  const badge = text.locator('..').locator('rect')
+  await expect(badge).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/authored-cynefin-before-check.png` })
+  await expect(badge).toHaveCSS('fill', 'rgb(18, 52, 86)')
+  await expect(text).toHaveCSS('fill', 'rgb(244, 248, 234)')
+  await expect(text).toHaveCSS('font-size', '20px')
+  const prior = await canvas.locator('.mw-svg-host > svg').elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'light')
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  await expect(badge).toHaveCSS('fill', 'rgb(18, 52, 86)')
+  await expect(text).toHaveCSS('fill', 'rgb(244, 248, 234)')
+  await expect(text).toHaveCSS('font-size', '20px')
+  if (evidence) await page.screenshot({ path: `${evidence}/authored-cynefin-light.png` })
+  await page.getByRole('button', { name: /Light/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'dark')
+  await page.getByRole('button', { name: /Samples/ }).click()
+  await page.getByRole('button', { name: 'Cynefin', exact: true }).click()
+  await expect(badge).toHaveCSS('fill', 'rgb(38, 61, 45)')
+  await page.locator('.cm-content').click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('---\nconfig:\n  themeVariables:\n    cynefin:\n      complexBg: "#123456"\n---\ncynefin\n  complex\n    "Investigate"')
+  await expect(badge).toHaveCSS('fill', 'rgb(18, 52, 86)')
+})
+
+test('indented Cynefin frontmatter after a comment preserves authored colors', async ({ page }) => {
+  const code = '\n%% notes\n  ---\n  config:\n    themeVariables:\n      cynefin:\n        complexBg: "#123456"\n        itemFontSize: 20\n  ---\ncynefin\n complex\n  "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const text = page.locator('.site-demo-canvas').getByText('Investigate', { exact: true })
+  await expect(text).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-prefixed-observed.png` })
+  await expect(text.locator('..').locator('rect')).toHaveCSS('fill', 'rgb(18, 52, 86)')
+  await expect(text).toHaveCSS('font-size', '20px')
+})
+
+test('scoped Event Modeling dark theme preserves its lane labels', async ({ page }) => {
+  const code = '---\nconfig:\n  eventmodeling:\n    theme: dark\n---\neventmodeling\n tf 01 cmd AddItem\n tf 02 evt ItemAdded'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  const lane = svg.locator('g.em-swimlane').first()
+  await expect(svg.getByText('AddItem', { exact: true })).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/event-scoped-observed.png` })
+  await expect(lane.locator('rect')).toHaveCSS('fill', 'rgb(25, 26, 40)')
+  const contrast = await lane.evaluate(root => {
+    const luminance = (element: Element) => {
+      const color = getComputedStyle(element).fill
+      if (!CSS.supports('color', color)) throw Error('Invalid lane paint')
+      const context = document.createElement('canvas').getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      const values = Array.from(context.getImageData(0, 0, 1, 1).data)
+      if (values[3] !== 255) throw Error('Translucent lane paint')
+      return values.slice(0, 3).map(value => {
+        const c = value / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+    }
+    const a = luminance(root.querySelector('text')!), b = luminance(root.querySelector('rect')!)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })
+  expect(contrast).toBeGreaterThanOrEqual(4.5)
+})
+
+for (const [name, color] of [['translucent', '#FFFFFFCC'], ['gray', '#888888']]) test(`Cynefin ${name} title protection does not repaint authored quadrants`, async ({ page }) => {
+  const code = `---\nconfig:\n  themeVariables:\n    cynefinLabelColor: "${color}"\n    cynefinComplexBg: "#F0F0F0"\n    cynefinTextColor: "#606060"\n---\ncynefin\n title Decisions\n complex\n  "Investigate"`
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinTitle')).toBeVisible()
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'light')
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-title-${name}-observed.png` })
+  await expect(svg.locator('.cynefinTitle')).toHaveCSS('paint-order', /stroke/)
+  await expect(svg.locator('.cynefinTitle')).toHaveCSS('stroke-width', '3px')
+  await expect(svg.locator('.cynefinTitle')).toHaveCSS('stroke-opacity', '1')
+  await expect(svg.locator('.cynefinTitle')).toHaveCSS('fill', name === 'gray' ? 'rgb(136, 136, 136)' : 'rgba(255, 255, 255, 0.8)')
+  await expect(svg).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(svg.locator('.cynefinDomain[data-id="complex"]')).toHaveCSS('fill', 'rgb(240, 240, 240)')
+  const ratio = await svg.evaluate(root => {
+    const pixel = (color: string) => {
+      if (!CSS.supports('color', color)) throw Error('Invalid title paint')
+      const context = document.createElement('canvas').getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      return Array.from(context.getImageData(0, 0, 1, 1).data)
+    }
+    const ink = pixel(getComputedStyle(root.querySelector('.cynefinTitle')!).fill)
+    const background = pixel(getComputedStyle(root.querySelector('.cynefinTitle')!).stroke)
+    if (!ink[3] || background[3] !== 255) throw Error('Invisible title or backdrop')
+    const luminance = (rgb: number[]) => rgb.map(value => {
+      const c = value / 255
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+    const alpha = ink[3] / 255
+    const a = luminance(ink.slice(0, 3).map((value, i) => value * alpha + background[i] * (1 - alpha)))
+    const b = luminance(background.slice(0, 3))
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })
+  expect(ratio).toBeGreaterThanOrEqual(4.5)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-title-${name}.png` })
+})
+
+test('a very faint Cynefin title is not given a weaker backdrop', async ({ page }) => {
+  const code = '---\nconfig:\n  themeVariables:\n    cynefinLabelColor: "#FFFFFF33"\n---\ncynefin\n title Decisions\n complex\n  "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  const title = svg.locator('.cynefinTitle')
+  await expect(title).toBeVisible()
+  await expect(svg).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+  await expect(title).not.toHaveCSS('paint-order', /stroke/)
+})
+
+test('compact Cynefin titles do not receive a rectangular overlay', async ({ page }) => {
+  const code = '---\nconfig:\n  cynefin:\n    padding: 0\n    boundaryAmplitude: 0\n  themeVariables:\n    cynefinLabelColor: "#FFFFFF"\n---\ncynefin\n title Decisions\n complex\n  "Investigate"'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.locator('.cynefinTitle')).toBeVisible()
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-compact-observed.png` })
+  const boundary = svg.locator('.cynefinBoundary').first()
+  await expect(boundary).toHaveAttribute('d', /^M/)
+  await expect(boundary).not.toHaveCSS('stroke', 'none')
+  await expect(svg.locator('.site-cynefin-title-backdrop')).toHaveCount(0)
+  await expect(svg.locator('.cynefinTitle')).toHaveCSS('paint-order', /stroke/)
+  if (evidence) await page.screenshot({ path: `${evidence}/cynefin-compact.png` })
+})
+
+test('authored Event Modeling dark theme remains readable', async ({ page }) => {
+  const canvas = page.locator('.site-demo-canvas')
+  const open = async (code: string) => page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  await open('---\nconfig:\n  theme: dark\n---\neventmodeling\n  tf 01 cmd AddItem\n  tf 02 evt ItemAdded')
+  const svg = canvas.locator('.mw-svg-host > svg')
+  await expect(svg.getByText('AddItem', { exact: true })).toBeVisible()
+  if (evidence) await page.screenshot({ path: `${evidence}/authored-event-before-check.png` })
+  const contrast = () => svg.evaluate(root => {
+    const lum = (el: Element, prop: 'fill' | 'stroke' | 'backgroundColor') => {
+      const v = getComputedStyle(el)[prop].match(/[\d.]+/g)!.map(Number)
+      if (v.length > 3 && v[3] < 1) throw Error('Translucent paint')
+      const c = v.slice(0, 3).map(x => { x /= 255; return x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 })
+      return c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722
+    }
+    const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+    const lane = root.querySelector('g.em-swimlane')!
+    const background = getComputedStyle(root).backgroundColor === 'rgba(0, 0, 0, 0)' ? root.closest('.site-demo-canvas')! : root
+    return { label: ratio(lum(lane.querySelector('text')!, 'fill'), lum(lane.querySelector('rect')!, 'fill')), arrow: ratio(lum(root.querySelector('path.em-relation')!, 'stroke'), lum(lane.querySelector('rect')!, 'fill')), gap: ratio(lum(root.querySelector('path.em-relation')!, 'stroke'), lum(background, 'backgroundColor')) }
+  })
+  expect((await contrast()).label).toBeGreaterThanOrEqual(4.5)
+  expect((await contrast()).arrow).toBeGreaterThanOrEqual(3)
+  expect((await contrast()).gap).toBeGreaterThanOrEqual(3)
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  expect((await contrast()).label).toBeGreaterThanOrEqual(4.5)
+  expect((await contrast()).arrow).toBeGreaterThanOrEqual(3)
+  expect((await contrast()).gap).toBeGreaterThanOrEqual(3)
+  if (evidence) await page.screenshot({ path: `${evidence}/authored-event-light.png` })
+})
+
+test('Event Modeling classic-dark connections remain visible across the gap', async ({ page }) => {
+  const code = '---\nconfig:\n  theme: classic-dark\n---\neventmodeling\n  tf 01 cmd AddItem\n  tf 02 evt ItemAdded'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.getByText('AddItem', { exact: true })).toBeVisible()
+  const prior = await svg.elementHandle()
+  await page.getByRole('button', { name: /Dark/ }).click()
+  await expect(page.locator('.visimer-playground')).toHaveAttribute('data-skin', 'light')
+  await expect.poll(() => prior!.evaluate(el => el.isConnected)).toBe(false)
+  if (evidence) await page.screenshot({ path: `${evidence}/event-gap-observed.png` })
+  await expect.poll(() => svg.evaluate(root => {
+    const lum = (color: string) => {
+      if (!CSS.supports('color', color)) throw Error('Invalid connection paint')
+      const context = document.createElement('canvas').getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      const values = Array.from(context.getImageData(0, 0, 1, 1).data)
+      if (values[3] !== 255) throw Error('Translucent connection paint')
+      return values.slice(0, 3).map(value => {
+        const c = value / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+    }
+    const bg = getComputedStyle(root).backgroundColor === 'rgba(0, 0, 0, 0)' ? root.closest('.site-demo-canvas')! : root
+    const a = lum(getComputedStyle(root.querySelector('path.em-relation')!).stroke)
+    const b = lum(getComputedStyle(bg).backgroundColor)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })).toBeGreaterThanOrEqual(3)
+  if (evidence) await page.screenshot({ path: `${evidence}/event-classic-dark-light.png` })
+})
+
+test('Event Modeling auto theme refreshes the retained SVG gap', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  const code = '---\nconfig:\n  theme: auto\n---\neventmodeling\n  tf 01 cmd AddItem\n  tf 02 evt ItemAdded'
+  await page.goto(`/playground#code=${Buffer.from(code).toString('base64url')}`)
+  const svg = page.locator('.site-demo-canvas .mw-svg-host > svg')
+  await expect(svg.getByText('AddItem', { exact: true })).toBeVisible()
+  const original = await svg.elementHandle()
+  const arrow = svg.locator('path.em-relation')
+  const previous = await arrow.evaluate(el => getComputedStyle(el).stroke)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect.poll(() => arrow.evaluate(el => getComputedStyle(el).stroke)).not.toBe(previous)
+  await expect.poll(() => svg.evaluate(root => {
+    const lum = (color: string) => {
+      if (!CSS.supports('color', color)) throw Error('Invalid connection paint')
+      const context = document.createElement('canvas').getContext('2d')!
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      const values = Array.from(context.getImageData(0, 0, 1, 1).data)
+      if (values[3] !== 255) throw Error('Translucent connection paint')
+      return values.slice(0, 3).map(value => {
+        const c = value / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      }).reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+    }
+    const bg = getComputedStyle(root).backgroundColor === 'rgba(0, 0, 0, 0)' ? root.closest('.site-demo-canvas')! : root
+    const a = lum(getComputedStyle(root.querySelector('path.em-relation')!).stroke)
+    const b = lum(getComputedStyle(bg).backgroundColor)
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+  })).toBeGreaterThanOrEqual(3)
+  expect(await original!.evaluate(el => el.isConnected)).toBe(true)
 })

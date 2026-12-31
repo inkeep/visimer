@@ -272,6 +272,9 @@ importers:
       '@lezer/highlight':
         specifier: ^1.2.3
         version: 1.2.3
+      '@mermaid-js/core':
+        specifier: 13.0.0
+        version: 13.0.0
       '@mermaid-js/plugin-hand-drawn':
         specifier: 13.0.0
         version: 13.0.0(@mermaid-js/core@13.0.0)
