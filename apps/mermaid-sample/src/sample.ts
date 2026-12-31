@@ -67,8 +67,11 @@ export function sample(mount: Mount, version?: HTMLSelectElement) {
       const { flowchart, state, classGraph, er, sequence, lineItems } = editor.result
       const major = Number(version?.value.split('.')[0])
       const lineConnect = (lineItems?.typeId === 'usecase' && major >= 12) || (lineItems?.typeId === 'c4beta' && major >= 13)
-      connect.disabled = !(flowchart || state || classGraph || er || lineConnect)
-      if (connect.disabled && connect.getAttribute('aria-pressed') === 'true') setConnect(false)
+      connect.disabled = !((flowchart && editor.result.typeInfo?.id !== 'agentflow') || state || classGraph || er || lineConnect)
+      if (connect.disabled && connect.getAttribute('aria-pressed') === 'true') {
+        if (editor.result.typeInfo?.id === 'agentflow') connect.setAttribute('aria-pressed', 'false')
+        else setConnect(false)
+      }
       hint.textContent = 'Click to select · Double-click to rename · Drag the background to pan'
       if (!connect.disabled) hint.append(' · Alt-drag to connect')
       if (sequence) hint.append(' · Drag messages to reorder')

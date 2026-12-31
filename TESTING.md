@@ -71,6 +71,13 @@ The playground doubles as a manual harness for its bundled samples. Other diagra
 
 ## Running
 
+The Agentflow browser fixture in `tests/browser/agentflow.spec.ts` uses the
+real Mermaid 12 and 13 renderers, with version-gated headers. It checks a
+task label, typed branch label, nested-flow insertion, undo and read-only
+behavior. Unit tests cover preserved metadata, connector labels, typed edges,
+external replacement and conservative refusal of `global` containment.
+Run the focused browser fixture with `corepack pnpm exec playwright test --config tests/browser/playwright.config.ts tests/browser/agentflow.spec.ts`.
+
 The swimlane browser fixture in `tests/browser/swimlane.spec.ts` exercises
 `swimlane-beta` on Mermaid 11.16 and later and Mermaid 12, and both `swimlane` and `swimlane-beta` on
 Mermaid 13. It checks lane and handoff labels, a nested box, lane-scoped step

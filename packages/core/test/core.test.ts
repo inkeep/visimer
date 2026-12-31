@@ -22,6 +22,7 @@ describe('generic CST', () => {
     const headers: Record<string, string> = {
       flowchart: 'flowchart LR',
       swimlane: 'swimlane-beta LR',
+      agentflow: 'agentflow-beta LR',
       sequence: 'sequenceDiagram',
       class: 'classDiagram',
       state: 'stateDiagram-v2',

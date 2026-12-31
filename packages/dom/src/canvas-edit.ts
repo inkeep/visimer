@@ -77,6 +77,11 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     const next = ids.get(prefix + ':' + id)
     return next?.startsWith(prefix + ':') ? next.slice(prefix.length + 1) : null
   }
+  if (op.type === 'agentflow.addTask') {
+    if (change.origin === 'external') return null
+    const flow = named('subgraph', op.flow)
+    return flow === null ? null : { ...op, flow }
+  }
   const row = (index: number, allowCellChange = false) => {
     const line = before.lines[index]
     if (!line || change.edits.some(e => e.start <= line.start && e.end >= line.end && !e.text)) return

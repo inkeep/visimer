@@ -638,9 +638,21 @@ function flowChainEnd(line: LineInfo): number | null {
   return parser.parseChain(true) ? parser.pos : null
 }
 
-export function parseFlowStatement(line: LineInfo): FlowStmt {
+export function parseFlowStatement(line: LineInfo, agentflow = false): FlowStmt {
   const t = line.text.trim()
   const lineIndex = line.index
+
+  if (agentflow && /^flow\b/.test(t)) {
+    const match = /^(\s*)flow[ \t]+([A-Za-z_][\w-]*)(?:[ \t]*\[(?:"([^"\n]*)"|([^\]\n]*))\])?(?:[ \t]*@\{[^\n]*\})?[ \t]*$/.exec(line.text.replace(/\r$/, ''))
+    if (!match) return { kind: 'unknown', lineIndex, ids: [], idsSpan: null }
+    const title = match[3] ?? match[4] ?? null
+    const titleStart = title === null ? -1 : line.text.indexOf('[', match[1].length) + 1 + (match[3] !== undefined ? 1 : 0)
+    return { kind: 'subgraphOpen', lineIndex, id: match[2], title, titleSpan: titleStart < 0 ? null : { start: line.start + titleStart, end: line.start + titleStart + title!.length } }
+  }
+  if (agentflow && /^connector\s+/.test(t)) {
+    const text = line.text.replace(/^(\s*)connector(?=\s)/, (_, indent: string) => indent + ' '.repeat(9))
+    return parseFlowStatement({ ...line, text })
+  }
 
   if (ACCESSIBLE_TEXT.test(t)) return { kind: 'metadata', lineIndex, ids: [], idsSpan: null }
   if (/^end\s*(?:;\s*)?$/.test(t)) return { kind: 'end', lineIndex, ids: [], idsSpan: null }
@@ -713,7 +725,7 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
 
 /** Parse the flowchart header, returning direction info. */
 export function parseFlowHeader(line: LineInfo): { keyword: string; direction: string | null; directionSpan: Span | null } {
-  const m = /^(\s*)(flowchart(?:-elk)?|graph|swimlane(?:-beta)?)(\s+)?(TB|TD|BT|RL|LR)?/.exec(line.text)
+  const m = /^(\s*)(flowchart(?:-elk)?|graph|swimlane(?:-beta)?|agentflow(?:-beta)?)(\s+)?(TB|TD|BT|RL|LR)?/.exec(line.text)
   if (!m) return { keyword: 'flowchart', direction: null, directionSpan: null }
   const keyword = m[2]
   const direction = m[4] ?? null

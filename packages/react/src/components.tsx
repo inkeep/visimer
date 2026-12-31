@@ -22,10 +22,10 @@ function useCanvas(open: () => OpenCanvas | undefined, deps: readonly unknown[])
   useCommitEffect(() => {
     const canvas = open()
     if (!canvas) return
-    if (tool.current) canvas.view.setTool(tool.current)
     canvas.view.on('toolChange', next => {
       tool.current = next
     })
+    if (tool.current) canvas.view.setTool(tool.current)
     opened.current = canvas
     if (mounted.current) runEffects({})
     return () => {

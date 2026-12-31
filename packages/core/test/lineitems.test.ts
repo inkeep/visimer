@@ -12,7 +12,7 @@ describe('line-item types', () => {
   })
 
   it('covers every registered type that lacks a dedicated graph', () => {
-    const dedicated = new Set(['flowchart', 'swimlane', 'sequence', 'state', 'class', 'er', 'pie', 'gantt', 'zenuml', 'json', 'yaml', 'railroad'])
+    const dedicated = new Set(['flowchart', 'swimlane', 'agentflow', 'sequence', 'state', 'class', 'er', 'pie', 'gantt', 'zenuml', 'json', 'yaml', 'railroad'])
     for (const t of DIAGRAM_TYPES) {
       if (dedicated.has(t.id)) continue
       expect(LINE_ITEM_CONFIGS[t.id], t.id).toBeTruthy()

@@ -40,6 +40,7 @@ export const DIAGRAM_TYPES: DiagramTypeInfo[] = [
   { id: 'radar', name: 'Radar', match: /^radar(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/radar.html` },
   { id: 'treemap', name: 'Treemap', match: /^treemap(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/treemap.html` },
   { id: 'swimlane', name: 'Swimlane', match: /^swimlane(?:-beta)?(?=\s|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/swimlanes.html` },
+  { id: 'agentflow', name: 'Agentflow', match: /^agentflow(?:-beta)?(?=\s|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/agentflow.html` },
   { id: 'json', name: 'JSON', match: /^json(?:-beta)?\s*(?:%%.*)?$/, capability: 'edit', docsUrl: `${DOCS}/syntax/json.html` },
   { id: 'yaml', name: 'YAML', match: /^yaml(?:-beta)?\s*(?:%%.*)?$/, capability: 'edit', docsUrl: `${DOCS}/syntax/json.html` },
 ]

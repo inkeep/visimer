@@ -24,7 +24,9 @@ import { sequence } from '@visimer/core/diagrams/sequence'
 const editor = new DiagramEditor({ code: 'flowchart LR\n  A --> B' }, [flowchart, sequence])
 ```
 
-Other modules are `class` (exports `classDiagram`), `er`, `gantt`, `json`, `yaml`, `railroad`, `pie`, `state` and `lineItems` (named exports such as `mindmap` and `timeline`). Unselected types have no graph. For a browser canvas, use `createEditor` from `@visimer/dom` for automatic loading or `@visimer/dom/slim` for explicit selection.
+Other modules are `agentflow`, `swimlane`, `class` (exports `classDiagram`), `er`, `gantt`, `json`, `yaml`, `railroad`, `pie`, `state` and `lineItems` (named exports such as `mindmap` and `timeline`). Unselected types have no graph. For a browser canvas, use `createEditor` from `@visimer/dom` for automatic loading or `@visimer/dom/slim` for explicit selection.
+
+Agentflow supports `agentflow.addTask` with a `flow` ID for a selected, unambiguous flow. Unsupported or ambiguous operations return `null`.
 
 YAML operations `yaml.setScalar`, `yaml.addProperty`, and `yaml.addItem` take a source path such as `users[0].name` or `$` for the root. Created entity IDs use the same path prefixed with `json:`; omit that prefix when dispatching an operation. Unsupported or ambiguous edits return `null`.
 

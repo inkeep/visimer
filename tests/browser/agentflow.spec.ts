@@ -1,0 +1,210 @@
+import { expect, test } from '@playwright/test'
+import { build } from 'esbuild'
+import { createRequire } from 'node:module'
+import { basename, resolve } from 'node:path'
+
+const origin = 'http://visimer.test'
+const scripts = new Map<string, Uint8Array>()
+
+test.beforeAll(async ({}, { project }) => {
+  if (project.metadata.pele || Number(project.name.split('.')[0]) < 12) return
+  const result = await build({
+    stdin: { contents: "import './canvas'", resolveDir: resolve('tests/browser') },
+    bundle: true, splitting: true, format: 'esm', outdir: 'dist', entryNames: 'canvas', write: false,
+    alias: { mermaid: createRequire(project.metadata.manifest).resolve('mermaid') },
+    loader: { '.woff': 'dataurl', '.woff2': 'dataurl', '.ttf': 'dataurl' },
+  })
+  for (const file of result.outputFiles) scripts.set(origin + '/' + basename(file.path), file.contents)
+})
+
+for (const header of ['agentflow-beta', 'agentflow']) {
+  test(`cancels an active flowchart connection when switching to ${header}`, async ({ page }, { project }) => {
+    const [major, minor] = project.name.split('.').map(Number)
+    test.skip(!!project.metadata.pele || major < 12 || (header === 'agentflow' && major === 12 && minor < 4))
+    await page.route('**/*', route => {
+      if (route.request().url() === origin + '/') return route.fulfill({ contentType: 'text/html', body: '<main style="width:850px;height:900px"></main><script type="module" src="/canvas.js"></script>' })
+      const body = scripts.get(route.request().url())
+      return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort()
+    })
+    await page.goto(origin)
+    await page.waitForFunction(() => typeof window.mount === 'function')
+    await page.evaluate(() => window.mount({ code: 'flowchart LR\n  a["First"] --> b["Second"]', plugin: false, usePele: false }))
+    await page.waitForFunction(() => window.canvas.renders.length > 0)
+    await page.evaluate(() => { window.canvas.view.setTool('connect') })
+    const first = (await page.getByText('First', { exact: true }).boundingBox())!
+    await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(first.x + first.width / 2 + 25, first.y + first.height / 2 + 25)
+    await page.evaluate(header => window.canvas.editor.setCode(`${header}\n  flow a["Flow"]\n    x["Task"]\n  end`, 'external'), header)
+    expect(await page.evaluate(() => window.canvas.view.currentTool)).toBe('select')
+    await expect(page.locator('main [role=status]')).toContainText('diagram changed')
+    await page.mouse.up()
+  })
+  for (const first of ['a -- one --> b %% note', 'a e[1]@-->|one| b']) test(`does not retarget a partially parsed parallel edge (${first}): ${header}`, async ({ page }, { project }) => {
+    const [major, minor] = project.name.split('.').map(Number)
+    test.skip(!!project.metadata.pele || major < 12 || (header === 'agentflow' && major === 12 && minor < 4))
+    await page.route('**/*', route => {
+      if (route.request().url() === origin + '/') return route.fulfill({ contentType: 'text/html', body: '<main style="width:850px;height:900px"></main><script type="module" src="/canvas.js"></script>' })
+      const body = scripts.get(route.request().url())
+      return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort()
+    })
+    await page.goto(origin)
+    await page.waitForFunction(() => typeof window.mount === 'function')
+    const code = `${header}\n  a["A"]\n  b["B"]\n  ${first}\n  a -- two --> b`
+    await page.evaluate(code => window.mount({ code, plugin: false, usePele: false }), code)
+    await page.waitForFunction(() => window.canvas.renders.length > 0)
+    await expect(page.getByText('one', { exact: true })).toBeVisible()
+    await expect(page.getByText('two', { exact: true })).toBeVisible()
+    await expect(page.getByText('one', { exact: true }).locator('xpath=ancestor-or-self::*[@data-mw-entity]')).toHaveCount(0)
+    await page.evaluate(() => window.canvas.settlePresses())
+    await page.getByText('one', { exact: true }).dblclick()
+    await expect(page.locator('main [contenteditable=true]')).toHaveCount(0)
+    expect(await page.evaluate(() => window.canvas.editor.code)).toBe(code)
+  })
+  test(`refuses a pressed flow action after external replacement: ${header}`, async ({ page }, { project }) => {
+    const [major, minor] = project.name.split('.').map(Number)
+    test.skip(!!project.metadata.pele || major < 12 || (header === 'agentflow' && major === 12 && minor < 4))
+    await page.route('**/*', route => {
+      if (route.request().url() === origin + '/') return route.fulfill({ contentType: 'text/html', body: '<main style="width:850px;height:900px"></main><script type="module" src="/canvas.js"></script>' })
+      const body = scripts.get(route.request().url())
+      return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort()
+    })
+    await page.goto(origin)
+    await page.waitForFunction(() => typeof window.mount === 'function')
+    const code = `${header}\n  flow target["Original"]\n    a["Task"]\n  end\n  flow stable["Stable"]\n    b["Other"]\n  end`
+    const replacement = code.replace('target["Original"]\n    a["Task"]', 'target["Replacement"]\n    z["New"]')
+    await page.evaluate(code => window.mount({ code, plugin: false, usePele: false }), code)
+    await page.waitForFunction(() => window.canvas.renders.length > 0)
+    await page.evaluate(() => window.canvas.settlePresses())
+    await page.getByText('Original', { exact: true }).click()
+    const add = page.getByTitle('Add task in flow')
+    await expect(add).toBeEnabled()
+    const bounds = (await add.boundingBox())!
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    await page.mouse.down()
+    await page.evaluate(code => window.canvas.editor.setCode(code, 'external'), replacement)
+    await page.mouse.up()
+    await page.evaluate(() => window.canvas.view.whenWritesSettle())
+    expect(await page.evaluate(() => window.canvas.editor.code)).toBe(replacement)
+  })
+  test(`refuses hidden insertion and misleading connector edit: ${header}`, async ({ page }, { project }) => {
+    const [major, minor] = project.name.split('.').map(Number)
+    test.skip(!!project.metadata.pele || major < 12 || (header === 'agentflow' && major === 12 && minor < 4))
+    await page.route('**/*', route => {
+      if (route.request().url() === origin + '/') return route.fulfill({ contentType: 'text/html', body: '<main style="width:850px;height:900px"></main><pre></pre><script type="module" src="/canvas.js"></script>' })
+      const body = scripts.get(route.request().url())
+      return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort()
+    })
+    await page.goto(origin)
+    await page.waitForFunction(() => typeof window.mount === 'function')
+    const code = `${header}\n  connector api["API"]@{ label: "Other" }\n  flow work["Work"]@{ view: collapsed }\n    a["Task"]\n  end`
+    await page.evaluate(code => window.mount({ code, plugin: false, usePele: false }), code)
+    await page.waitForFunction(() => window.canvas.renders.length > 0)
+    await page.evaluate(() => window.canvas.settlePresses())
+    await page.getByText('Work', { exact: true }).click()
+    const add = page.getByTitle('Add task in flow')
+    if (await add.count()) await expect(add).toBeDisabled()
+    await page.getByText('API', { exact: true }).dblclick()
+    await expect(page.locator('main [contenteditable=true]')).toHaveCount(0)
+    expect(await page.evaluate(() => window.canvas.editor.code)).toBe(code)
+  })
+  for (const editorMode of ['slim', 'all'] as const) {
+    test(`${editorMode} editor inserts into an Agentflow: ${header}`, async ({ page }, { project }) => {
+      const [major, minor] = project.name.split('.').map(Number)
+      test.skip(!!project.metadata.pele || major < 12 || (header === 'agentflow' && major === 12 && minor < 4))
+      await page.route('**/*', route => {
+        if (route.request().url() === origin + '/') return route.fulfill({ contentType: 'text/html', body: '<main style="width:850px;height:900px"></main><script type="module" src="/canvas.js"></script>' })
+        const body = scripts.get(route.request().url())
+        return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort()
+      })
+      await page.goto(origin)
+      await page.waitForFunction(() => typeof window.mount === 'function')
+      const code = `${header}\n  flow team["Team"]\n    task["Work"]@{ shape: task }\n  end`
+      await page.evaluate(({ code, editorMode }) => window.mount({ code, plugin: false, usePele: false, editorMode, editorDiagram: 'agentflow' }), { code, editorMode })
+      await page.waitForFunction(() => window.canvas.renders.length > 0)
+      await page.evaluate(() => window.canvas.settlePresses())
+      await page.getByText('Team', { exact: true }).click()
+      await page.getByTitle('Add task in flow').click()
+      await expect(page.locator('main [contenteditable=true]')).toBeFocused()
+      await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toContain('step1[New task]@{ shape: task }')
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('ControlOrMeta+Z')
+      await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toBe(code)
+    })
+  }
+  test(`edits a task and inserts into its nested flow: ${header}`, async ({ page }, { project }) => {
+    const [major, minor] = project.name.split('.').map(Number)
+    test.skip(!!project.metadata.pele || major < 12 || (header === 'agentflow' && major === 12 && minor < 4))
+    await page.route('**/*', route => {
+      if (route.request().url() === origin + '/') return route.fulfill({ contentType: 'text/html', body: '<main style="width:850px;height:900px"></main><pre></pre><script type="module" src="/canvas.js"></script>' })
+      const body = scripts.get(route.request().url())
+      return body ? route.fulfill({ contentType: 'text/javascript', body: Buffer.from(body) }) : route.abort()
+    })
+    await page.goto(origin)
+    await page.waitForFunction(() => typeof window.mount === 'function')
+    const code = `${header} LR\n  connector api["API"]@{ protocol: "mcp" }\n  flow team["Team"]@{ model: "example" }\n    task["Research"]@{ shape: task, instruction: "Keep" }\n    tool["Search"]@{ shape: tool, connectorRef: "api.search" }\n    flow nested["Nested"]\n      decide["Ready?"]@{ shape: decision }\n    end\n    task -->|yes| decide\n    task -.- tool\n    decide --x task\n  end`
+    await page.evaluate(code => window.mount({ code, plugin: false, usePele: false }), code)
+    await page.waitForFunction(() => window.canvas.renders.length > 0)
+    await page.evaluate(() => window.canvas.settlePresses())
+    await page.getByText('API', { exact: true }).dblclick()
+    const input = page.locator('main [contenteditable=true]')
+    await expect(input).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.type('Service')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toBe(code.replace('["API"]', '["Service"]'))
+    await page.evaluate(() => window.canvas.view.whenWritesSettle())
+    await page.waitForFunction(code => window.canvas.renders.at(-1)?.code === code, code.replace('["API"]', '["Service"]'))
+    await page.evaluate(() => window.canvas.settlePresses())
+    await page.getByText('Research', { exact: true }).dblclick()
+    await expect(input).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.type('Investigate')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toBe(code.replace('["API"]', '["Service"]').replace('Research', 'Investigate'))
+    await page.evaluate(() => window.canvas.view.whenWritesSettle())
+    await page.waitForFunction(code => window.canvas.renders.at(-1)?.code === code, code.replace('["API"]', '["Service"]').replace('Research', 'Investigate'))
+    await page.evaluate(() => window.canvas.settlePresses())
+    await page.getByText('yes', { exact: true }).dblclick()
+    await expect(input).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.type('continue')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toBe(code.replace('["API"]', '["Service"]').replace('Research', 'Investigate').replace('|yes|', '|continue|'))
+    await page.evaluate(() => window.canvas.view.whenWritesSettle())
+    await page.waitForFunction(code => window.canvas.renders.at(-1)?.code === code, code.replace('["API"]', '["Service"]').replace('Research', 'Investigate').replace('|yes|', '|continue|'))
+    await page.evaluate(() => window.canvas.settlePresses())
+    await page.getByText('Nested', { exact: true }).click()
+    await page.getByTitle('Add task in flow').click()
+    await expect(input).toBeFocused()
+    await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toContain('      step1[New task]@{ shape: task }\n    end')
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('ControlOrMeta+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
+    await expect.poll(() => page.evaluate(() => window.canvas.editor.code)).toBe(code)
+    await page.waitForFunction(code => window.canvas.renders.at(-1)?.code === code, code)
+    await page.evaluate(() => {
+      document.querySelector('main')!.setAttribute('data-connections', '0')
+      window.canvas.view.on('connectPreview', event => { if (event.source) document.querySelector('main')!.setAttribute('data-connections', '1') })
+      window.canvas.view.setTool('connect')
+    })
+    expect(await page.evaluate(() => window.canvas.view.currentTool)).toBe('select')
+    await page.evaluate(() => window.canvas.settlePresses())
+    const task = (await page.getByText('Research', { exact: true }).boundingBox())!
+    const other = (await page.getByText('Ready?', { exact: true }).boundingBox())!
+    await page.keyboard.down('Alt')
+    await page.mouse.move(task.x + task.width / 2, task.y + task.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(other.x + other.width / 2, other.y + other.height / 2, { steps: 10 })
+    await page.mouse.up()
+    await page.keyboard.up('Alt')
+    expect(await page.locator('main').getAttribute('data-connections')).toBe('0')
+    expect(await page.evaluate(() => window.canvas.editor.code)).toBe(code)
+    await page.evaluate(() => { window.canvas.view.setReadOnly(true) })
+    await page.getByText('Nested', { exact: true }).click()
+    await expect(page.getByTitle('Add task in flow')).toHaveCount(0)
+    expect(await page.evaluate(() => window.canvas.editor.code)).toBe(code)
+  })
+}

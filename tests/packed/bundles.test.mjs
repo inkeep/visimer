@@ -171,6 +171,28 @@ test('packed lazy, selected and all entries edit swimlanes without loading unrel
   }
 })
 
+test('packed Agentflow editor inserts a task through each entry point', async t => {
+  const lazy = await splitBundle('agentflow-lazy', "export { createEditor } from '@visimer/dom'", t)
+  const selectedCode = "export { createEditor, agentflow } from '@visimer/dom/slim'"
+  const selected = await bundlers.esbuild(selectedCode)
+  assert.ok(!selected.includes('seq.reverseMessage') && !selected.includes('Add JSON property'))
+  const { build } = createRequire(join(root, 'package.json'))('esbuild')
+  const selectedDir = join(scratch, 'agentflow-entry')
+  await build({ stdin: { contents: selectedCode, resolveDir: scratch }, bundle: true, format: 'esm', outdir: selectedDir, outExtension: { '.js': '.mjs' }, external: peers, logLevel: 'error' })
+  const slimModule = await import(pathToFileURL(join(selectedDir, 'stdin.mjs')).href)
+  const allDir = join(scratch, 'agentflow-all')
+  await build({ stdin: { contents: "export { createEditor } from '@visimer/dom/all'", resolveDir: scratch }, bundle: true, format: 'esm', outdir: allDir, outExtension: { '.js': '.mjs' }, external: peers, logLevel: 'error' })
+  const eager = await import(pathToFileURL(join(allDir, 'stdin.mjs')).href)
+  const code = 'agentflow-beta\n  flow a["Flow"]\n    task["Work"]@{ shape: task }\n  end'
+  for (const editor of [(await import(lazy)).createEditor({ code }), slimModule.createEditor({ code, diagrams: [slimModule.agentflow] }), eager.createEditor({ code })]) {
+    assert.equal(await editor.prepare(), true)
+    assert.ok(editor.dispatch({ type: 'agentflow.addTask', flow: 'a' }))
+    assert.match(editor.code, /step1\[New task\]@\{ shape: task \}/)
+    assert.equal(editor.undo(), true)
+    assert.equal(editor.code, code)
+  }
+})
+
 test('React canvas and Tiptap defer the same diagram editors', async t => {
   await splitBundle('react', "export { MermaidWysiwyg } from '@visimer/react/canvas'", t)
   await splitBundle('tiptap', "export { Mermaid } from '@visimer/tiptap'", t)

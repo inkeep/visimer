@@ -111,6 +111,7 @@ export {
 } from './editor'
 export { certainIds, identity } from './identity'
 export { compileSwimlaneOp, hasAmbiguousSwimlaneGroups, type SwimlaneOp } from './flowchart/swimlane'
+export type { AgentflowOp } from './flowchart/agentflow'
 export {
   buildGanttGraph,
   compileGanttOp,

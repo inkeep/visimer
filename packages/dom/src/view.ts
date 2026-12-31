@@ -1063,6 +1063,10 @@ export class CanvasView {
       }),
       this.editor.on('change', ({ origin, code, edits, idRemap, sourceReplaced, result }) => {
         if (this.editor.result !== result) return
+        if (result.typeInfo?.id === 'agentflow' && this.tool === 'connect') {
+          if (this.connectSource) this.announceInterruption()
+          this.setTool('select')
+        }
         const before = this.codeSeen
         this.codeSeen = code
         const previousItems = this.resultSeen.lineItems
@@ -1092,6 +1096,11 @@ export class CanvasView {
           this.announceInterruption()
         }
         this.certainIds = origin === 'external' ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
+        if (origin === 'external' && this.resultSeen.typeInfo?.id === 'agentflow') {
+          const certain = new Map(this.certainIds)
+          for (const group of this.resultSeen.flowchart?.subgraphs ?? []) certain.set(group.entityId, null)
+          this.certainIds = certain
+        }
         if (changedC4Items.length) {
           const certain = new Map(this.certainIds)
           for (const item of changedC4Items) certain.set(item.entityId, null)
@@ -1318,6 +1327,7 @@ export class CanvasView {
   }
 
   setTool(tool: Tool) {
+    if (tool === 'connect' && this.editor.result.typeInfo?.id === 'agentflow') tool = 'select'
     this.tool = tool
     this.container.classList.toggle('mw-tool-connect', tool === 'connect')
     this.cancelConnect()
@@ -2950,12 +2960,12 @@ export class CanvasView {
     // participants are NOT alt-drag connectable: a sequence message is an
     // ordered insertion, so connects go through the lifeline plus buttons,
     // which carry the insertion position (see showLifelinePlus)
-    const connectable =
+    const connectable = this.editor.result.typeInfo?.id !== 'agentflow' && (
       entity.startsWith('node:') ||
       entity.startsWith('state:') ||
       entity.startsWith('class:') ||
       entity.startsWith('entity:') ||
-      (entity.startsWith('item:') && ['usecase', 'c4beta'].includes(this.editor.result.lineItems?.typeId ?? ''))
+      (entity.startsWith('item:') && ['usecase', 'c4beta'].includes(this.editor.result.lineItems?.typeId ?? '')))
     const wantConnect = this.tool === 'connect' || e.altKey
     if (connectable && wantConnect) {
       e.preventDefault()
@@ -3182,7 +3192,7 @@ export class CanvasView {
     if (flowchart && entityId.startsWith('node:')) {
       const node = flowchart.nodeById.get(entityId.slice(5))
       if (!node || node.embedded || node.attrLabel?.text === null || flowchart.unparsedMetadata.has(node.id)) return
-      if (this.editor.result.typeInfo?.id === 'swimlane' && this.editor.preview({ type: 'renameNode', id: node.id, label: node.label }) === null) return
+      if (['swimlane', 'agentflow'].includes(this.editor.result.typeInfo?.id ?? '') && this.editor.preview({ type: 'renameNode', id: node.id, label: node.label }) === null) return
       current = node.label
       written = current
       anchor = this.correlation?.nodes.get(entityId) ?? null
@@ -3192,6 +3202,7 @@ export class CanvasView {
     } else if (flowchart && entityId.startsWith('edge:')) {
       const edge = flowchart.edges.find((ed) => ed.entityId === entityId)
       if (!edge) return
+      if (this.editor.result.typeInfo?.id === 'agentflow' && this.editor.preview({ type: 'setEdgeLabel', edgeId: entityId, label: edge.label ?? '' }) === null) return
       current = edge.label ?? ''
       written = current
       operation = v => ({ type: 'setEdgeLabel', edgeId: entityId, label: v })
@@ -3200,7 +3211,7 @@ export class CanvasView {
     } else if (flowchart && entityId.startsWith('subgraph:')) {
       const sg = flowchart.subgraphs.find((s) => s.entityId === entityId)
       if (!sg) return
-      if (this.editor.result.typeInfo?.id === 'swimlane' && this.editor.preview({ type: 'renameSubgraph', id: sg.id, title: sg.title ?? sg.id }) === null) return
+      if (['swimlane', 'agentflow'].includes(this.editor.result.typeInfo?.id ?? '') && this.editor.preview({ type: 'renameSubgraph', id: sg.id, title: sg.title ?? sg.id }) === null) return
       const written = sg.titleSpan ? this.editor.code.slice(sg.titleSpan.start, sg.titleSpan.end) : ''
       current = isMarkdown(written) ? written : sg.title ?? sg.id
       anchor =
@@ -4972,7 +4983,7 @@ export class CanvasView {
     })
     const offChange = this.editor.on('change', ({ idRemap, sourceReplaced, origin }) => {
       if (sourceReplaced) valid = false
-      if (origin === 'external' && kind === 'toolbar' && target?.entityId.startsWith('subgraph:') && this.editor.result.typeInfo?.id === 'swimlane') valid = false
+      if (origin === 'external' && kind === 'toolbar' && target?.entityId.startsWith('subgraph:') && ['swimlane', 'agentflow'].includes(this.editor.result.typeInfo?.id ?? '')) valid = false
       const ids = acts ? this.certainIds : idRemap
       if (fixed?.ids) fixed.ids = remapSelection(fixed.ids, ids)
       else if (!fixed) selection = selection.flatMap(id => ids.get(id) ?? [])
