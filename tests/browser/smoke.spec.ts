@@ -6928,6 +6928,24 @@ test('an open Colors panel fits after resize and scrolls to the last swatch', as
   await checkEdit(page, { type: 'setNodeColor', id: 'C', prop: 'color', value: '#64748b' })
 })
 
+test('manual zoom resize preserves an open panel and does not reopen a dismissed one', async ({ page }, { project }) => {
+  await mountDiagram(page, project.name, orderFlow, true)
+  await page.getByTitle('Zoom in').click()
+  const moved = await camera(page)
+  await page.locator('[data-mw-entity="node:C"]').click()
+  await page.getByTitle('Colors', { exact: true }).click()
+  const panel = page.locator('.mw-popover-panel')
+  await expect(panel).toBeVisible()
+  await resizeCanvas(page, 700, 600)
+  expect(await camera(page)).toBe(moved)
+  await expect(panel).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(panel).toHaveCount(0)
+  await resizeCanvas(page, 680, 580)
+  expect(await camera(page)).toBe(moved)
+  await expect(panel).toHaveCount(0)
+})
+
 test('external changes keep each view in its own fit or manual camera mode', async ({ page }, { project }) => {
   const small = 'flowchart TD\n  A[One] --> B[Two]\n  B --> C[Three]\n  C --> D[Four]\n'
   await page.addStyleTag({ content: 'body{display:flex;margin:0}main,aside{width:571px!important;height:830px!important}' })

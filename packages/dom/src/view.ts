@@ -1955,6 +1955,7 @@ export class CanvasView {
         const label = this.inPlaceSession?.label
         if (!this.inPlaceSession && !this.inlineInput) {
           if (this.needsFit || this.followFit) this.fitView()
+          else if (resized && this.popover.isOpen) this.updatePopover()
           return
         }
         this.refitAfterEdit ||= this.followFit
@@ -5500,6 +5501,11 @@ export class CanvasView {
       const selected = anchor.closest('g.zenuml-message, g.message')
       for (const part of svg.querySelectorAll('.zenuml-seq-num, .seq-number, .zenuml-message-line, .message-line, .zenuml-arrowhead, .arrow-head')) {
         obstacles.push(...areas(part).map(area => ({ ...area, selected: !!selected?.contains(part) })))
+      }
+    }
+    if (this.editor.result.lineItems?.typeId === 'venn') {
+      for (const title of svg.querySelectorAll('.venn-title')) {
+        obstacles.push(...areas(title).map(area => ({ ...area, selected: false })))
       }
     }
     if (this.plusMenu) this.clearLifelineUi()

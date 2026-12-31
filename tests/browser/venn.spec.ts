@@ -29,7 +29,7 @@ for (const header of ['venn-beta', 'venn']) test(`Venn ${header} edits labels an
   await page.goto('http://visimer.test/')
   await page.waitForFunction(() => typeof window.mount === 'function')
   const code = `${header}\n  set A["Alpha"]\n  set B["Beta"]\n`
-  await page.evaluate(code => window.mount({ code, plugin: false, usePele: false }), code)
+  await page.evaluate(code => window.mount({ code, plugin: false, usePele: false, panZoom: true }), code)
   await page.waitForFunction(() => window.canvas.renders.at(-1)?.ok === true)
   info.annotations.push({ type: 'canvas-render' })
   await page.evaluate(() => {
@@ -124,7 +124,7 @@ for (const header of ['venn-beta', 'venn']) test(`Venn ${header} edits labels an
   expect(await page.locator('[contenteditable="true"]').count()).toBe(0)
   expect(await page.evaluate(() => window.canvas.editor.selection)).toEqual([])
   expect(await page.evaluate(() => window.canvas.editor.code)).toBe(withText)
-  const titled = `${header}\n  title Alpha\n  set A["Alpha"]\n  set B["Beta"]\n  union A,B\n`
+  const titled = `${header}\n  title Alpha\n  set A["Alpha"]\n  set B["Beta"]\n  union A,B["Shared"]\n`
   await page.evaluate(code => window.canvas.editor.setCode(code, 'api'), titled)
   await page.waitForFunction(code => window.canvas.renders.at(-1)?.code === code, titled)
   const title = page.locator('.venn-title')
@@ -132,5 +132,41 @@ for (const header of ['venn-beta', 'venn']) test(`Venn ${header} edits labels an
   await expect(title).not.toHaveAttribute('data-mw-entity')
   const alpha = await page.evaluate(() => window.canvas.editor.result.lineItems!.items.find(row => row.label === 'Alpha')!.entityId)
   await expect(page.locator(`[data-mw-entity="${alpha}"]`).first()).toBeVisible()
+  await page.evaluate(() => window.canvas.settlePresses())
+  await page.getByText('Shared', { exact: true }).click()
+  await expect(page.getByTitle('Edit text', { exact: true })).toBeVisible()
+  await expect.poll(async () => {
+    const text = await title.boundingBox()
+    const toolbar = await page.locator('.mw-popover').boundingBox()
+    const bounds = await page.locator('.mw-canvas').boundingBox()
+    return !!text && !!toolbar && !!bounds && [text, toolbar].every(rect => rect.x >= bounds.x && rect.y >= bounds.y && rect.x + rect.width <= bounds.x + bounds.width && rect.y + rect.height <= bounds.y + bounds.height) && (toolbar.x + toolbar.width <= text.x || text.x + text.width <= toolbar.x || toolbar.y + toolbar.height <= text.y || text.y + text.height <= toolbar.y)
+  }).toBe(true)
+  await page.getByTitle('Zoom in').click()
+  const edit = page.getByTitle('Edit text', { exact: true })
+  await expect(edit).toBeVisible()
+  await edit.focus()
+  const camera = await page.locator('main .mw-svg-host > svg').evaluate(el => (el as SVGSVGElement).style.transform)
+  const resized = await page.evaluate(async () => {
+    const main = document.querySelector('main')!
+    const toolbar = document.querySelector('.mw-popover')!.getBoundingClientRect()
+    const selected = [...document.querySelectorAll('text')].find(el => el.textContent === 'Shared')!.getBoundingClientRect()
+    const canvas = main.getBoundingClientRect()
+    const height = toolbar.top - canvas.top + toolbar.height / 2
+    if (selected.bottom >= canvas.top + height) throw Error('Selected overlap would be clipped')
+    main.style.height = `${height}px`
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    return height
+  })
+  expect(resized).toBeGreaterThan(0)
+  expect(await page.locator('main .mw-svg-host > svg').evaluate(el => (el as SVGSVGElement).style.transform)).toBe(camera)
+  await expect(edit).toBeFocused()
+  if (process.env.VENN_EVIDENCE) await page.screenshot({ path: resolve(process.env.VENN_EVIDENCE, 'venn-resized.png') })
+  await expect.poll(async () => {
+    const toolbar = await page.locator('.mw-popover').boundingBox()
+    const bounds = await page.locator('.mw-canvas').boundingBox()
+    return !!toolbar && !!bounds && toolbar.x >= bounds.x && toolbar.y >= bounds.y && toolbar.x + toolbar.width <= bounds.x + bounds.width && toolbar.y + toolbar.height <= bounds.y + bounds.height
+  }).toBe(true)
+  await edit.click()
+  await expect(page.locator('main [contenteditable=true]')).toBeFocused()
   expect(errors).toEqual([])
 })

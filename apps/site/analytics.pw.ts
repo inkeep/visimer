@@ -14,8 +14,25 @@ function decode(buffer: Buffer): string {
   return values.join('\n')
 }
 
+function events(requests: string[]): Array<{ event: string; properties: Record<string, unknown> }> {
+  const found: Array<{ event: string; properties: Record<string, unknown> }> = []
+  const visit = (value: unknown) => {
+    if (!value || typeof value !== 'object') return
+    if (Array.isArray(value)) { value.forEach(visit); return }
+    const item = value as Record<string, unknown>
+    if (typeof item.event === 'string' && item.properties && typeof item.properties === 'object') {
+      found.push(item as { event: string; properties: Record<string, unknown> })
+    }
+    Object.values(item).forEach(visit)
+  }
+  for (const request of requests) for (const line of request.split('\n')) {
+    try { visit(JSON.parse(line)) } catch {}
+  }
+  return found
+}
+
 test('analytics omit diagram content while preserving preset events', async ({ page }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'webdriver', { get: () => false })
     Object.defineProperty(navigator, 'userAgentData', { get: () => undefined })
@@ -67,20 +84,32 @@ test('analytics omit diagram content while preserving preset events', async ({ p
   await page.getByRole('button', { name: 'TreeView', exact: true }).click()
   await expect.poll(() => requests.filter(value => value.includes('preset_switched')).length, { timeout: 15000 }).toBeGreaterThan(before)
   const extraHashes: string[] = []
-  for (const [name, label] of [['Use Case', 'Buyer'], ['Swimlanes', 'Support'], ['Ishikawa', 'Process'], ['YAML', 'Visimer'], ['C4 beta', 'Customer']]) {
+  for (const [name, label] of [['Use Case', 'Buyer'], ['Swimlanes', 'Support'], ['Ishikawa', 'Process'], ['YAML', 'Visimer'], ['C4 beta', 'Customer'], ['Venn', 'Alpha'], ['Railroad', 'auto'], ['Agentflow', 'Team']]) {
     await page.goto('/')
     const link = page.getByRole('link', { name: new RegExp(`${name}.*Partial editing`) })
     extraHashes.push((await link.getAttribute('href'))!.split('#code=')[1])
     await link.click()
     await expect(page.locator('.site-demo-canvas').getByText(label, { exact: true })).toBeVisible()
   }
-  await expect.poll(() => ['usecase', 'swimlane', 'ishikawa', 'yaml', 'c4beta'].every(name => requests.some(value => value.includes(name))), { timeout: 15000 }).toBe(true)
+  await expect.poll(() => ['usecase', 'swimlane', 'ishikawa', 'yaml', 'c4beta', 'venn', 'railroad', 'agentflow'].every(name => events(requests).some(event => event.event === 'diagram_type_tried' && event.properties.preset === name)), { timeout: 15000 }).toBe(true)
+  const switched = events(requests).filter(event => event.event === 'preset_switched' && event.properties.preset === 'agentflow').length
+  await page.getByRole('button', { name: /Samples/ }).click()
+  await page.getByRole('button', { name: 'Agentflow', exact: true }).click()
+  await expect.poll(() => events(requests).filter(event => event.event === 'preset_switched' && event.properties.preset === 'agentflow').length, { timeout: 15000 }).toBeGreaterThan(switched)
+  const pageviews = events(requests).filter(event => event.event === '$pageview').length
+  await page.goto('/')
+  await expect.poll(() => events(requests).filter(event => event.event === '$pageview').length, { timeout: 15000 }).toBeGreaterThan(pageviews)
   const captured = requests.join('\n')
-  for (const required of ['diagram_type_tried', 'treeview', 'preset_switched', 'json', 'usecase', 'swimlane', 'ishikawa', 'yaml', 'c4beta']) {
+  for (const required of ['diagram_type_tried', 'treeview', 'preset_switched', 'json', 'usecase', 'swimlane', 'ishikawa', 'yaml', 'c4beta', 'venn', 'railroad', 'agentflow']) {
     expect(captured.includes(required), required).toBe(true)
   }
   expect(captured.includes('$autocapture')).toBe(false)
   for (const [label, forbidden] of [['plain marker', marker], ['encoded marker', encoded], ['preset code', presetHash], ['code hash key', '#code='], ...extraHashes.map(hash => ['new preset code', hash])]) {
     expect(captured.includes(forbidden), label).toBe(false)
+  }
+  for (const hash of [presetHash, ...extraHashes]) {
+    const source = Buffer.from(hash, 'base64url').toString('utf8')
+    expect(captured.includes(source), 'plaintext sample source').toBe(false)
+    expect(captured.includes(JSON.stringify(source).slice(1, -1)), 'JSON-escaped sample source').toBe(false)
   }
 })
