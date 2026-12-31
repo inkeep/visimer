@@ -21,6 +21,7 @@ describe('generic CST', () => {
   it('detects all registered diagram types by header', () => {
     const headers: Record<string, string> = {
       flowchart: 'flowchart LR',
+      swimlane: 'swimlane-beta LR',
       sequence: 'sequenceDiagram',
       class: 'classDiagram',
       state: 'stateDiagram-v2',

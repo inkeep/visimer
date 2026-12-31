@@ -1,4 +1,5 @@
 export { flowchart } from './diagrams/flowchart'
+export { swimlane } from './diagrams/swimlane'
 export { sequence } from './diagrams/sequence'
 export * from './diagrams/state'
 export * from './diagrams/class'

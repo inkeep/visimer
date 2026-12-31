@@ -3153,6 +3153,7 @@ export class CanvasView {
     if (flowchart && entityId.startsWith('node:')) {
       const node = flowchart.nodeById.get(entityId.slice(5))
       if (!node || node.embedded || node.attrLabel?.text === null || flowchart.unparsedMetadata.has(node.id)) return
+      if (this.editor.result.typeInfo?.id === 'swimlane' && this.editor.preview({ type: 'renameNode', id: node.id, label: node.label }) === null) return
       current = node.label
       written = current
       anchor = this.correlation?.nodes.get(entityId) ?? null
@@ -3170,6 +3171,7 @@ export class CanvasView {
     } else if (flowchart && entityId.startsWith('subgraph:')) {
       const sg = flowchart.subgraphs.find((s) => s.entityId === entityId)
       if (!sg) return
+      if (this.editor.result.typeInfo?.id === 'swimlane' && this.editor.preview({ type: 'renameSubgraph', id: sg.id, title: sg.title ?? sg.id }) === null) return
       const written = sg.titleSpan ? this.editor.code.slice(sg.titleSpan.start, sg.titleSpan.end) : ''
       current = isMarkdown(written) ? written : sg.title ?? sg.id
       anchor =
@@ -4921,8 +4923,9 @@ export class CanvasView {
     const offSelection = !fixed && this.editor.on('selectionChange', ({ entityIds, origin }) => {
       if (origin === 'canvas' || origin === 'history') selection = entityIds
     })
-    const offChange = this.editor.on('change', ({ idRemap, sourceReplaced }) => {
+    const offChange = this.editor.on('change', ({ idRemap, sourceReplaced, origin }) => {
       if (sourceReplaced) valid = false
+      if (origin === 'external' && kind === 'toolbar' && target?.entityId.startsWith('subgraph:') && this.editor.result.typeInfo?.id === 'swimlane') valid = false
       const ids = acts ? this.certainIds : idRemap
       if (fixed?.ids) fixed.ids = remapSelection(fixed.ids, ids)
       else if (!fixed) selection = selection.flatMap(id => ids.get(id) ?? [])
@@ -5363,10 +5366,14 @@ export class CanvasView {
     // several elements can belong to one entity (e.g. participant top+bottom
     // boxes) — anchor at the element the user actually clicked when we know
     // it, falling back to the topmost twin (code-pane selection sync, resumes
-    // after re-renders that changed the element count)
+    // after re-renders that changed the element count); swimlanes prefer their heading.
     const label = this.correlation?.edgeLabels.get(id)
     const band = svg.querySelector<SVGPathElement>(`path[data-mw-hit-overlay="${CSS.escape(id)}"]`)
-    const anchor = this.selectionAnchor(id) ?? (label?.textContent?.trim() ? label : band ?? this.topmostEntityElement(id))
+    const selected = this.selectionAnchor(id) ?? (label?.textContent?.trim() ? label : band ?? this.topmostEntityElement(id))
+    const heading = this.editor.result.typeInfo?.id === 'swimlane' && id.startsWith('subgraph:')
+      ? selected?.querySelector(':scope > .cluster-label') : null
+    const headingBox = heading?.getBoundingClientRect()
+    const anchor = headingBox?.width && headingBox.height ? heading : selected
     if (!anchor) return this.popover.hide()
     const actions = this.actionsFor(id)
     if (!actions.length) return this.popover.hide()

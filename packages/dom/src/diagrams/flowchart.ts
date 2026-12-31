@@ -99,7 +99,7 @@ function colorSection(title: string, onPick: (value: string | null) => void): Po
   }
 }
 
-const actions: DiagramActions = (view, id, rename, del) => {
+export const actions: DiagramActions = (view, id, rename, del) => {
   const { flowchart } = view.editor.result
   if (flowchart && id.startsWith('node:')) {
     const node = flowchart.nodeById.get(id.slice(5))
@@ -145,11 +145,11 @@ const actions: DiagramActions = (view, id, rename, del) => {
         title: 'Add connected shape',
         onClick: () => view.addAndType(from => ({ type: 'addNode', from: from.slice('node:'.length), label: 'New node', ...view.defaultEdge })),
       }] : [],
-      {
+      ...view.editor.preview({ type: 'duplicateNode', id: node.id }) ? [{
         icon: ICONS.copy,
         title: 'Duplicate',
         onClick: () => view.dispatch({ type: 'duplicateNode', id: node.id }),
-      },
+      }] : [],
       ...(view.canRename() ? [rename] : []),
       del,
     ]
@@ -286,7 +286,7 @@ const actions: DiagramActions = (view, id, rename, del) => {
           ],
         },
       }]),
-      ...(modern || !view.svg?.querySelector('g.edges.edgePaths') ? [curveAction] : []),
+      ...(view.editor.result.typeInfo?.id !== 'swimlane' && (modern || !view.svg?.querySelector('g.edges.edgePaths')) ? [curveAction] : []),
       {
         icon: ICONS.arrowLeftRight,
         title: 'Reverse direction',

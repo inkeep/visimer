@@ -13,6 +13,47 @@ if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
 
 const CODE = 'flowchart TD\n  A[Start] --> B[End]\n'
 
+it.each(['swimlane.addStep', 'swimlane.addLane'] as const)('refuses queued %s when external source replaces and reuses a lane id', async type => {
+  const source = 'swimlane-beta\n  subgraph target [Original]\n    A[First]\n  end\n  subgraph stable [Stable]\n    B[Second]\n  end'
+  const replacement = source.replace('target [Original]\n    A[First]', 'target [Replacement]\n    Z[Different]')
+  const editor = new MermaidWysiwygEditor({ code: source })
+  const { view, mermaid } = mount(editor)
+  await view.render()
+  mermaid.hold(true)
+  const op = type === 'swimlane.addStep' ? { type, lane: 'target' } as const : { type, after: 'target' } as const
+  const pending = CanvasWrites.for(editor).write(view, { op }, 'add to lane')
+  let sourceReplaced: boolean | undefined
+  editor.on('change', change => { if (change.origin === 'external') sourceReplaced = change.sourceReplaced })
+  editor.setCode(replacement, 'external')
+  mermaid.hold(false)
+  mermaid.release()
+  await pending
+  expect(sourceReplaced).toBe(false)
+  expect(editor.code).toBe(replacement)
+  expect(document.querySelector('[role=status]')?.textContent).toContain('add to lane')
+})
+
+it.each(['Add step in lane', 'Add lane with step'])('refuses toolbar action %s if its lane is replaced while a redraw is pending', async title => {
+  const source = 'swimlane-beta\n  subgraph target [Original]\n    A[First]\n  end\n  subgraph stable [Stable]\n    B[Second]\n  end'
+  const replacement = source.replace('target [Original]\n    A[First]', 'target [Replacement]\n    Z[Different]') + '\n%% redraw'
+  const editor = new MermaidWysiwygEditor({ code: source })
+  const { view, mermaid } = mount(editor)
+  await view.render()
+  editor.setSelection(['subgraph:target'], 'canvas')
+  mermaid.hold(true)
+  editor.setCode(source + '\n%% redraw', 'code')
+  const rendering = view.render()
+  const choose = view as unknown as { chooseAction(id: string, title: string, panel: null): void }
+  choose.chooseAction('subgraph:target', title, null)
+  editor.setCode(replacement, 'external')
+  mermaid.hold(false)
+  mermaid.release()
+  await rendering
+  await view.whenWritesSettle()
+  expect(editor.code).toBe(replacement)
+  expect(document.querySelector('[role=status]')?.textContent).toContain('replaced selection')
+})
+
 function fakeMermaid() {
   const gates: (() => void)[] = []
   let holding = false

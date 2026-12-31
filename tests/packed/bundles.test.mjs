@@ -118,6 +118,27 @@ test('the default canvas loads diagram editors only on demand from the packed mo
   assert.equal(editor.result.sequence.events.length, 1)
 })
 
+test('packed lazy, selected and all entries edit swimlanes without loading unrelated slim editors', async t => {
+  const lazy = await splitBundle('swimlane-lazy', "export { createEditor } from '@visimer/dom'", t)
+  const selected = await bundlers.esbuild("export { createEditor, swimlane } from '@visimer/dom/slim'")
+  assert.deepEqual(included(selected), ['setEdgeAnimation'])
+  const { build } = createRequire(join(root, 'package.json'))('esbuild')
+  const outdir = join(scratch, 'swimlane-entry')
+  await build({ stdin: { contents: "export { createEditor, swimlane } from '@visimer/dom/slim'", resolveDir: scratch }, bundle: true, format: 'esm', outdir, outExtension: { '.js': '.mjs' }, external: peers, logLevel: 'error' })
+  const slimModule = await import(pathToFileURL(join(outdir, 'stdin.mjs')).href)
+  const allDir = join(scratch, 'swimlane-all')
+  await build({ stdin: { contents: "export { createEditor } from '@visimer/dom/all'", resolveDir: scratch }, bundle: true, format: 'esm', outdir: allDir, outExtension: { '.js': '.mjs' }, external: peers, logLevel: 'error' })
+  const eager = await import(pathToFileURL(join(allDir, 'stdin.mjs')).href)
+  const code = 'swimlane-beta LR\n  subgraph team [Team]\n    a[Work]\n  end'
+  for (const editor of [(await import(lazy)).createEditor({ code }), slimModule.createEditor({ code, diagrams: [slimModule.swimlane] }), eager.createEditor({ code })]) {
+    assert.equal(await editor.prepare(), true)
+    assert.ok(editor.dispatch({ type: 'swimlane.addStep', lane: 'team' }))
+    assert.match(editor.code, /step1\[New step\]/)
+    assert.equal(editor.undo(), true)
+    assert.equal(editor.code, code)
+  }
+})
+
 test('React canvas and Tiptap defer the same diagram editors', async t => {
   await splitBundle('react', "export { MermaidWysiwyg } from '@visimer/react/canvas'", t)
   await splitBundle('tiptap', "export { Mermaid } from '@visimer/tiptap'", t)

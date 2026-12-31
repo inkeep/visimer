@@ -174,16 +174,18 @@ function buildToolbar() {
     autoBtn.className = autoOn() ? 'active' : ''
     autoBtn.addEventListener('click', () => editor.dispatch({ type: 'seq.toggleAutonumber' }))
     toolbarEl.appendChild(autoBtn)
-  } else if (typeId === 'flowchart') {
-    const addSel = document.createElement('select')
-    addSel.title = 'Add a node'
-    addSel.innerHTML =
-      `<option value="">+ Add node…</option>` + SHAPES.map((s) => `<option value="${s.id}">${s.label}</option>`).join('')
-    addSel.addEventListener('change', () => {
-      if (addSel.value) view.addNode(addSel.value as ShapeId)
-      addSel.value = ''
-    })
-    toolbarEl.appendChild(addSel)
+  } else if (typeId === 'flowchart' || typeId === 'swimlane') {
+    if (typeId === 'flowchart') {
+      const addSel = document.createElement('select')
+      addSel.title = 'Add a node'
+      addSel.innerHTML =
+        `<option value="">+ Add node…</option>` + SHAPES.map((s) => `<option value="${s.id}">${s.label}</option>`).join('')
+      addSel.addEventListener('change', () => {
+        if (addSel.value) view.addNode(addSel.value as ShapeId)
+        addSel.value = ''
+      })
+      toolbarEl.appendChild(addSel)
+    }
 
     const dirSel = document.createElement('select')
     dirSel.title = 'Layout direction'

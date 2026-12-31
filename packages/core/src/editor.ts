@@ -6,6 +6,7 @@ import { detectDiagramType } from './registry'
 import type { CompiledOp } from './flowchart/ops'
 import type { FlowGraph } from './flowchart/graph'
 import type { FlowchartOp } from './flowchart/ops'
+import type { SwimlaneOp } from './flowchart/swimlane'
 import type { SequenceGraph } from './sequence/graph'
 import type { SequenceOp } from './sequence/ops'
 import type { StateGraph } from './state/graph'
@@ -19,7 +20,7 @@ import type { GanttGraph, GanttOp } from './gantt/index'
 import type { LineItemsGraph, LineItemOp } from './lineitems/index'
 import type { JsonDocument } from './json'
 
-export type EditorOp = FlowchartOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
+export type EditorOp = FlowchartOp | SwimlaneOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
   | { type: 'json.setScalar'; path: string; value: string }
   | { type: 'json.addProperty'; path: string; key: string; value: string }
 
@@ -457,7 +458,7 @@ export class DiagramEditor {
     this.editVersion++
     this._code = text
     this._result = result
-    const select = op?.type === 'addNode' ? created?.slice(0, 1) : created
+    const select = op?.type === 'addNode' || op?.type === 'swimlane.addLane' ? created?.slice(0, 1) : created
     this._selection = select?.length ? select.filter(id => this.entityExists(id)) : remapIds(selectionBefore, idRemap)
     const change = { code: text, edits, origin, result, idRemap, sourceReplaced: replaced }
     const outside = origin === 'external' && !this.drafting
@@ -766,7 +767,7 @@ export class DiagramEditor {
       const result = ed.dispatch(op, origin)
       if (!result) return null
       created = remapIds(created, result.idRemap)
-      if (result.created) created.push(...op.type === 'addNode' ? result.created.slice(0, 1) : result.created)
+      if (result.created) created.push(...op.type === 'addNode' || op.type === 'swimlane.addLane' ? result.created.slice(0, 1) : result.created)
     }
     return { ed, created: [...new Set(created)] }
   }
