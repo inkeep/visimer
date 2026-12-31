@@ -135,6 +135,17 @@ describe('onReady', () => {
 })
 
 describe('replacing the canvas', () => {
+  it('forgets Connect when an Agentflow canvas refuses it', async () => {
+    const ready: MermaidCanvasView[] = []
+    const editors = [new MermaidWysiwygEditor({ code: CHART }), new MermaidWysiwygEditor({ code: 'agentflow\n flow a["A"]\n x["X"]\n end' }), new MermaidWysiwygEditor({ code: CHART })]
+    const canvas = (step: number) => createElement(MermaidCanvas, { editor: editors[step], mermaid, onReady: view => { ready.push(view) } })
+    await show(canvas(0))
+    ready[0].setTool('connect')
+    await show(canvas(1))
+    expect(ready[1].currentTool).toBe('select')
+    await show(canvas(2))
+    expect(ready[2].currentTool).toBe('select')
+  })
   it('runs onReady after a parent ref that changed in the same commit is set, with every new prop applied', async () => {
     const seen: unknown[] = []
     const renderers = [mermaidAdapter(mermaid), mermaidAdapter(mermaid)]

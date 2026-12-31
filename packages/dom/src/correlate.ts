@@ -525,7 +525,7 @@ export function uniqueBy<T>(values: Iterable<T>, key: (value: T) => string | nul
   return index
 }
 
-function astId(id: string) {
+export function astId(id: string) {
   return id.replace(/[%>@#]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())
 }
 

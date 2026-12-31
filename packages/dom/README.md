@@ -101,8 +101,9 @@ If the target is gone or validation fails, the canvas names the discarded edit.
 Use `editor.setCode(text, 'external')` for an authoritative replacement, such as
 a collaborator's revision. The new source applies at once. A canvas edit that
 is still being checked is made again on the new source, unless that is a
-different diagram. Pending swimlane lane or step insertions are instead refused
-on any external source change, so a reused lane ID cannot redirect an insertion.
+different diagram. Pending swimlane lane or step insertions and Agentflow task
+insertions are instead refused on any external source change, so a reused
+group ID cannot redirect an insertion.
 If what it edits is gone, the canvas names the discarded edit.
 A label being typed stays open when the replacement leaves that label's text
 and element unchanged: typing continues on the new source, and text already

@@ -7,6 +7,7 @@ import type { CompiledOp } from './flowchart/ops'
 import type { FlowGraph } from './flowchart/graph'
 import type { FlowchartOp } from './flowchart/ops'
 import type { SwimlaneOp } from './flowchart/swimlane'
+import type { AgentflowOp } from './flowchart/agentflow'
 import type { SequenceGraph } from './sequence/graph'
 import type { SequenceOp } from './sequence/ops'
 import type { StateGraph } from './state/graph'
@@ -22,7 +23,7 @@ import type { JsonDocument } from './json'
 import type { YamlDocument } from './yaml'
 import type { RailroadGraph } from './railroad'
 
-export type EditorOp = FlowchartOp | SwimlaneOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
+export type EditorOp = FlowchartOp | SwimlaneOp | AgentflowOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
   | { type: 'json.setScalar'; path: string; value: string }
   | { type: 'json.addProperty'; path: string; key: string; value: string }
   | { type: 'yaml.setScalar'; path: string; value: string }

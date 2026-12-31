@@ -71,6 +71,8 @@ function buildToolbar() {
     'tool',
   )
   connectBtn.dataset.tool = 'connect'
+  connectBtn.disabled = editor.result.typeInfo?.id === 'agentflow'
+  if (connectBtn.disabled) connectBtn.title = 'Connecting Agentflow nodes is not supported'
 
   const typeId = editor.result.typeInfo?.id
   const isSequence = typeId === 'sequence'
@@ -247,6 +249,22 @@ function buildInspector() {
   }
   const id = sel[0]
 
+  if (editor.result.typeInfo?.id === 'agentflow') {
+    info.textContent = id
+    const node = id.startsWith('node:') ? graph.nodeById.get(id.slice(5)) : undefined
+    const edge = id.startsWith('edge:') ? graph.edges.find(edge => edge.entityId === id) : undefined
+    const op = node ? { type: 'renameNode' as const, id: node.id, label: node.label }
+      : edge ? { type: 'setEdgeLabel' as const, edgeId: id, label: edge.label ?? '' } : null
+    if (op && editor.preview(op) !== null) {
+      const rename = document.createElement('button')
+      rename.textContent = 'Edit label'
+      rename.disabled = readonlyChk.checked
+      rename.addEventListener('click', () => view.editEntityLabel(id))
+      inspectorEl.appendChild(rename)
+    }
+    return
+  }
+
   if (id.startsWith('node:')) {
     const node = graph.nodeById.get(id.slice(5))
     if (!node) return
@@ -402,6 +420,7 @@ accentInput.addEventListener('input', () => {
 readonlyChk.addEventListener('change', () => {
   view.setReadOnly(readonlyChk.checked)
   buildToolbar()
+  buildInspector()
 })
 
 loadSample(0)

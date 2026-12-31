@@ -76,14 +76,14 @@ function releaseLiveWrites() {
   }
 }
 
-async function mount({ code, plugin, usePele, panZoom, editorMode }: { code: string; plugin: boolean; usePele: boolean; panZoom?: boolean; editorMode?: 'slim' | 'all' }) {
+async function mount({ code, plugin, usePele, panZoom, editorMode, editorDiagram }: { code: string; plugin: boolean; usePele: boolean; panZoom?: boolean; editorMode?: 'slim' | 'all'; editorDiagram?: 'swimlane' | 'agentflow' }) {
   if (plugin) {
     const { default: zenuml } = await import('@mermaid-js/mermaid-zenuml')
     await mermaid.registerExternalDiagrams([zenuml])
   }
   const module = editorMode === 'slim' ? await import('@visimer/dom/slim') : editorMode === 'all' ? await import('@visimer/dom/all') : null
   const editor = editorMode === 'slim' && module && 'swimlane' in module
-    ? module.createEditor({ code, diagrams: [module.swimlane] })
+    ? module.createEditor({ code, diagrams: [editorDiagram === 'agentflow' ? module.agentflow : module.swimlane] })
     : module ? module.createEditor({ code, diagrams: [] }) : createEditor({ code })
   const container = document.querySelector('main')
   if (!container) throw new Error('Missing canvas')

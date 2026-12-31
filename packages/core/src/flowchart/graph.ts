@@ -315,7 +315,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
       continue
     }
     const statementLine = flowStatementLine(lines, line, unclosed)
-    const stmt = parseFlowStatement(statementLine)
+    const stmt = parseFlowStatement(statementLine, header.keyword.startsWith('agentflow'))
     while (lines[i].end < statementLine.end) i++
     if (i > line.index) stmt.endLine = i
     statements.set(line.index, stmt)
@@ -325,7 +325,7 @@ export function buildFlowGraph(lines: LineInfo[], headerIndex: number): FlowGrap
     if (stmt.kind === 'unknown' && parts[0]?.statement.kind !== 'chain') {
       const target = /^\s*([^\s@]+)[ \t]*@\{/.exec(line.text)
       if (target) unparsedMetadata.add(target[1])
-      if (/^\s*subgraph(?:\s|$)/.test(line.text)) open({ openLine: line.index, endLine: -1 })
+      if (/^\s*subgraph(?:\s|$)/.test(line.text) || (header.keyword.startsWith('agentflow') && /^\s*flow(?:\s|$)/.test(line.text))) open({ openLine: line.index, endLine: -1 })
     } else if (stmt.kind === 'subgraphOpen') {
       const sg: FlowSubgraph = {
         metadata: [],

@@ -13,6 +13,26 @@ if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
 
 const CODE = 'flowchart TD\n  A[Start] --> B[End]\n'
 
+it('keeps Connect after an earlier listener undoes an Agentflow switch', async () => {
+  const editor = new MermaidWysiwygEditor({ code: CODE })
+  editor.on('change', ({ origin }) => { if (origin === 'code') editor.undo() })
+  const { view } = mount(editor)
+  await view.render()
+  view.setTool('connect')
+  editor.setCode('agentflow\n  flow a["A"]\n    x["X"]\n  end')
+  expect(editor.code).toBe(CODE)
+  expect(view.currentTool).toBe('connect')
+})
+
+it('leaves Connect when source changes to Agentflow', async () => {
+  const editor = new MermaidWysiwygEditor({ code: CODE })
+  const { view } = mount(editor)
+  await view.render()
+  view.setTool('connect')
+  editor.setCode('agentflow\n  flow a["A"]\n    x["X"]\n  end', 'external')
+  expect(view.currentTool).toBe('select')
+})
+
 it.each(['swimlane.addStep', 'swimlane.addLane'] as const)('refuses queued %s when external source replaces and reuses a lane id', async type => {
   const source = 'swimlane-beta\n  subgraph target [Original]\n    A[First]\n  end\n  subgraph stable [Stable]\n    B[Second]\n  end'
   const replacement = source.replace('target [Original]\n    A[First]', 'target [Replacement]\n    Z[Different]')

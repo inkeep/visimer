@@ -348,6 +348,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [mindmap](https://mermaid.js.org/syntax/mindmap.html) | ✅ | ✅ | ❌ |
 | [treemap](https://mermaid.js.org/syntax/treemap.html) | ✅ | ✅ | ❌ |
 | [TreeView](https://mermaid.js.org/syntax/treeView.html) | ✅ | Rename and add | ❌ |
+| [Agentflow](https://mermaid.js.org/syntax/agentflow.html) (Mermaid 12+) | ✅ | Partial | Add task in flow |
 | [JSON](https://mermaid.js.org/syntax/json.html) (Mermaid 13+) | ✅ | Partial | ❌ |
 | [YAML](https://mermaid.js.org/syntax/json.html) (Mermaid 13+) | ✅ | Partial | ❌ |
 | [Railroad](https://mermaid.js.org/syntax/railroad.html) (Mermaid 11.16+) | ✅ | Partial | ❌ |
@@ -386,6 +387,17 @@ You can edit individual shapes, arrows and labels in [semicolon-separated flowch
 Swimlane diagrams support lane and step labels, handoff labels and connections, inserting a step in a selected lane, and adding a lane with a starter step. Mermaid 11.16 and later and Mermaid 12 use `swimlane-beta`; Mermaid 13 also accepts `swimlane`. Nested boxes are not lanes. Ambiguous lane ownership and unread group boundaries are refused; pending lane and step insertions are also refused if the source changes externally. Renaming an implicit multi-word or quoted lane is unavailable; give it an explicit ID and bracketed title to edit its heading. To avoid changing generated lane IDs, adding a lane is refused when an implicit lane is present, and lane selection and insertion are refused when an implicit lane could collide with a generated-style explicit ID. Swimlane node deletion and duplication, and deletion of a handoff to a lane, are not available. Mermaid 12.4.1 may omit a nested box title in its own rendering.
 
 The default canvas loads the swimlane editor on demand. For a selected `@visimer/dom/slim` build, include `swimlane` in the `diagrams` array; the synchronous `@visimer/dom/all` entry includes it automatically.
+
+Agentflow diagrams support editing explicit bracketed node, connector and flow labels and existing edge labels, and inserting a task into a selected flow. `agentflow-beta` is supported on Mermaid 12; Mermaid 12.4.0 and later also accept `agentflow` (tested with 12.4.1 and 13.0.0). Shape aliases, typed arrows and metadata are retained rather than converted to flowchart syntax. Editing requires unambiguous, balanced flows: `global` blocks, unsupported flow headers, semicolon-separated scope boundaries or connector declarations, and end comments make the diagram read-only. Task insertion is also refused when the source contains the word `view`, a backslash, ampersand or asterisk, so a collapsed or uncertain flow cannot receive an invisible task. Connector labels with metadata label overrides, metadata-only node labels and mid-arrow labels ending in `o` or `x` without a separating space are read-only. If an edge statement cannot be parsed, all edge labels are view-only to avoid retargeting. Mermaid 12.4.1 does not select collapsed flow cards. Shape, connector and edge creation, arrow type changes, deletion and workflow execution are not supported. Duplicate edge endpoints may be view-only when the renderer does not expose an unambiguous identity. The default editor loads Agentflow on demand; selected `@visimer/dom/slim` builds include it by selecting `agentflow`.
+
+```text
+agentflow-beta LR
+  flow review["Review"]@{ model: "example" }
+    inspect["Inspect"]@{ shape: task }
+    decide["Ready?"]@{ shape: decision }
+    inspect -->|yes| decide
+  end
+```
 
 ZenUML is view-only. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml), registered with `mermaid.registerExternalDiagrams`; Mermaid 12 needs its version 1.0.1 or later. Pele does not draw ZenUML.
 

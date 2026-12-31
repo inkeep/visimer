@@ -7,6 +7,7 @@ import { initCurve, type FlowGraph, type FlowEdge, type FlowNode, type GroupSpan
 import { SHAPE_DELIMS, SHAPE_NAMES, type ChainStmt, type EdgeArrow, type EdgeLine, type EdgeSeg, type NodeRef, type ShapeId } from './parse'
 import { linkNumbers, namesIn, unreadStatements } from './unread'
 import { safeSwimlaneTarget } from './swimlane'
+import { safeAgentflowFlowOp } from './agentflow-safety'
 
 export type EdgeAnimation = 'none' | 'slow' | 'fast'
 export type FlowCurve = 'basis' | 'natural' | 'linear' | 'step' | 'rounded'
@@ -492,6 +493,7 @@ function setAnimation(ctx: FlowOpContext, edge: FlowEdge, value: EdgeAnimation):
 }
 
 export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): CompiledOp | null {
+  if (ctx.graph.keyword.startsWith('agentflow') && !safeAgentflowFlowOp(ctx, op)) return null
   if (ctx.graph.keyword.startsWith('swimlane')) {
     if (['addNode', 'duplicateNode', 'deleteNode', 'setFlowCurve'].includes(op.type)) return null
     if (op.type === 'renameSubgraph') {
