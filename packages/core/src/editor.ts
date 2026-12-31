@@ -20,6 +20,7 @@ import type { GanttGraph, GanttOp } from './gantt/index'
 import type { LineItemsGraph, LineItemOp } from './lineitems/index'
 import type { JsonDocument } from './json'
 import type { YamlDocument } from './yaml'
+import type { RailroadGraph } from './railroad'
 
 export type EditorOp = FlowchartOp | SwimlaneOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
   | { type: 'json.setScalar'; path: string; value: string }
@@ -27,6 +28,8 @@ export type EditorOp = FlowchartOp | SwimlaneOp | SequenceOp | StateOp | ClassOp
   | { type: 'yaml.setScalar'; path: string; value: string }
   | { type: 'yaml.addProperty'; path: string; key: string; value: string }
   | { type: 'yaml.addItem'; path: string; value: string }
+  | { type: 'railroad.setTerminal'; id: string; value: string }
+  | { type: 'railroad.addAlternative'; id: string; value: string }
 
 export interface ParseResult {
   code: string
@@ -44,6 +47,7 @@ export interface ParseResult {
   lineItems: LineItemsGraph | null
   json: JsonDocument | null
   yaml: YamlDocument | null
+  railroad: RailroadGraph | null
 }
 
 export interface Diagram {
@@ -74,7 +78,7 @@ export function parseWith(code: string, diagrams: ReadonlyMap<string, Diagram>):
   const { headerIndex } = classifyLines(lines)
   const result: ParseResult = {
     code, lines, headerIndex, typeInfo: null,
-    flowchart: null, sequence: null, state: null, classGraph: null, er: null, pie: null, gantt: null, lineItems: null, json: null, yaml: null,
+    flowchart: null, sequence: null, state: null, classGraph: null, er: null, pie: null, gantt: null, lineItems: null, json: null, yaml: null, railroad: null,
   }
   project(result, diagrams)
   return result
@@ -872,6 +876,7 @@ export class DiagramEditor {
     const li = this._result.lineItems
     if (li && id.startsWith('item:')) return li.items.some((i) => i.entityId === id)
     if (id.startsWith('json:')) return !!(this._result.json ?? this._result.yaml)?.nodes.some(node => node.path === id.slice(5))
+    if (id.startsWith('railroad:')) return !!this._result.railroad?.terminals.some(item => item.id === id)
     return false
   }
 

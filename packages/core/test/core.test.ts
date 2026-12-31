@@ -48,6 +48,7 @@ describe('generic CST', () => {
       treemap: 'treemap-beta',
       json: 'json-beta',
       yaml: 'yaml-beta',
+      railroad: 'railroad-ebnf-beta',
       treeview: 'treeView-beta',
       ishikawa: 'ishikawa-beta',
       venn: 'venn-beta',

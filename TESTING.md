@@ -32,6 +32,10 @@ What the current suite cannot catch:
   Mermaid 13 interactions; not every scalar style, collection layout or host
   integration is exercised. YAML diagrams are unavailable in Mermaid 11,
   12 and Pele.
+- **Railroad diagrams:** `tests/browser/railroad.spec.ts` exercises literal-only
+  IR, EBNF, ABNF and PEG rules on Mermaid 12.0.0, 12.4.1 and 13. Complex grammars,
+  references, escaped and repeated terminals remain source-only; Pele and
+  older Mermaid versions are not covered by these editing controls.
 
 - **Connected architecture and requirement samples.** The architecture
   fixture keeps the services and group but omits unlabeled edges, which

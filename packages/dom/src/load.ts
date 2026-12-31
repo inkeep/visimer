@@ -11,6 +11,7 @@ const loaders: ReadonlyMap<string, () => Promise<CanvasDiagram>> = new Map([
   ['gantt', () => import('./diagrams/gantt').then(m => m.gantt)],
   ['json', () => import('./diagrams/json').then(m => m.json)],
   ['yaml', () => import('./diagrams/yaml').then(m => m.yaml)],
+  ['railroad', () => import('./diagrams/railroad').then(m => m.railroad)],
   ['journey', () => import('./diagrams/lineItems').then(m => m.journey)],
   ['quadrant', () => import('./diagrams/lineItems').then(m => m.quadrant)],
   ['requirement', () => import('./diagrams/lineItems').then(m => m.requirement)],
