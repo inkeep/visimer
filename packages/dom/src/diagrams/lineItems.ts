@@ -9,6 +9,7 @@ import { matching } from '../matching'
 import { correlatePacket } from '../packet'
 import type { RendererAdapter } from '../renderer'
 import { correlateTreemap } from '../treemap'
+import { correlateZenUml } from '../zenuml'
 
 const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
   venn: { childOf: 'Add overlap', after: 'Add set' },
@@ -25,13 +26,13 @@ const actions: DiagramActions = (view, id, rename, del) => {
     const item = view.editor.result.lineItems.items.find(item => item.entityId === id)
     if (!item) return [del]
     const typeId = view.editor.result.lineItems.typeId
-    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase', 'c4beta', 'venn'].includes(typeId)
+    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase', 'c4beta', 'venn', 'zenuml'].includes(typeId)
     const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => view.editLine() }
     const titles = typeId === 'ishikawa'
       ? item === view.editor.result.lineItems.items[0]
         ? { childOf: 'Add cause (Tab)' }
         : { childOf: 'Add subcause (Tab)', after: 'Add sibling cause (Shift+Enter)' }
-      : ADD_TITLES[typeId]
+      : typeId === 'zenuml' ? { after: item.text.includes('->') ? 'Add message after' : 'Add participant after' } : ADD_TITLES[typeId]
     const adds: PopoverAction[] = []
     if (titles?.childOf && view.editor.preview({ type: 'li.addItem', childOf: id })) {
       adds.push({ icon: ICONS.branchPlus, title: titles.childOf, onClick: () => view.addItem('childOf') })
@@ -56,6 +57,7 @@ function normalize(value: string) {
 function correlate(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter) {
   const drawing = renderer[matching]
   const { lineItems } = parsed
+  if (lineItems?.typeId === 'zenuml') return renderer.id === 'mermaid' ? correlateZenUml(svg, parsed) : null
   if (lineItems?.typeId === 'venn' && lineItems.items.some(item => /^text\s/i.test(item.text))) {
     return { nodes: new Map(), edges: new Map(), edgeLabels: new Map(), failed: lineItems.items.map(item => item.entityId) }
   }
@@ -99,6 +101,7 @@ export const requirement: CanvasDiagram = { engine: engines.requirement, correla
 export const gitgraph: CanvasDiagram = { engine: engines.gitgraph, correlate, actions }
 export const c4: CanvasDiagram = { engine: engines.c4, correlate, actions }
 export const c4beta: CanvasDiagram = { engine: engines.c4beta, correlate, actions }
+export const zenuml: CanvasDiagram = { engine: engines.zenuml, correlate, actions }
 export const mindmap: CanvasDiagram = { engine: engines.mindmap, correlate, actions }
 export const timeline: CanvasDiagram = { engine: engines.timeline, correlate, actions }
 export const sankey: CanvasDiagram = { engine: engines.sankey, correlate, actions }

@@ -229,17 +229,18 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
   const typeInfo = editor.result.typeInfo
   const editable = typeInfo?.capability === 'edit' && !readOnly
   useEffect(() => {
-    if (typeInfo?.id === 'agentflow' && tool === 'connect') {
+    if (['zenuml', 'agentflow'].includes(typeInfo?.id ?? '') && tool === 'connect') {
+      view?.setTool('select')
       setToolState('select')
     }
-  }, [typeInfo?.id, tool])
+  }, [typeInfo?.id, tool, view])
 
   return (
     <div className="workspace" {...workspaceProps}>
       <main className="main">
         <div className={`toolbar${editable ? '' : ' disabled'}`}>
           <button className={tool === 'select' ? 'primary' : ''} onClick={() => setTool('select')}>Select</button>
-          <button disabled={typeInfo?.id === 'agentflow'} className={tool === 'connect' && typeInfo?.id !== 'agentflow' ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
+          <button disabled={['zenuml', 'agentflow'].includes(typeInfo?.id ?? '')} className={tool === 'connect' && !['zenuml', 'agentflow'].includes(typeInfo?.id ?? '') ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
           <TypeTools editor={editor} view={view} />
           <span className="spacer" />
           <button disabled={!editable || !editor.canDeleteEntities(editor.selection)} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>

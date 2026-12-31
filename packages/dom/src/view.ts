@@ -46,6 +46,7 @@ import { LIVE_COMMIT_MS } from './live-commit'
 import { longestBlock, previewPace } from './preview-pace'
 import { ownFill, WaitingLabel } from './waiting-label'
 import { alreadyApplied, applyEdit, remapSelection, type CanvasEdit } from './canvas-edit'
+import { keepZenUmlFormatting, sameZenUmlTarget } from './zenuml-target'
 
 interface RowTarget {
   line: number
@@ -1070,22 +1071,26 @@ export class CanvasView {
         const before = this.codeSeen
         this.codeSeen = code
         const previousItems = this.resultSeen.lineItems
-        const nextItems = new Map(previousItems?.typeId === 'c4beta' ? result.lineItems?.items.map(item => [item.entityId, item.text]) ?? [] : [])
-        const changedC4Items = previousItems?.typeId === 'c4beta' && origin !== 'canvas'
-          ? previousItems.items.filter(item => item.text !== nextItems.get(idRemap.get(item.entityId) ?? ''))
+        const preciseItems = previousItems && ['c4beta', 'zenuml'].includes(previousItems.typeId)
+        const nextItems = new Map(preciseItems ? result.lineItems?.items.map(item => [item.entityId, item.text]) ?? [] : [])
+        const changedPreciseItems = preciseItems && origin !== 'canvas'
+          ? previousItems.items.filter(item => {
+              const next = nextItems.get(idRemap.get(item.entityId) ?? '')
+              return previousItems.typeId === 'zenuml' ? !sameZenUmlTarget(item.text, next) : item.text !== next
+            })
           : []
         if (this.connectSource) {
           for (const id of [...this.connectChanged]) {
             const next = idRemap.get(id)
             if (next) this.connectChanged.add(next)
           }
-          for (const item of changedC4Items) {
+          for (const item of changedPreciseItems) {
             this.connectChanged.add(item.entityId)
             const next = idRemap.get(item.entityId)
             if (next) this.connectChanged.add(next)
           }
         }
-        for (const item of changedC4Items) {
+        for (const item of changedPreciseItems) {
           this.changingIds.add(item.entityId)
           const next = idRemap.get(item.entityId)
           if (next) this.changingIds.add(next)
@@ -1096,21 +1101,22 @@ export class CanvasView {
           this.announceInterruption()
         }
         this.certainIds = origin === 'external' ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
+        if (!sourceReplaced) this.certainIds = keepZenUmlFormatting(this.resultSeen, result, idRemap, this.certainIds)
         if (origin === 'external' && this.resultSeen.typeInfo?.id === 'agentflow') {
           const certain = new Map(this.certainIds)
           for (const group of this.resultSeen.flowchart?.subgraphs ?? []) certain.set(group.entityId, null)
           this.certainIds = certain
         }
-        if (changedC4Items.length) {
+        if (changedPreciseItems.length) {
           const certain = new Map(this.certainIds)
-          for (const item of changedC4Items) certain.set(item.entityId, null)
+          for (const item of changedPreciseItems) certain.set(item.entityId, null)
           this.certainIds = certain
         }
         this.resultSeen = result
         this.guessedIds = new Set([...this.guessedIds].flatMap(id => idRemap.get(id) ?? []))
         for (const [id, next] of idRemap) if (next && !this.certainIds.get(id)) this.guessedIds.add(next)
         const outside = !this.writes.causedBy(this)
-        const kept = outside && !sourceReplaced && !changedC4Items.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(idRemap, edits, before)
+        const kept = outside && !sourceReplaced && !changedPreciseItems.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(idRemap, edits, before)
         const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
         if (!kept && this.submission?.interrupted) this.writes.refused()
         const focus = document.activeElement
@@ -1123,7 +1129,7 @@ export class CanvasView {
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
         this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
-        this.followQueuedEdits(idRemap, sourceReplaced, origin === 'external', outside && origin !== 'history')
+        this.followQueuedEdits(idRemap, sourceReplaced, origin === 'external', outside && origin !== 'history', previousItems?.typeId === 'zenuml')
         this.removingEntities = this.remapTargets(idRemap, sourceReplaced, kept) && origin === 'canvas'
         if (kept) this.rebaseLabel()
         this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
@@ -3315,7 +3321,7 @@ export class CanvasView {
         : (item.label && this.sourceCaption(item.label)) || (hint ?? this.entityElement(entityId))
       const tag = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? '')?.[0]
       const form = item.label === null || !anchor || (tag && item.text.includes(tag)) ? 'other' : drawnForm(item.label, anchor)
-      if (['usecase', 'c4beta'].includes(this.editor.result.lineItems.typeId) && (line || form === 'other')) return
+      if (['usecase', 'c4beta', 'zenuml'].includes(this.editor.result.lineItems.typeId) && (line || form === 'other')) return
       line ||= form === 'other'
       if (form === 'markdown') mode = 'markdown'
       current = line || item.label === null ? item.text : item.label
@@ -5043,17 +5049,19 @@ export class CanvasView {
       lineItems?.items.find(item => item.entityId === id)?.label ?? ''
   }
 
-  private followQueuedEdits(ids: IdRemap, replaced: boolean, external: boolean, foreign: boolean) {
+  private followQueuedEdits(ids: IdRemap, replaced: boolean, external: boolean, foreign: boolean, wasZenUml: boolean) {
     for (const edit of this.queuedEdits) {
-      const outside = edit.added ? foreign : external
-      edit.id = replaced || !edit.id ? null : (edit.added ? this.certainIds : ids).get(edit.id) ?? null
-      const caption = edit.added ? this.sourceLabel(edit.id) : this.queuedCaption(edit.id, edit.line)
+      const precise = wasZenUml || this.resultSeen.lineItems?.typeId === 'zenuml'
+      const outside = edit.added || precise ? foreign : external
+      const mapping = edit.added || (outside && precise) ? this.certainIds : ids
+      edit.id = replaced || !edit.id ? null : mapping.get(edit.id) ?? null
+      const caption = edit.added || precise ? this.sourceLabel(edit.id) : this.queuedCaption(edit.id, edit.line)
       const { typed } = edit.input
-      if (outside && typed && (!edit.id || caption !== edit.caption)) {
+      if (outside && (typed || precise) && (!edit.id || caption !== edit.caption)) {
         edit.input.discard()
         this.queuedEdits.delete(edit)
         this.deselect()
-        this.announceQueuedDiscard(typed)
+        if (typed) this.announceQueuedDiscard(typed)
       }
       edit.caption = caption
     }
@@ -5473,6 +5481,12 @@ export class CanvasView {
     }
     const obstacles = [...svg.querySelectorAll('[data-mw-entity]')].flatMap(el =>
       areas(el).map(area => ({ ...area, selected: el.getAttribute('data-mw-entity') === id })))
+    if (this.editor.result.lineItems?.typeId === 'zenuml') {
+      const selected = anchor.closest('g.zenuml-message, g.message')
+      for (const part of svg.querySelectorAll('.zenuml-seq-num, .seq-number, .zenuml-message-line, .message-line, .zenuml-arrowhead, .arrow-head')) {
+        obstacles.push(...areas(part).map(area => ({ ...area, selected: !!selected?.contains(part) })))
+      }
+    }
     if (this.plusMenu) this.clearLifelineUi()
     this.popover.show(target, actions, id, obstacles)
   }

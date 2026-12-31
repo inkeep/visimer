@@ -75,7 +75,7 @@ import { createEditor, MermaidCanvasView, flowchart, sequence } from '@visimer/d
 const editor = createEditor({ code: 'flowchart LR\n  A --> B', diagrams: [flowchart, sequence] })
 ```
 
-The other dedicated editors are `classDiagram`, `state`, `er`, `gantt`, `json`, `yaml`, `railroad` and `pie`. These exports share one editing engine: `architecture`, `block`, `c4`, `c4beta`, `gitgraph`, `journey`, `kanban`, `mindmap`, `packet`, `quadrant`, `radar`, `requirement`, `sankey`, `timeline`, `treemap`, `treeview`, `usecase` and `xychart`. Your bundler must support tree shaking to omit unused engines.
+The other dedicated editors are `classDiagram`, `state`, `er`, `gantt`, `json`, `yaml`, `railroad` and `pie`. These exports share one editing engine: `architecture`, `block`, `c4`, `c4beta`, `gitgraph`, `journey`, `kanban`, `mindmap`, `packet`, `quadrant`, `radar`, `requirement`, `sankey`, `timeline`, `treemap`, `treeview`, `usecase`, `xychart` and `zenuml`. Your bundler must support tree shaking to omit unused engines.
 
 The canvas loads editing support automatically. For programmatic edits, check `await editor.prepare()` before reading the graph or calling `dispatch`, including after changing the diagram type. It returns `false` if the type isn't available, changed during loading, or the engine couldn't build a graph. The existing `new MermaidWysiwygEditor()` and `parse()` from `@visimer/core` remain synchronous and include all editing engines.
 
@@ -362,9 +362,9 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [C4 beta](https://github.com/mermaid-js/mermaid/blob/mermaid@13.0.0/packages/diagram-c4/grammar/c4beta.ebnf) | Mermaid 13 | Partial | Connect |
 | [architecture](https://mermaid.js.org/syntax/architecture.html) | ✅ | ✅ | ❌ |
 | [block](https://mermaid.js.org/syntax/block.html) | ✅ | ✅ | ❌ |
-| [zenuml](https://mermaid.js.org/syntax/zenuml.html) | ✅ | ❌ | ❌ |
+| [zenuml](https://mermaid.js.org/syntax/zenuml.html) | ✅ | Partial | ❌ |
 
-**Item editing** generally includes select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Use Case, C4 beta, JSON and YAML have the narrower controls described below. Source round-trips losslessly, and supported items sync selection between code and canvas.
+**Item editing** generally includes select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Use Case, C4 beta, JSON, YAML and ZenUML have the narrower controls described below. Source round-trips losslessly, and supported items sync selection between code and canvas.
 
 With Mermaid 12's `usecase-beta`, or Mermaid 13's `usecase` and `usecase-beta`, Visimer can edit supported actor, use case and boundary labels, add an actor beside an existing actor or a use case inside a boundary, and connect declared actors and use cases. Deleting elements, editing relationship labels or types, and adding an initial actor remain source-only. Duplicate labels or identifiers, labels repeated on relationship endpoints, anonymous declarations, JSON, Markdown labels and multiline structures are view-only rather than guessed. JSON or a multiline construct makes the whole diagram view-only. Some other label forms, including Mermaid 12 goals with stereotypes, remain source-only; encoded labels can also prevent additions. Mermaid 11 and Pele do not render Use Case diagrams.
 
@@ -399,7 +399,7 @@ agentflow-beta LR
   end
 ```
 
-ZenUML is view-only. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml), registered with `mermaid.registerExternalDiagrams`; Mermaid 12 needs its version 1.0.1 or later. Pele does not draw ZenUML.
+ZenUML supports selecting participant and message captions, editing their labels, and inserting after a selected participant or message in flat diagrams with explicit, uniquely named participants declared before messages and unique labels. Message labels support ordinary punctuation and Unicode; quoted participant aliases are limited to simple ASCII text, unquoted aliases to non-keyword identifiers, and special markup or comment delimiters are refused. IDs and references remain unchanged. The whole diagram stays view-only for implicit participants, duplicate labels or IDs, nested calls, creation/reply messages and other unsupported syntax; deletion and unanchored insertion are unavailable. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml) version 1.0.1 or later, registered with `mermaid.registerExternalDiagrams`. Pele does not draw ZenUML.
 
 ## Packages
 

@@ -19,6 +19,7 @@ const loaders: ReadonlyMap<string, () => Promise<CanvasDiagram>> = new Map([
   ['gitgraph', () => import('./diagrams/lineItems').then(m => m.gitgraph)],
   ['c4', () => import('./diagrams/lineItems').then(m => m.c4)],
   ['c4beta', () => import('./diagrams/lineItems').then(m => m.c4beta)],
+  ['zenuml', () => import('./diagrams/lineItems').then(m => m.zenuml)],
   ['mindmap', () => import('./diagrams/lineItems').then(m => m.mindmap)],
   ['timeline', () => import('./diagrams/lineItems').then(m => m.timeline)],
   ['sankey', () => import('./diagrams/lineItems').then(m => m.sankey)],

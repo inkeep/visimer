@@ -56,7 +56,7 @@ html, body {
   padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px;
 }
 .side-item:hover { background: var(--bg3); }
-.side-item.active { background: var(--bg3); outline: 1px solid var(--accent); }
+.side-item.active { background: var(--bg3); color: var(--fg); outline: 1px solid var(--accent); }
 .dot { width: 8px; height: 8px; border-radius: 99px; flex: 0 0 auto; display: inline-block; }
 .dot.edit { background: var(--ok); }
 .dot.render { background: var(--fg-dim); }

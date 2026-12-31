@@ -5,6 +5,7 @@ import { itemLines, removeItem } from './delete'
 import { editItemLabel, labelField, parseSankeyRow } from './label'
 import { usecaseGraph, usecaseOp } from './usecase'
 import { c4betaGraph, c4betaOp } from './c4beta'
+import { zenumlGraph, zenumlOp } from './zenuml'
 import { addTreeItem, renameTreeItem, treeLabel } from './treeview'
 import type { LineInfo, Span, TextEdit } from '../types'
 
@@ -78,6 +79,7 @@ interface LineTypeConfig {
 export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
   venn: { match: t => vennRow(t)?.label ?? null, addTemplate: '' },
   c4beta: { match: () => null, addTemplate: '' },
+  zenuml: { match: () => null, addTemplate: '' },
   ishikawa: { match: t => t || null, addTemplate: '' },
   usecase: { match: () => null, addTemplate: '' },
   treeview: { match: t => treeLabel(t)?.label ?? null, addTemplate: '' },
@@ -171,6 +173,7 @@ export function buildLineItemsGraph(
   if (typeId === 'usecase') return usecaseGraph(lines, headerIndex)
   if (typeId === 'venn' && unsafeVenn(lines, headerIndex)) return null
   if (typeId === 'c4beta') return c4betaGraph(lines, headerIndex)
+  if (typeId === 'zenuml') return zenumlGraph(lines, headerIndex)
   const config = LINE_ITEM_CONFIGS[typeId]
   if (!config) return null
   const items: LineItem[] = []
@@ -230,6 +233,7 @@ export function compileLineItemOp(
   const { graph, lines } = ctx
   if (graph.typeId === 'usecase') return usecaseOp(ctx, op)
   if (graph.typeId === 'c4beta') return c4betaOp(ctx, op)
+  if (graph.typeId === 'zenuml') return zenumlOp(ctx, op)
   const find = (id: string) => graph.items.find((i) => i.entityId === id) ?? null
 
   switch (op.type) {
