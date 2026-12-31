@@ -1,0 +1,76 @@
+import { test, expect } from '@playwright/test'
+import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+for (const [app, toolbar] of [['playground', '.toolbar'], ['js-playground', '#toolbar']] as const) test(`${app} toolbar omits unsupported Use Case actions`, async ({ page }, info) => {
+  test.skip(info.project.name !== '11.17.2', 'The playgrounds use their own pinned Mermaid renderer')
+  test.setTimeout(90_000)
+    const root = resolve('apps', app)
+    const require = createRequire(resolve(root, 'package.json'))
+    const { createServer } = await import(pathToFileURL(require.resolve('vite')).href)
+    const server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), server: { host: '127.0.0.1', port: 0, strictPort: true } })
+    try {
+      await server.listen()
+      server.printUrls()
+      await page.goto(server.resolvedUrls!.local[0])
+      const bar = page.locator(toolbar)
+      await expect(bar.getByTitle('Add a node')).toBeVisible()
+      await expect(page.locator('main svg')).toBeVisible()
+      const source = page.locator('.cm-content')
+      await source.click()
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.insertText('usecase-beta\nactor Customer("Buyer")\nCheckout("Pay")\nCustomer --> Checkout\n')
+      await expect(bar.getByTitle('Add a node')).toHaveCount(0)
+      await expect(bar.getByTitle('Layout direction')).toHaveCount(0)
+      await expect(bar.getByRole('button', { name: '+ Item', exact: true })).toHaveCount(0)
+      await page.keyboard.press('ControlOrMeta+Home')
+      await page.keyboard.press('ArrowDown')
+      await page.keyboard.press('End')
+      await expect(page.locator('.mw-cm-entity')).toContainText('actor Customer')
+      await expect(bar.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled()
+      await expect(page.locator('main svg[aria-roledescription="usecase"]')).toBeVisible()
+      await expect(page.locator('main svg').getByText('Buyer', { exact: true })).toBeVisible()
+      await expect(page.locator('main svg').getByText('Customer order', { exact: true })).toHaveCount(0)
+      await expect(page.locator(app === 'playground' ? '.statusbar .err' : '#statusbar .err')).toHaveCount(0)
+      await page.locator('main svg').getByText('Buyer', { exact: true }).click()
+      await page.getByTitle('Add actor', { exact: true }).click()
+      await expect(page.locator('[contenteditable="true"]').filter({ hasNot: page.locator('.cm-line') })).toBeVisible()
+      await page.keyboard.press('ControlOrMeta+a')
+      await page.keyboard.insertText('Support')
+      await page.keyboard.press('Enter')
+      await expect(source).toContainText('NewActor("Support")')
+      await expect(page.locator('main svg').getByText('Support', { exact: true })).toBeVisible()
+      await page.keyboard.press('ControlOrMeta+z')
+      await page.keyboard.press('ControlOrMeta+z')
+      await expect(source).not.toContainText('NewActor')
+      if (process.env.VISIMER_TOOLBAR_EVIDENCE) await page.screenshot({ path: `${process.env.VISIMER_TOOLBAR_EVIDENCE}/${app}-toolbar.png` })
+    } finally {
+      await server.close()
+    }
+})
+
+test('Mermaid sample enables Connect for Use Case source', async ({ page }, info) => {
+  test.skip(info.project.name !== '11.17.2', 'The sample selects its own pinned Mermaid renderer')
+  test.skip(!!process.env.MERMAID_PATH, 'The sample Vite override accepts Mermaid 13 only')
+  test.setTimeout(90_000)
+  const root = resolve('apps', 'mermaid-sample')
+  const require = createRequire(resolve(root, 'package.json'))
+  const { createServer } = await import(pathToFileURL(require.resolve('vite')).href)
+  const server = await createServer({ root, configFile: resolve(root, 'vite.config.ts'), server: { host: '127.0.0.1', port: 0, strictPort: true } })
+  try {
+    await server.listen()
+    server.printUrls()
+    await page.goto(server.resolvedUrls!.local[0])
+    await expect(page.getByLabel('Mermaid version')).toHaveValue('12.4.1')
+    await page.locator('.cm-content').click()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.insertText('usecase-beta\nactor Customer("Buyer")\nCheckout("Pay")\nCustomer --> Checkout\n')
+    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeEnabled()
+    await expect(page.locator('footer')).toContainText('Alt-drag to connect')
+    await expect(page.locator('svg [data-usecase-id="Customer"]')).toBeVisible()
+    if (process.env.VISIMER_TOOLBAR_EVIDENCE) await page.screenshot({ path: `${process.env.VISIMER_TOOLBAR_EVIDENCE}/mermaid-sample-toolbar.png` })
+  } finally {
+    await server.close()
+  }
+})

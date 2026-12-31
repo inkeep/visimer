@@ -1064,6 +1064,12 @@ export class CanvasView {
         if (this.editor.result !== result) return
         const before = this.codeSeen
         this.codeSeen = code
+        const previousItems = this.resultSeen.lineItems
+        if (this.connectSource && origin !== 'canvas' && previousItems?.typeId === 'usecase' &&
+          previousItems.items.find(item => item.entityId === this.connectSource)?.text !== result.lineItems?.items.find(next => next.entityId === idRemap.get(this.connectSource!))?.text) {
+          this.cancelPress()
+          this.announceInterruption()
+        }
         this.certainIds = origin === 'external' ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
         this.resultSeen = result
         this.guessedIds = new Set([...this.guessedIds].flatMap(id => idRemap.get(id) ?? []))
@@ -2921,7 +2927,8 @@ export class CanvasView {
       entity.startsWith('node:') ||
       entity.startsWith('state:') ||
       entity.startsWith('class:') ||
-      entity.startsWith('entity:')
+      entity.startsWith('entity:') ||
+      (entity.startsWith('item:') && this.editor.result.lineItems?.typeId === 'usecase')
     const wantConnect = this.tool === 'connect' || e.altKey
     if (connectable && wantConnect) {
       e.preventDefault()
@@ -3029,7 +3036,7 @@ export class CanvasView {
         ? 'state:'
         : source.startsWith('class:')
           ? 'class:'
-          : 'entity:'
+          : source.startsWith('item:') ? 'item:' : 'entity:'
     const target = this.releasedOver(e, drawing, el => this.entityOver(el, kind))
     this.cancelConnect()
     this.suppressNextClick = true
@@ -3049,6 +3056,8 @@ export class CanvasView {
       this.dispatch({ type: 'cl.connect', source: source.slice(6), target: target.slice(6) }, 'connect these')
     } else if (target && target !== source && kind === 'entity:') {
       this.dispatch({ type: 'er.connect', source: source.slice(7), target: target.slice(7) }, 'connect these')
+    } else if (target && target !== source && kind === 'item:') {
+      this.dispatch({ type: 'li.connect', source, target }, 'connect these')
     } else {
       // no drag happened — treat as a plain click-select on the source node
       this.editor.isolateListeners(() => this.editor.setSelection([source], 'canvas'))
@@ -3247,6 +3256,7 @@ export class CanvasView {
       anchor = (item.label && this.sourceCaption(item.label)) || (hint ?? this.entityElement(entityId))
       const tag = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? '')?.[0]
       const form = item.label === null || !anchor || (tag && item.text.includes(tag)) ? 'other' : drawnForm(item.label, anchor)
+      if (this.editor.result.lineItems.typeId === 'usecase' && (line || form === 'other')) return
       line ||= form === 'other'
       if (form === 'markdown') mode = 'markdown'
       current = line || item.label === null ? item.text : item.label

@@ -1,6 +1,7 @@
 import { addItemAt } from './add'
 import { itemLines, removeItem } from './delete'
 import { editItemLabel, labelField, parseSankeyRow } from './label'
+import { usecaseGraph, usecaseOp } from './usecase'
 import { addTreeItem, renameTreeItem, treeLabel } from './treeview'
 import type { LineInfo, Span, TextEdit } from '../types'
 
@@ -72,6 +73,7 @@ interface LineTypeConfig {
 }
 
 export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
+  usecase: { match: () => null, addTemplate: '' },
   treeview: { match: t => treeLabel(t)?.label ?? null, addTemplate: '' },
   journey: {
     match: (t) =>
@@ -160,6 +162,7 @@ export function buildLineItemsGraph(
   headerIndex: number,
   typeId: string,
 ): LineItemsGraph | null {
+  if (typeId === 'usecase') return usecaseGraph(lines, headerIndex)
   const config = LINE_ITEM_CONFIGS[typeId]
   if (!config) return null
   const items: LineItem[] = []
@@ -193,6 +196,7 @@ export type LineItemOp =
   | { type: 'li.setLabel'; itemId: string; label: string }
   | { type: 'li.setJourneyLabel'; itemId: string; label: string }
   | { type: 'li.setLine'; itemId: string; text: string }
+  | { type: 'li.connect'; source: string; target: string }
   | ({ type: 'li.addItem'; text?: string } & ({ childOf?: string; after?: never } | { after: string; childOf?: never }))
   | { type: 'li.deleteItem'; itemId: string }
 
@@ -215,6 +219,7 @@ export function compileLineItemOp(
   op: LineItemOp,
 ): { edits: TextEdit[]; created?: string[] } | null {
   const { graph, lines } = ctx
+  if (graph.typeId === 'usecase') return usecaseOp(ctx, op)
   const find = (id: string) => graph.items.find((i) => i.entityId === id) ?? null
 
   switch (op.type) {
@@ -273,6 +278,7 @@ export function compileLineItemOp(
       const edits = item && removeItem(ctx, item)
       return edits && { edits }
     }
+    case 'li.connect': return null
   }
 }
 

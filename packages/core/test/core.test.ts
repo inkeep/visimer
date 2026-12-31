@@ -35,6 +35,7 @@ describe('generic CST', () => {
       mindmap: 'mindmap',
       timeline: 'timeline',
       zenuml: 'zenuml',
+      usecase: 'usecase-beta',
       sankey: 'sankey-beta',
       xychart: 'xychart-beta',
       block: 'block-beta',

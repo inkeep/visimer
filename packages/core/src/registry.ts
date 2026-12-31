@@ -26,6 +26,7 @@ export const DIAGRAM_TYPES: DiagramTypeInfo[] = [
   { id: 'mindmap', name: 'Mindmap', match: /^mindmap\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/mindmap.html` },
   { id: 'timeline', name: 'Timeline', match: /^timeline\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/timeline.html` },
   { id: 'zenuml', name: 'ZenUML', match: /^zenuml\b/, capability: 'render', docsUrl: `${DOCS}/syntax/zenuml.html`, requiresPlugin: '@mermaid-js/mermaid-zenuml' },
+  { id: 'usecase', name: 'Use Case', match: /^usecase(?:-beta)?(?=\s|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/usecase.html` },
   { id: 'sankey', name: 'Sankey', match: /^sankey(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/sankey.html` },
   { id: 'xychart', name: 'XY Chart', match: /^xychart(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/xyChart.html` },
   { id: 'block', name: 'Block Diagram', match: /^block(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/block.html` },

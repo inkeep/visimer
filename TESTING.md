@@ -59,8 +59,7 @@ What the current suite cannot catch:
   in the source pane), Yjs collaboration and its undo commands, and Tiptap
   with Pele are unproven.
 
-The playground doubles as a manual harness for its samples; JSON's
-version-gated fixtures live in `tests/browser/json.spec.ts` instead.
+The playground doubles as a manual harness for its samples; version-gated JSON and Use Case fixtures live in `tests/browser/json.spec.ts` and `tests/browser/usecase.spec.ts` instead.
 
 ## Running
 

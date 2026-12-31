@@ -37,3 +37,4 @@ export const architecture: Diagram = { id: 'architecture', ...lineItems }
 export const radar: Diagram = { id: 'radar', ...lineItems }
 export const treemap: Diagram = { id: 'treemap', ...lineItems }
 export const treeview: Diagram = { id: 'treeview', ...lineItems }
+export const usecase: Diagram = { id: 'usecase', ...lineItems }

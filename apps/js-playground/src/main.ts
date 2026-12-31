@@ -75,7 +75,7 @@ function buildToolbar() {
   const typeId = editor.result.typeInfo?.id
   const isSequence = typeId === 'sequence'
 
-  if (editor.result.lineItems) {
+  if (editor.result.lineItems?.addTemplate) {
     const addBtn = document.createElement('button')
     addBtn.textContent = '+ Item'
     addBtn.title = 'Add an item line'
@@ -174,7 +174,7 @@ function buildToolbar() {
     autoBtn.className = autoOn() ? 'active' : ''
     autoBtn.addEventListener('click', () => editor.dispatch({ type: 'seq.toggleAutonumber' }))
     toolbarEl.appendChild(autoBtn)
-  } else {
+  } else if (typeId === 'flowchart') {
     const addSel = document.createElement('select')
     addSel.title = 'Add a node'
     addSel.innerHTML =
@@ -196,7 +196,8 @@ function buildToolbar() {
     toolbarEl.appendChild(dirSel)
   }
 
-  btn('Delete', 'Delete selection (Del)', () => editor.deleteEntities(editor.selection))
+  const deleteBtn = btn('Delete', 'Delete selection (Del)', () => editor.deleteEntities(editor.selection))
+  deleteBtn.id = 'btn-delete'
   const undoBtn = btn('Undo', 'Undo (Cmd/Ctrl+Z)', () => editor.undo())
   const redoBtn = btn('Redo', 'Redo (Cmd/Ctrl+Shift+Z)', () => editor.redo())
   undoBtn.id = 'btn-undo'
@@ -216,8 +217,10 @@ function updateToolButtons() {
   })
   const undoBtn = toolbarEl.querySelector<HTMLButtonElement>('#btn-undo')
   const redoBtn = toolbarEl.querySelector<HTMLButtonElement>('#btn-redo')
+  const deleteBtn = toolbarEl.querySelector<HTMLButtonElement>('#btn-delete')
   if (undoBtn) undoBtn.disabled = !editor.canUndo
   if (redoBtn) redoBtn.disabled = !editor.canRedo
+  if (deleteBtn) deleteBtn.disabled = readonlyChk.checked || !editor.canDeleteEntities(editor.selection)
 }
 
 // ---------- inspector ----------
@@ -371,6 +374,7 @@ function loadSample(index: number) {
 
   editor.on('selectionChange', () => {
     buildInspector()
+    updateToolButtons()
   })
 
   editor.on('diagnostics', updateStatus)

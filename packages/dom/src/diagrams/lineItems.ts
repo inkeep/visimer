@@ -15,6 +15,7 @@ const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
   mindmap: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
   kanban: { childOf: 'Add card', after: 'Add card below' },
   timeline: { after: 'Add event' },
+  usecase: { childOf: 'Add use case', after: 'Add actor' },
 }
 
 const actions: DiagramActions = (view, id, rename, del) => {
@@ -31,7 +32,7 @@ const actions: DiagramActions = (view, id, rename, del) => {
     if (titles?.after && view.editor.preview({ type: 'li.addItem', after: id })) {
       adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => view.addItem('after') })
     }
-    return [...item.label === null ? [] : [rename], ...adds, ...treeview ? [] : [editLine, del]]
+    return [...item.label === null ? [] : [rename], ...adds, ...(treeview || view.editor.result.lineItems.typeId === 'usecase') ? [] : [editLine, del]]
   }
   return []
 }
@@ -93,3 +94,4 @@ export const architecture: CanvasDiagram = { engine: engines.architecture, corre
 export const radar: CanvasDiagram = { engine: engines.radar, correlate, actions }
 export const treemap: CanvasDiagram = { engine: engines.treemap, correlate, actions }
 export const treeview: CanvasDiagram = { engine: engines.treeview, correlate, actions }
+export const usecase: CanvasDiagram = { engine: engines.usecase, correlate, actions }

@@ -1024,7 +1024,15 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
         continue
       }
     }
-    if (pair && modern) {
+    if (graph.typeId === 'usecase') {
+      const decl = /^(?:(actor|systemBoundary)\s+)?([A-Za-z0-9_]+)/.exec(item.text)
+      const kind = decl?.[1] === 'actor' ? 'actor' : decl?.[1] === 'systemBoundary' ? 'boundary' : 'usecase'
+      const owners = [...svg.querySelectorAll(modern ? '[data-ast][data-id]' : '[data-usecase-id][data-usecase-kind]')].filter(owner => modern
+        ? owner.getAttribute('data-id') === decl?.[2] && owner.getAttribute('data-ast')?.startsWith(kind + ':')
+        : owner.getAttribute('data-usecase-id') === decl?.[2] && owner.getAttribute('data-usecase-kind') === kind)
+      const matches = owners.length === 1 ? candidates.filter(candidate => owners[0].contains(candidate) && drawnAs.get(candidate) === target) : []
+      el = items.get(target) === item && matches.length === 1 ? matches[0] : null
+    } else if (pair && modern) {
       const group = identities.get(nextRelation('rel:' + pair))?.closest('.c4-relation')
       const labels = candidates.filter(c => group?.contains(c))
       el = labels.find(c => caption(c) === target)
