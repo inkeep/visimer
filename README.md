@@ -75,7 +75,7 @@ import { createEditor, MermaidCanvasView, flowchart, sequence } from '@visimer/d
 const editor = createEditor({ code: 'flowchart LR\n  A --> B', diagrams: [flowchart, sequence] })
 ```
 
-The other dedicated editors are `classDiagram`, `state`, `er`, `gantt`, `json`, `yaml`, `railroad` and `pie`. These exports share one editing engine: `architecture`, `block`, `c4`, `c4beta`, `gitgraph`, `journey`, `kanban`, `mindmap`, `packet`, `quadrant`, `radar`, `requirement`, `sankey`, `timeline`, `treemap`, `treeview`, `usecase`, `xychart` and `zenuml`. Your bundler must support tree shaking to omit unused engines.
+The other diagram exports are `agentflow`, `architecture`, `block`, `c4`, `c4beta`, `classDiagram`, `cynefin`, `er`, `eventmodeling`, `gantt`, `gitgraph`, `ishikawa`, `journey`, `json`, `kanban`, `mindmap`, `packet`, `pie`, `quadrant`, `radar`, `railroad`, `requirement`, `sankey`, `state`, `swimlane`, `timeline`, `treemap`, `treeview`, `usecase`, `venn`, `xychart`, `yaml` and `zenuml`. Some share internal code. Your bundler must support tree shaking to omit unused engines.
 
 The canvas loads editing support automatically. For programmatic edits, check `await editor.prepare()` before reading the graph or calling `dispatch`, including after changing the diagram type. It returns `false` if the type isn't available, changed during loading, or the engine couldn't build a graph. The existing `new MermaidWysiwygEditor()` and `parse()` from `@visimer/core` remain synchronous and include all editing engines.
 
@@ -330,42 +330,47 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 
 ## Diagram support
 
-**Editing support varies by diagram and renderer version.**
+**Editing is partial and depends on both the source and renderer.** This table lists canvas controls, not every headless operation. The header column shows spellings recognized by Visimer; a renderer must also support the spelling. For the newer families, version-specific aliases and tested releases are described below. `—` means no selected-item add or connect control is listed here, not that the headless API cannot add anything. The playground supplies additional top-level buttons for some types.
 
-| Type | View | Item editing | Structural editing |
-|---|:---:|:---:|:---:|
-| [flowchart](https://mermaid.js.org/syntax/flowchart.html) | ✅ | ✅ | ✅ |
-| [sequence](https://mermaid.js.org/syntax/sequenceDiagram.html) | ✅ | ✅ | ✅ |
-| [state](https://mermaid.js.org/syntax/stateDiagram.html) | ✅ | ✅ | ✅ |
-| [class](https://mermaid.js.org/syntax/classDiagram.html) | ✅ | ✅ | ✅ |
-| [ER](https://mermaid.js.org/syntax/entityRelationshipDiagram.html) | ✅ | ✅ | ✅ |
-| [pie](https://mermaid.js.org/syntax/pie.html) | ✅ | ✅ | ✅ |
-| [gantt](https://mermaid.js.org/syntax/gantt.html) | ✅ | ✅ | ✅ |
-| [journey](https://mermaid.js.org/syntax/userJourney.html) | ✅ | ✅ | ❌ |
-| [timeline](https://mermaid.js.org/syntax/timeline.html) | ✅ | ✅ | ❌ |
-| [quadrant](https://mermaid.js.org/syntax/quadrantChart.html) | ✅ | ✅ | ❌ |
-| [kanban](https://mermaid.js.org/syntax/kanban.html) | ✅ | ✅ | ❌ |
-| [mindmap](https://mermaid.js.org/syntax/mindmap.html) | ✅ | ✅ | ❌ |
-| [treemap](https://mermaid.js.org/syntax/treemap.html) | ✅ | ✅ | ❌ |
-| [TreeView](https://mermaid.js.org/syntax/treeView.html) | ✅ | Rename and add | ❌ |
-| [Agentflow](https://mermaid.js.org/syntax/agentflow.html) (Mermaid 12+) | ✅ | Partial | Add task in flow |
-| [Event Modeling](https://mermaid.js.org/syntax/eventmodeling.html) (Mermaid 11.15+) | ✅ | Unique frame names | Append independent frame |
-| [JSON](https://mermaid.js.org/syntax/json.html) (Mermaid 13+) | ✅ | Partial | ❌ |
-| [YAML](https://mermaid.js.org/syntax/json.html) (Mermaid 13+) | ✅ | Partial | ❌ |
-| [Railroad](https://mermaid.js.org/syntax/railroad.html) (Mermaid 11.16+) | ✅ | Partial | ❌ |
-| [packet](https://mermaid.js.org/syntax/packet.html) | ✅ | ✅ | ❌ |
-| [sankey](https://mermaid.js.org/syntax/sankey.html) | ✅ | ✅ | ❌ |
-| [radar](https://mermaid.js.org/syntax/radar.html) | ✅ | ✅ | ❌ |
-| [gitgraph](https://mermaid.js.org/syntax/gitgraph.html) | ✅ | ✅ | ❌ |
-| [xychart](https://mermaid.js.org/syntax/xyChart.html) | ✅ | ✅ | ❌ |
-| [requirement](https://mermaid.js.org/syntax/requirementDiagram.html) | ✅ | ✅ | ❌ |
-| [C4](https://mermaid.js.org/syntax/c4.html) | ✅ | ✅ | ❌ |
-| [C4 beta](https://github.com/mermaid-js/mermaid/blob/mermaid@13.0.0/packages/diagram-c4/grammar/c4beta.ebnf) | Mermaid 13 | Partial | Connect |
-| [architecture](https://mermaid.js.org/syntax/architecture.html) | ✅ | ✅ | ❌ |
-| [block](https://mermaid.js.org/syntax/block.html) | ✅ | ✅ | ❌ |
-| [zenuml](https://mermaid.js.org/syntax/zenuml.html) | ✅ | Partial | ❌ |
+| Diagram | Recognized header(s) | Canvas edits | Selected-item add / connect |
+|---|---|---|---|
+| [Flowchart](https://mermaid.js.org/syntax/flowchart.html) | `flowchart`, `graph` | Node and edge labels, shapes, styles, deletion | Connected shape; connect nodes |
+| [Sequence](https://mermaid.js.org/syntax/sequenceDiagram.html) | `sequenceDiagram` | Participants, messages, notes, fragments, message order and deletion | Messages and notes from lifelines; participant via playground |
+| [State](https://mermaid.js.org/syntax/stateDiagram.html) | `stateDiagram`, `stateDiagram-v2` | State and transition labels, types, deletion | Note; connect states |
+| [Class](https://mermaid.js.org/syntax/classDiagram.html) | `classDiagram`, `classDiagram-v2` | Names, members, relationships, annotations, deletion | Member or note; connect classes |
+| [ER](https://mermaid.js.org/syntax/entityRelationshipDiagram.html) | `erDiagram` | Entity and relationship labels, cardinality, deletion | Attribute; connect entities |
+| [Pie](https://mermaid.js.org/syntax/pie.html) | `pie` | Slice labels, values and deletion | Slice via playground |
+| [Gantt](https://mermaid.js.org/syntax/gantt.html) | `gantt` | Task names, schedule and deletion | Task below selected task; task via playground |
+| [Journey](https://mermaid.js.org/syntax/userJourney.html) | `journey` | Supported task, section and title labels; line edit and deletion | — |
+| [Timeline](https://mermaid.js.org/syntax/timeline.html) | `timeline` | Supported event, section and title labels; line edit and deletion | Event after selection |
+| [Quadrant](https://mermaid.js.org/syntax/quadrantChart.html) | `quadrantChart` | Supported point labels; line edit and deletion | — |
+| [Kanban](https://mermaid.js.org/syntax/kanban.html) | `kanban` | Supported card labels; line edit and deletion | Card or card below |
+| [Mindmap](https://mermaid.js.org/syntax/mindmap.html) | `mindmap` | Supported labels; line edit and deletion | Child or sibling |
+| [Treemap](https://mermaid.js.org/syntax/treemap.html) | `treemap`, `treemap-beta` | Supported labels; line edit and deletion | — |
+| [TreeView](https://mermaid.js.org/syntax/treeView.html) | `treeView`, `treeView-beta` | Supported names | Child or sibling |
+| [Ishikawa](https://mermaid.js.org/syntax/ishikawa.html) | `ishikawa`, `ishikawa-beta` | Problem and cause labels | Cause, subcause or sibling |
+| [Swimlanes](https://mermaid.js.org/syntax/swimlanes.html) | `swimlane`, `swimlane-beta` | Supported lane, step and handoff labels; step and handoff styles; delete step-to-step handoff | Step in lane; lane with step; connect steps |
+| [Use Case](https://mermaid.js.org/syntax/usecase.html) | `usecase`, `usecase-beta` | Supported actor, use case and boundary labels | Actor or use case; connect declared elements |
+| [Venn](https://mermaid.js.org/syntax/venn.html) | `venn`, `venn-beta` | Supported set and labeled-overlap labels | Set; overlap in the two-set case |
+| [Cynefin](https://mermaid.js.org/syntax/cynefin.html) | `cynefin`, `cynefin-beta` | Supported decision labels | Item in declared domain |
+| [Agentflow](https://mermaid.js.org/syntax/agentflow.html) | `agentflow`, `agentflow-beta` | Supported flow, node, connector and edge labels | Task in selected flow |
+| [Event Modeling](https://mermaid.js.org/syntax/eventmodeling.html) | `eventmodeling` | Unique frame identifiers | Independent frame after final frame |
+| [JSON](https://mermaid.js.org/syntax/json.html) | `json`, `json-beta` | Supported scalar values | Named object property |
+| [YAML](https://mermaid.js.org/syntax/json.html) | `yaml`, `yaml-beta` | Supported scalar values | Block-map property or nested-sequence item |
+| [Railroad](https://mermaid.js.org/syntax/railroad.html) | `railroad`, `railroad-ebnf`, `railroad-abnf`, `railroad-peg`; each also has `-beta` | Unique terminals in literal-only rules | Literal alternative |
+| [Packet](https://mermaid.js.org/syntax/packet.html) | `packet`, `packet-beta` | Supported field labels; line edit and deletion | — |
+| [Sankey](https://mermaid.js.org/syntax/sankey.html) | `sankey`, `sankey-beta` | Supported source labels; line edit and deletion | — |
+| [Radar](https://mermaid.js.org/syntax/radar.html) | `radar`, `radar-beta` | Supported axis and curve labels; line edit and deletion | — |
+| [Gitgraph](https://mermaid.js.org/syntax/gitgraph.html) | `gitGraph` | Supported branch, commit and tag labels; line edit and deletion | — |
+| [XY chart](https://mermaid.js.org/syntax/xyChart.html) | `xychart`, `xychart-beta` | Supported title; line edit and deletion | — |
+| [Requirement](https://mermaid.js.org/syntax/requirementDiagram.html) | `requirement`, `requirementDiagram` | Supported names; line edit and deletion | — |
+| [C4](https://mermaid.js.org/syntax/c4.html) | `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment` | Supported element and relationship labels; line edit and deletion | — |
+| [C4 beta](https://github.com/mermaid-js/mermaid/blob/mermaid@13.0.0/packages/diagram-c4/grammar/c4beta.ebnf) | `c4-beta` | Supported element labels | Similar element or element inside boundary; connect elements |
+| [Architecture](https://mermaid.js.org/syntax/architecture.html) | `architecture`, `architecture-beta` | Supported service, group and edge labels; line edit and deletion | — |
+| [Block](https://mermaid.js.org/syntax/block.html) | `block`, `block-beta` | Supported block labels; line edit and deletion | — |
+| [ZenUML](https://mermaid.js.org/syntax/zenuml.html) | `zenuml` | Supported participant and message labels | Participant or message after selection |
 
-**Item editing** generally includes select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Use Case, C4 beta, JSON, YAML and ZenUML have the narrower controls described below. Source round-trips losslessly, and supported items sync selection between code and canvas.
+Controls can be unavailable for ambiguous, unsupported or read-only source. Supported edits retain untouched source text and sync selection with the code pane. In Mermaid 12, ZenUML requires the registered external plugin; Mermaid 13 includes it. JSON, YAML and `c4-beta` require Mermaid 13. For Mermaid 12, the `-beta` spellings shown for architecture, block, packet, radar, sankey, treemap and XY chart are a compatible starting point; Mermaid 13 accepts their bare and beta spellings. For the newer families' version-specific aliases and narrower operations, see the notes below.
 
 With Mermaid 12's `usecase-beta`, or Mermaid 13's `usecase` and `usecase-beta`, Visimer can edit supported actor, use case and boundary labels, add an actor beside an existing actor or a use case inside a boundary, and connect declared actors and use cases. Deleting elements, editing relationship labels or types, and adding an initial actor remain source-only. Duplicate labels or identifiers, labels repeated on relationship endpoints, anonymous declarations, JSON, Markdown labels and multiline structures are view-only rather than guessed. JSON or a multiline construct makes the whole diagram view-only. Some other label forms, including Mermaid 12 goals with stereotypes, remain source-only; encoded labels can also prevent additions. Mermaid 11 and Pele do not render Use Case diagrams.
 
