@@ -1,4 +1,4 @@
-import { parseSankeyRow, requirementEnds, requirementName } from '@visimer/core'
+import { parseSankeyRow, requirementEnds, requirementName } from '@visimer/core/base'
 import type {
   ClassGraph,
   ErGraph,

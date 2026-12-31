@@ -3,6 +3,7 @@ import { createElement, startTransition, StrictMode, Suspense, useEffect, useLay
 import { createRoot, type Root } from 'react-dom/client'
 import { flushSync } from 'react-dom'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { MermaidWysiwyg as LazyCanvas } from '../src/canvas'
 import { mermaidAdapter } from '../../dom/src'
 import { makeFakeMermaid } from '../../tiptap/test/fake-mermaid'
 import { MermaidCanvas, type MermaidCanvasView, MermaidWysiwyg, type MermaidWysiwygProps, MermaidWysiwygEditor } from '../src'
@@ -33,6 +34,7 @@ afterEach(() => {
 
 async function show(node: ReactNode) {
   flushSync(() => root.render(node))
+  await vi.dynamicImportSettled()
   await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
 }
 
@@ -90,6 +92,27 @@ describe('a label still being typed when React removes the canvas', () => {
 })
 
 describe('onReady', () => {
+  it('keeps the headless editor usable synchronously on the original entry', async () => {
+    let preview: string | null = null
+    await show(createElement(MermaidWysiwyg, {
+      code: CHART, mermaid,
+      onReady: editor => { preview = editor.preview({ type: 'renameNode', id: 'A', label: 'Begin' }) },
+    }))
+    expect(preview).toBe(TYPED)
+  })
+
+  it('prepares diagram support on the canvas-only entry', async () => {
+    let prepared: Promise<string | null> | undefined
+    await show(createElement(LazyCanvas, {
+      code: CHART, mermaid,
+      onReady: editor => {
+        prepared = editor.prepare().then(() => editor.preview({ type: 'renameNode', id: 'A', label: 'Begin' }))
+      },
+    }))
+    expect(await prepared).toBe(TYPED)
+    expect(label('node:A').textContent).toBe('Start')
+  })
+
   it('runs after the refs of its parents are set and before their effects, for each canvas React keeps', async () => {
     const order: string[] = []
     const views: MermaidCanvasView[] = []

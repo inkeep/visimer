@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { sequence } from '../src/diagrams/sequence'
 import type { SequenceGraph } from '@visimer/core'
 import { MermaidCanvasView, type RendererAdapter } from '../src'
 
@@ -123,6 +124,7 @@ type ArmRetryView = MermaidCanvasView & {
   lifelines: WeakMap<Element, Map<string, Element>>
   visibilityRetryObserver: { disconnect(): void } | null
   renderer: Pick<RendererAdapter, 'id'>
+  activeDiagram: typeof sequence
   armVisibilityRetry(svg: SVGSVGElement, sequence: SequenceGraph | null): void
 }
 
@@ -142,6 +144,7 @@ describe('armVisibilityRetry', () => {
     view.lifelines = new WeakMap()
     view.visibilityRetryObserver = null
     view.renderer = { id: 'mermaid' }
+    view.activeDiagram = sequence
   })
 
   afterEach(() => {

@@ -1,12 +1,8 @@
-import { classMemberDisplayText, parseSankeyRow, type EditorOp, type ParseResult, type SequenceGraph } from '@visimer/core'
-import {
-  correlateClass, correlateEr, correlateFlowchart, correlateGantt, correlateLineItems, correlatePie,
-  correlateSequence, correlateState, type Correlation,
-} from './correlate'
+import { classMemberDisplayText } from '@visimer/core/base'
+import type { EditorOp, ParseResult, SequenceGraph } from '@visimer/core'
+import type { CanvasDiagram } from './diagram'
 import { matching } from './matching'
-import { correlatePacket } from './packet'
-import { correlateTreemap, shortened } from './treemap'
-import { correlateJson } from './json'
+import { shortened } from './treemap'
 import { drawsRuns, labelText, matchesLines, svgLines, type MarkdownCheck } from './label-content'
 import type { RendererAdapter } from './renderer'
 import { hasInlineCaption, matchesInlineCaption } from './inline-caption'
@@ -21,52 +17,17 @@ export interface LabelPreview {
   neighbors?: readonly string[]
 }
 
-export function correlateEvents(svg: SVGSVGElement, graph: SequenceGraph, renderer: RendererAdapter) {
-  return (renderer[matching]?.correlateSequence ?? correlateSequence)(svg, graph)
+export function correlateEvents(svg: SVGSVGElement, graph: SequenceGraph, renderer: RendererAdapter, diagram: CanvasDiagram | undefined) {
+  if (!diagram) return null
+  const correlate = renderer[matching]?.correlateSequence ?? diagram.events
+  return correlate?.(svg, graph) ?? null
 }
 
-export function correlateDiagram(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter): Correlation<Element> | null {
+export function correlateDiagram(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter, diagram: CanvasDiagram | undefined) {
+  if (!diagram) return null
+  if (parsed.lineItems) return diagram.correlate?.(svg, parsed, renderer) ?? null
   const drawing = renderer[matching]
-  const { flowchart, state, classGraph, er, pie, gantt, lineItems } = parsed
-  if (parsed.json && renderer.id === 'mermaid') return correlateJson(svg, parsed)
-  if (lineItems?.typeId === 'treemap' && renderer.id === 'mermaid') {
-    return correlateTreemap(svg, lineItems, parsed.lines)
-  }
-  if (lineItems?.typeId === 'packet') return correlatePacket(svg, lineItems)
-  if (lineItems?.typeId === 'sankey') {
-    const result: Correlation<Element> = drawing ? drawing.correlate(svg, parsed) : correlateLineItems(svg, lineItems)
-    const layer = svg.querySelector('.node-labels, .pele-labels')
-    if (layer) {
-      layer.parentElement?.append(layer)
-      const rows = lineItems.items.flatMap(item => {
-        const row = parseSankeyRow(item.text)
-        return row ? [{ entityId: item.entityId, source: normalize(row.source), target: normalize(row.target) }] : []
-      })
-      const names = [...new Set(rows.flatMap(row => [row.source, row.target]))].sort((a, b) => b.length - a.length)
-      for (const el of layer.querySelectorAll<SVGElement | HTMLElement>('text, .html-label')) {
-        const text = normalize(el.textContent ?? '')
-        const name = names.find(name => text === name || (text.startsWith(name + ' ') && /\d/.test(text.slice(name.length))))
-        const sources = rows.filter(row => row.source === name && result.nodes.has(row.entityId))
-        const owner = sources[0] ?? rows.find(row => row.target === name)
-        if (name === undefined || !owner) continue
-        if (!result.nodes.has(owner.entityId)) result.nodes.set(owner.entityId, el)
-        el.setAttribute('data-mw-entity', owner.entityId)
-        el.toggleAttribute('data-mw-value', !sources.length)
-        if (sources.length) el.setAttribute('data-mw-source', name)
-        el.toggleAttribute('data-mw-shared-name', rows.filter(row => row.source === name || row.target === name).length > 1)
-        el.style.pointerEvents = 'auto'
-      }
-    }
-    return result
-  }
-  if (drawing) return drawing.correlate(svg, parsed)
-  if (flowchart) return correlateFlowchart(svg, flowchart)
-  if (state) return correlateState(svg, state)
-  if (classGraph) return correlateClass(svg, classGraph)
-  if (er) return correlateEr(svg, er)
-  if (pie) return correlatePie(svg, pie)
-  if (gantt) return correlateGantt(svg, gantt)
-  return lineItems ? correlateLineItems(svg, lineItems) : null
+  return drawing ? drawing.correlate(svg, parsed) : diagram.correlate?.(svg, parsed, renderer) ?? null
 }
 
 function normalize(value: string) {
@@ -295,10 +256,10 @@ const withoutSigns = (text: string) => normalize(text.replace(/&(?:lt|gt|amp|#\d
 
 const ENTITY_PLACEHOLDER = /\uFB02\u00B0|\u00B6\u00DF/
 
-export function matchesDrawing(svg: SVGSVGElement, preview: LabelPreview, renderer: RendererAdapter) {
+export function matchesDrawing(svg: SVGSVGElement, preview: LabelPreview, renderer: RendererAdapter, diagram: CanvasDiagram | undefined) {
   const { parsed, op, display } = preview
   if (op.type === 'li.setLine') {
-    correlateDiagram(svg, parsed, renderer)
+    correlateDiagram(svg, parsed, renderer, diagram)
     const drawn = drawnItems(svg)
     const item = parsed.lineItems?.items.find(item => item.entityId === op.itemId)
     return item?.text === display.replaceAll('\n', ' ') && (item.label === null || drawn.includes(op.itemId)) &&
@@ -306,9 +267,9 @@ export function matchesDrawing(svg: SVGSVGElement, preview: LabelPreview, render
   }
   const id = entityFor(preview)
   if (!id) return false
-  const graph = correlateDiagram(svg, parsed, renderer)
+  const graph = correlateDiagram(svg, parsed, renderer, diagram)
   if (parsed.sequence) {
-    correlateEvents(svg, parsed.sequence, renderer)
+    correlateEvents(svg, parsed.sequence, renderer, diagram)
   }
   const owners = [...svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`)]
   if (op.type === 'json.setScalar') {

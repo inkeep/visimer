@@ -1,16 +1,36 @@
 // @vitest-environment jsdom
 import { MermaidWysiwygEditor, parse } from '@visimer/core'
 import mermaid from 'mermaid-13'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
+import { createEditor, MermaidCanvasView } from '../src'
+import { CanvasWrites } from '../src/canvas-writes'
 import {
   correlateClass, correlateEr, correlateFlowchart, correlateGantt, correlateLineItems,
   correlatePie, correlateSequence, correlateState, type Correlation,
 } from '../src/correlate'
 import { correlateDiagram } from '../src/drawn-label'
+import * as diagrams from '../src/diagrams'
 import { mermaidAdapter } from '../src/renderer'
 import { useRendererTextMetrics } from './headless-text'
 
 useRendererTextMetrics()
+
+it('deletes an unrelated state after adding a note to a live diagram', async () => {
+  const editor = createEditor({ code: 'stateDiagram-v2\n  A --> B\n  D: Remove me\n' })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const view = new MermaidCanvasView({ editor, container, mermaid })
+  onTestFinished(() => { view.destroy(); container.remove() })
+  await view.render()
+  expect(editor.dispatch({ type: 'st.addStateNote', id: 'A', side: 'right', text: 'Keep me' })).not.toBeNull()
+  await view.render()
+  const before = editor.code
+  expect(container.textContent).toContain('Keep me')
+  await CanvasWrites.for(editor).write(view, { ids: ['state:D'] }, 'state:D')
+  expect(editor.code).toBe(before.replace('  D: Remove me\n', ''))
+  expect(editor.undo()).toBe(true)
+  expect(editor.code).toBe(before)
+})
 
 function parseSvg(markup: string) {
   const container = document.createElement('div')
@@ -308,7 +328,9 @@ it.each([
   ['a node that is not drawn', 'flowchart LR\nsubgraph S\nC\nend', ['S'], [null]],
 ])('compares whole ids on Mermaid 11: %s', (_, code, ids, expected) => {
   const svg = parseSvg(`<svg id="d">${ids.map(id => `<g class="node" id="d-${id}"/>`).join('')}</svg>`)
-  correlateDiagram(svg, parse(code), mermaidAdapter({ initialize() {}, async parse() {}, async render() { return { svg: '' } } }))
+  const parsed = parse(code)
+  const diagram = Object.values(diagrams).find(d => d.engine.id === parsed.typeInfo?.id)
+  correlateDiagram(svg, parsed, mermaidAdapter({ initialize() {}, async parse() {}, async render() { return { svg: '' } } }), diagram)
   expect([...svg.querySelectorAll('.node')].map(node => node.getAttribute('data-mw-entity'))).toEqual(expected)
 })
 

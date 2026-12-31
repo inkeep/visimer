@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -12,7 +12,7 @@ const root = resolve(import.meta.dirname, '../..')
 const domSource = join(root, 'packages/dom/src')
 const PELE_MATCHING = 'correlate.pele.ts'
 const peleClasses = text => new Set(text.match(/\bpele-[a-z0-9-]*[a-z0-9]/g))
-const shared = peleClasses(readdirSync(domSource).filter(file => file !== PELE_MATCHING).map(file => readFileSync(join(domSource, file), 'utf8')).join('\n'))
+const shared = peleClasses(readdirSync(domSource, { recursive: true }).filter(file => file.endsWith('.ts') && file !== PELE_MATCHING).map(file => readFileSync(join(domSource, file), 'utf8')).join('\n'))
 const matched = [...peleClasses(readFileSync(join(domSource, PELE_MATCHING), 'utf8'))].filter(name => !shared.has(name))
 const peers = ['react', 'react/jsx-runtime', '@tiptap/core', '@tiptap/pm/model', '@tiptap/pm/state', '@tiptap/pm/view']
 
@@ -74,7 +74,98 @@ const bundlers = {
   },
 }
 
+const slim = `import { createEditor, MermaidCanvasView, flowchart } from '@visimer/dom/slim'
+export const mount = (container, mermaid, code) =>
+  new MermaidCanvasView({ editor: createEditor({ code, diagrams: [flowchart] }), container, mermaid })`
+const eager = "export { createEditor, MermaidCanvasView } from '@visimer/dom/all'"
+const features = ['setEdgeAnimation', 'seq.reverseMessage', 'cl.setCardinality', 'st.setStateType', 'er.setIdentifying', 'pie.addSlice', 'gantt.setTaskMeta', 'Add JSON property', 'New point:']
+const included = code => features.filter(feature => code.includes(feature))
+
+async function splitBundle(name, contents, t) {
+  const { build } = createRequire(join(root, 'package.json'))('esbuild')
+  const outdir = join(scratch, name)
+  const { metafile } = await build({
+    stdin: { contents, resolveDir: scratch }, external: peers,
+    bundle: true, minify: true, format: 'esm', splitting: true, outdir, outExtension: { '.js': '.mjs' },
+    absWorkingDir: scratch, metafile: true, logLevel: 'error',
+  })
+  const initial = new Set()
+  function follow(path) {
+    if (initial.has(path)) return
+    initial.add(path)
+    for (const link of metafile.outputs[path].imports) if (!link.external && link.kind !== 'dynamic-import') follow(link.path)
+  }
+  follow(name + '/stdin.mjs')
+  const read = file => readFileSync(join(scratch, file), 'utf8')
+  const entry = [...initial].map(read)
+  assert.deepEqual(included(entry.join('')), [])
+  assert.deepEqual(included(Object.keys(metafile.outputs).map(read).join('')), features)
+  const bytes = entry.reduce((sum, js) => sum + gzipSync(js).length, 0)
+  t.diagnostic(`${name} before first diagram: ${(bytes / 1024).toFixed(1)} KiB gzipped`)
+  return pathToFileURL(join(outdir, 'stdin.mjs')).href
+}
+
+test('the default canvas loads diagram editors only on demand from the packed modules', async t => {
+  const entry = await splitBundle('dom', "export { createEditor, MermaidCanvasView } from '@visimer/dom'", t)
+  const { createEditor } = await import(entry)
+  const editor = createEditor({ code: 'flowchart LR\nA --> B' })
+  assert.equal(editor.result.flowchart, null)
+  await editor.prepare()
+  assert.equal(editor.result.flowchart.nodes.length, 2)
+  editor.setCode('sequenceDiagram\nAlice->>Bob: test')
+  assert.equal(editor.result.sequence, null)
+  await editor.prepare()
+  assert.equal(editor.result.sequence.events.length, 1)
+})
+
+test('React canvas and Tiptap defer the same diagram editors', async t => {
+  await splitBundle('react', "export { MermaidWysiwyg } from '@visimer/react/canvas'", t)
+  await splitBundle('tiptap', "export { Mermaid } from '@visimer/tiptap'", t)
+})
+
+test('the packed slim canvas accepts its published option types', () => {
+  const entry = join(scratch, 'slim.ts')
+  writeFileSync(entry, `import { createEditor, flowchart, MermaidCanvasView, type ViewOptions, type RendererViewOptions } from '@visimer/dom/slim'
+const editor = createEditor({ diagrams: [flowchart] })
+declare const container: HTMLElement
+declare const mermaid: ViewOptions['mermaid']
+declare const renderer: RendererViewOptions['renderer']
+const options: ViewOptions = { editor, container, mermaid }
+const adapter: RendererViewOptions = { editor, container, renderer }
+new MermaidCanvasView(options)
+new MermaidCanvasView(adapter)`)
+  execFileSync(process.execPath, [
+    join(root, 'node_modules/@typescript/native/bin/tsc'), '--strict', '--noEmit', '--module', 'esnext',
+    '--moduleResolution', 'bundler', '--target', 'es2022', entry,
+  ], { cwd: scratch, stdio: 'inherit' })
+})
+
+test('the original React components include all editors without lazy imports', async () => {
+  const { build } = createRequire(join(root, 'package.json'))('esbuild')
+  for (const component of ['MermaidWysiwyg', 'MermaidCanvas']) {
+    const { outputFiles } = await build({
+      stdin: { contents: `export { ${component} } from '@visimer/react'`, resolveDir: scratch },
+      bundle: true, minify: true, format: 'esm', splitting: true, write: false,
+      outdir: join(scratch, 'eager-react'), logLevel: 'error', external: peers,
+    })
+    assert.equal(outputFiles.length, 1, component)
+    assert.deepEqual(included(outputFiles[0].text), features)
+  }
+})
+
 for (const [bundler, bundle] of Object.entries(bundlers)) {
+  test(`${bundler} ships only selected diagram editors in slim, and all without lazy imports in all`, async t => {
+    const selected = await bundle(slim)
+    const complete = await bundle(eager)
+    assert.deepEqual(included(selected), ['setEdgeAnimation'])
+    assert.deepEqual(included(complete), features)
+    assert.ok(selected.includes('mw-inplace-editor'))
+    assert.doesNotMatch(complete, /\bimport\s*\(/)
+    assert.doesNotMatch(selected, /\bimport\s*\(/)
+    for (const [name, code] of [['Flowchart', selected], ['All', complete]]) {
+      t.diagnostic(`${name}, ${bundler}: ${(gzipSync(code).length / 1024).toFixed(1)} KiB gzipped`)
+    }
+  })
   for (const [name, { code, pele }] of Object.entries(entries)) {
     test(`${name}, bundled with ${bundler}, ${pele ? 'has' : 'leaves out'} the code that matches Pele drawings`, async t => {
       const output = await bundle(code)

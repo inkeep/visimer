@@ -2,8 +2,9 @@ import { type Editor, Extension } from '@tiptap/core'
 import { type Attrs, type DOMOutputSpec, DOMSerializer, type NodeType, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import type { EditorView, NodeView, ViewMutationRecord } from '@tiptap/pm/view'
-import { applyEdits, type ChangeEvent, diffText, MermaidWysiwygEditor, type TextEdit } from '@visimer/core'
-import { MermaidCanvasView, type MermaidLike, type RendererAdapter, type RendererOptions } from '@visimer/dom'
+import { applyEdits, diffText } from '@visimer/core/base'
+import type { ChangeEvent, MermaidWysiwygEditor, TextEdit } from '@visimer/core'
+import { createEditor, MermaidCanvasView, type MermaidLike, type RendererAdapter, type RendererOptions } from '@visimer/dom'
 
 export type { MermaidLike } from '@visimer/dom'
 
@@ -104,7 +105,7 @@ class MermaidCodeBlockView implements NodeView {
     this.dom.append(this.canvasHost, source.dom)
 
     this.readOnly = this.shouldBeReadOnly()
-    this.diagram = new MermaidWysiwygEditor({ code: node.textContent })
+    this.diagram = createEditor({ code: node.textContent })
     this.stopWriteBack = this.diagram.on('change', this.writeBack)
     const { mermaid, renderer } = settings.rendering
     this.canvas = new MermaidCanvasView({

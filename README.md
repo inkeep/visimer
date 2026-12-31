@@ -39,14 +39,13 @@ npm i @visimer/core @visimer/dom mermaid
 
 ```ts
 import mermaid from 'mermaid'
-import { MermaidWysiwygEditor } from '@visimer/core'
-import { MermaidCanvasView } from '@visimer/dom'
+import { createEditor, MermaidCanvasView } from '@visimer/dom'
 
-const editor = new MermaidWysiwygEditor({
+const editor = createEditor({
   code: 'flowchart TD\n  A[Start] --> B{OK?}\n  B -->|yes| C[Ship]',
 })
 
-new MermaidCanvasView({
+const view = new MermaidCanvasView({
   editor,
   container: document.querySelector('#canvas')!,
   mermaid,
@@ -55,6 +54,36 @@ new MermaidCanvasView({
 
 editor.on('change', ({ code }) => console.log(code)) // always-current source
 ```
+
+### Choose which diagrams to ship
+
+Import `createEditor` and `MermaidCanvasView` from the same entry point:
+
+| Import from | Editing support |
+| --- | --- |
+| `@visimer/dom` | All supported types, loaded as the canvas encounters them. Use an ESM build with code splitting. |
+| `@visimer/dom/slim` | Only the types you import and pass to `createEditor`. A renderer can still display other types, but the canvas won't edit them. |
+| `@visimer/dom/all` | All supported types up front, without dynamic imports from Visimer. Use this for a single file or synchronous editing. |
+
+**Upgrading an existing canvas?** The default `MermaidCanvasView` now loads diagram code on demand even if you still use the synchronous `new MermaidWysiwygEditor()`. Deploy the generated chunks and keep older chunks accessible to open tabs. To avoid runtime imports from Visimer, change the canvas import to `@visimer/dom/all`. The original React components already use this eager canvas. Tiptap loads editing support on demand.
+
+For a flowchart and sequence editor, replace the Visimer import and editor construction in the quick start with:
+
+```ts
+import { createEditor, MermaidCanvasView, flowchart, sequence } from '@visimer/dom/slim'
+
+const editor = createEditor({ code: 'flowchart LR\n  A --> B', diagrams: [flowchart, sequence] })
+```
+
+The other dedicated editors are `classDiagram`, `state`, `er`, `gantt`, `json` and `pie`. These exports share one editing engine: `architecture`, `block`, `c4`, `gitgraph`, `journey`, `kanban`, `mindmap`, `packet`, `quadrant`, `radar`, `requirement`, `sankey`, `timeline`, `treemap`, `treeview` and `xychart`. Your bundler must support tree shaking to omit unused engines.
+
+The canvas loads editing support automatically. For programmatic edits, check `await editor.prepare()` before reading the graph or calling `dispatch`, including after changing the diagram type. It returns `false` if the type isn't available, changed during loading, or the engine couldn't build a graph. The existing `new MermaidWysiwygEditor()` and `parse()` from `@visimer/core` remain synchronous and include all editing engines.
+
+To update a toolbar, listen for both `change` and `prepared`. The editor emits `prepared` when it first loads an engine for a type, not when it returns to a type already loaded. Loading doesn't emit a text change or add an undo step.
+
+If an editor module fails to load, the canvas still shows the rendered diagram, but editing is unavailable. A successful render event means the drawing worked. Check `editor.diagnostics` for the loading warning. Calling `view.render()` tries the import again. If the browser cached the failure or the chunk no longer exists, reload the page to get the current build. A direct call to `editor.prepare()` rejects on a loading failure.
+
+Visimer doesn't bundle your renderer. To limit the renderers too, use [Mermaid 13's base package](https://mermaid.js.org/config/packages) and register the diagram types and plugins you need before passing the instance to Visimer.
 
 ### Render in Node or a worker
 
@@ -168,13 +197,15 @@ npm i @visimer/react mermaid
 ```tsx
 import { useState } from 'react'
 import mermaid from 'mermaid'
-import { MermaidWysiwyg } from '@visimer/react'
+import { MermaidWysiwyg } from '@visimer/react/canvas'
 
 export function DiagramEditor() {
   const [code, setCode] = useState('flowchart TD\n  A[Start] --> B{OK?}')
   return <MermaidWysiwyg code={code} onCodeChange={setCode} mermaid={mermaid} />
 }
 ```
+
+The `@visimer/react/canvas` entry loads editing support on demand without importing the synchronous headless editor. In its `onReady` callback, check that `await editor.prepare()` returns `true` before dispatching an edit. The original `@visimer/react` components load all editors up front and keep the synchronous `useMermaidEditor` hook, so existing `onReady` callbacks can still edit immediately.
 
 ### Use as a read-only viewer
 
@@ -316,6 +347,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [kanban](https://mermaid.js.org/syntax/kanban.html) | ✅ | ✅ | ❌ |
 | [mindmap](https://mermaid.js.org/syntax/mindmap.html) | ✅ | ✅ | ❌ |
 | [treemap](https://mermaid.js.org/syntax/treemap.html) | ✅ | ✅ | ❌ |
+| [TreeView](https://mermaid.js.org/syntax/treeView.html) | ✅ | Rename and add | ❌ |
 | [JSON](https://mermaid.js.org/syntax/json.html) (Mermaid 13+) | ✅ | Partial | ❌ |
 | [packet](https://mermaid.js.org/syntax/packet.html) | ✅ | ✅ | ❌ |
 | [sankey](https://mermaid.js.org/syntax/sankey.html) | ✅ | ✅ | ❌ |

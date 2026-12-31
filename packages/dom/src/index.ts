@@ -1,4 +1,17 @@
-export { MermaidCanvasView, type ViewOptions, type RendererViewOptions, type ViewHooks, type Tool, type MermaidLike } from './view'
-export { mermaidAdapter, peleAdapter, type RendererAdapter, type RendererOptions, type PeleLike } from './renderer'
-export { correlateFlowchart, correlateSequence, type Correlation, type SequenceCorrelation } from './correlate'
-export { Popover, type PopoverAction, type PopoverPanelItem } from './popover'
+import type { EditorOptions } from '@visimer/core'
+import { CanvasEditor } from './diagram'
+import { loadDiagram } from './load'
+import { CanvasView, type ViewOptions, type RendererViewOptions } from './view'
+
+export * from './api'
+export { correlateFlowchart, correlateSequence } from './correlate'
+
+export function createEditor(options: EditorOptions = {}) {
+  return new CanvasEditor(options, [], loadDiagram)
+}
+
+export class MermaidCanvasView extends CanvasView {
+  constructor(options: ViewOptions | RendererViewOptions) {
+    super(options, loadDiagram)
+  }
+}

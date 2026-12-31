@@ -1,0 +1,95 @@
+import type { PopoverAction } from '../popover'
+import { ICONS } from '../icons'
+import { parseSankeyRow } from '@visimer/core/base'
+import type { ParseResult } from '@visimer/core'
+import * as engines from '@visimer/core/diagrams/lineItems'
+import { correlateLineItems, type Correlation } from '../correlate'
+import type { CanvasDiagram, DiagramActions } from '../diagram'
+import { matching } from '../matching'
+import { correlatePacket } from '../packet'
+import type { RendererAdapter } from '../renderer'
+import { correlateTreemap } from '../treemap'
+
+const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
+  treeview: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
+  mindmap: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
+  kanban: { childOf: 'Add card', after: 'Add card below' },
+  timeline: { after: 'Add event' },
+}
+
+const actions: DiagramActions = (view, id, rename, del) => {
+  if (view.editor.result.lineItems && id.startsWith('item:')) {
+    const item = view.editor.result.lineItems.items.find(item => item.entityId === id)
+    if (!item) return [del]
+    const treeview = view.editor.result.lineItems.typeId === 'treeview'
+    const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => view.editLine() }
+    const titles = ADD_TITLES[view.editor.result.lineItems.typeId]
+    const adds: PopoverAction[] = []
+    if (titles?.childOf && view.editor.preview({ type: 'li.addItem', childOf: id })) {
+      adds.push({ icon: ICONS.branchPlus, title: titles.childOf, onClick: () => view.addItem('childOf') })
+    }
+    if (titles?.after && view.editor.preview({ type: 'li.addItem', after: id })) {
+      adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => view.addItem('after') })
+    }
+    return [...item.label === null ? [] : [rename], ...adds, ...treeview ? [] : [editLine, del]]
+  }
+  return []
+}
+
+function normalize(value: string) {
+  return value.replace(/\s+/g, ' ').trim()
+}
+
+function correlate(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter) {
+  const drawing = renderer[matching]
+  const { lineItems } = parsed
+  if (lineItems?.typeId === 'treemap' && renderer.id === 'mermaid') {
+    return correlateTreemap(svg, lineItems, parsed.lines)
+  }
+  if (lineItems?.typeId === 'packet') return correlatePacket(svg, lineItems)
+  if (lineItems?.typeId === 'sankey') {
+    const result: Correlation<Element> = drawing ? drawing.correlate(svg, parsed) : correlateLineItems(svg, lineItems)
+    const layer = svg.querySelector('.node-labels, .pele-labels')
+    if (layer) {
+      layer.parentElement?.append(layer)
+      const rows = lineItems.items.flatMap(item => {
+        const row = parseSankeyRow(item.text)
+        return row ? [{ entityId: item.entityId, source: normalize(row.source), target: normalize(row.target) }] : []
+      })
+      const names = [...new Set(rows.flatMap(row => [row.source, row.target]))].sort((a, b) => b.length - a.length)
+      for (const el of layer.querySelectorAll<SVGElement | HTMLElement>('text, .html-label')) {
+        const text = normalize(el.textContent ?? '')
+        const name = names.find(name => text === name || (text.startsWith(name + ' ') && /\d/.test(text.slice(name.length))))
+        const sources = rows.filter(row => row.source === name && result.nodes.has(row.entityId))
+        const owner = sources[0] ?? rows.find(row => row.target === name)
+        if (name === undefined || !owner) continue
+        if (!result.nodes.has(owner.entityId)) result.nodes.set(owner.entityId, el)
+        el.setAttribute('data-mw-entity', owner.entityId)
+        el.toggleAttribute('data-mw-value', !sources.length)
+        if (sources.length) el.setAttribute('data-mw-source', name)
+        el.toggleAttribute('data-mw-shared-name', rows.filter(row => row.source === name || row.target === name).length > 1)
+        el.style.pointerEvents = 'auto'
+      }
+    }
+    return result
+  }
+  if (drawing) return drawing.correlate(svg, parsed)
+  return lineItems ? correlateLineItems(svg, lineItems) : null
+}
+
+export const journey: CanvasDiagram = { engine: engines.journey, correlate, actions }
+export const quadrant: CanvasDiagram = { engine: engines.quadrant, correlate, actions }
+export const requirement: CanvasDiagram = { engine: engines.requirement, correlate, actions }
+export const gitgraph: CanvasDiagram = { engine: engines.gitgraph, correlate, actions }
+export const c4: CanvasDiagram = { engine: engines.c4, correlate, actions }
+export const mindmap: CanvasDiagram = { engine: engines.mindmap, correlate, actions }
+export const timeline: CanvasDiagram = { engine: engines.timeline, correlate, actions }
+export const sankey: CanvasDiagram = { engine: engines.sankey, correlate, actions }
+export const xychart: CanvasDiagram = { engine: engines.xychart, correlate, actions }
+export const block: CanvasDiagram = { engine: engines.block, correlate, actions }
+export const packet: CanvasDiagram = { engine: engines.packet, correlate, actions }
+export const kanban: CanvasDiagram = { engine: engines.kanban, correlate, actions }
+export const architecture: CanvasDiagram = { engine: engines.architecture, correlate, actions }
+export const radar: CanvasDiagram = { engine: engines.radar, correlate, actions }
+export const treemap: CanvasDiagram = { engine: engines.treemap, correlate, actions }
+export const treeview: CanvasDiagram = { engine: engines.treeview, correlate, actions }

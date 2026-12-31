@@ -266,6 +266,16 @@ it('does not transfer a row selection to another diagram type that reuses item I
   expect(ed.selection).toEqual(['item:1'])
 })
 
+it('restores the earlier selection after undoing edits to a render-only type', () => {
+  const { ed } = setup('flowchart LR\n  A --> B')
+  ed.setSelection(['node:A'])
+  ed.setCode('zenuml\n  A->B: First', 'api')
+  ed.setCode('zenuml\n  A->B: Second', 'api')
+  expect(ed.undo()).toBe(true)
+  expect(ed.undo()).toBe(true)
+  expect(ed.selection).toEqual(['node:A'])
+})
+
 it('does not call a reordering of the same rows a whole-source replacement', () => {
   const { ed, events } = setup('timeline\n1990 : First\n2025 : Last')
   ed.setCode('timeline\n2025 : Last\n1990 : First')

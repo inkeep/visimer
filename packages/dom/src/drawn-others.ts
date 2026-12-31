@@ -1,4 +1,5 @@
-import { MermaidWysiwygEditor, type ParseResult } from '@visimer/core'
+import { identity } from '@visimer/core/base'
+import type { ParseResult } from '@visimer/core'
 
 const LOOSE = /[\s\u200b\u00ad\u2010-\u2015-]+/g
 
@@ -99,8 +100,8 @@ function drawsNewItem(before: readonly (readonly [string, string | null])[], aft
   const names = new Set(before.map(([, id]) => id && linkOf(id)))
   const marked = after.flatMap(([, id]) => id && !NUMBERED.test(id) && !names.has(linkOf(id)) ? [id] : [])
   if (!marked.length) return false
-  const source = new MermaidWysiwygEditor({ code: opening.code })
-  return marked.some(id => !source.entityExists(id))
+  const source = identity(opening)
+  return marked.some(id => !source.has(id))
 }
 
 function joins(entity: string, removed: string) {

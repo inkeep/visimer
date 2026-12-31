@@ -6,11 +6,12 @@
   "main": "./src/index.tsx",
   "types": "./src/index.tsx",
   "exports": {
-    ".": "./src/index.tsx"
+    ".": "./src/index.tsx",
+    "./canvas": "./src/canvas.tsx"
   },
   "scripts": {
     "typecheck": "node ../../node_modules/@typescript/native/bin/tsc -p tsconfig.json",
-    "build": "tsup src/index.tsx --format esm --dts --sourcemap --out-dir dist --external react",
+    "build": "tsup src/index.tsx src/canvas.tsx --clean --splitting --format esm --dts --sourcemap --out-dir dist --external react",
     "test": "vitest run"
   },
   "dependencies": {
@@ -81,6 +82,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "import": "./dist/index.js"
+      },
+      "./canvas": {
+        "types": "./dist/canvas.d.ts",
+        "import": "./dist/canvas.js"
       }
     }
   }

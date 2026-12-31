@@ -17,6 +17,10 @@ function App() {
 
 Supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13.
 
+The original `@visimer/react` components load every editor up front. To load editing support as each diagram appears, import `MermaidWysiwyg` from `@visimer/react/canvas` instead. Use an ESM build with code splitting and deploy the generated chunks. The diagram still draws if a chunk fails to load, but editing is unavailable.
+
+For programmatic edits in the lazy component's `onReady` callback, check that `await editor.prepare()` returns `true` first. Catch loading failures in your callback: `prepare()` rejects if the import fails, and the component does not await the callback. If checking `instanceof`, import `MermaidCanvasView` from the same React entry as the component.
+
 Also exports `MermaidCanvas` (bring your own editor instance) and
 `useMermaidEditor` (own the engine, re-render on change/selection).
 
