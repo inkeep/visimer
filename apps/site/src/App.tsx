@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import { track } from './analytics'
-import { themeConfig } from './editor-theme'
+import { useEditorTheme } from './editor-theme'
 import { HeroMermaid } from './hero-mermaid/HeroMermaid'
 import { HERO_FIRST_LINE, HERO_SECOND_LINE, HERO_SUBHEAD } from './hero-copy'
 import { usePresetCanvas } from './preset-renderer'
@@ -44,9 +44,9 @@ const homePresets = {
 
 export default function App() {
   const [type, setType] = useState<PresetKey>('flowchart')
-  const [skin, setSkin] = useState<'light' | 'dark'>('dark')
   const { editor } = useMermaidEditor(homePresets.flowchart)
   const presetCanvas = usePresetCanvas(homePresets)
+  const { skin, toggle, mermaidConfig, onReady } = useEditorTheme(editor, presetCanvas.onReady)
 
   useCanvasControlTracking()
 
@@ -106,7 +106,6 @@ export default function App() {
   const starsLabel = starCount ?? 'Star'
   const reset = () => showPreset(type)
 
-  const dark = skin === 'dark'
   const chromeBorder = 'var(--pg-border)'
   const paneBg = 'var(--demo-pane)'
   const previewBg = 'var(--demo-canvas)'
@@ -192,12 +191,8 @@ export default function App() {
                 className="pg-controls"
                 style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}
               >
-                <button
-                  type="button"
-                  className="demo-control"
-                  onClick={() => setSkin(dark ? 'light' : 'dark')}
-                >
-                  {dark ? '☾ Dark' : '☀ Light'}
+                <button type="button" className="demo-control" {...toggle}>
+                  {skin === 'dark' ? '☾ Dark' : '☀ Light'}
                 </button>
                 <button
                   type="button"
@@ -240,8 +235,8 @@ export default function App() {
                   <MermaidCanvas
                     editor={editor}
                     mermaid={presetCanvas.mermaid}
-                    onReady={presetCanvas.onReady}
-                    mermaidConfig={themeConfig(skin)}
+                    onReady={onReady}
+                    mermaidConfig={mermaidConfig}
                     accentColor="var(--demo-action)"
                     panZoom
                     className="site-demo-canvas"

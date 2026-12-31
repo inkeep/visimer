@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSP
 import { MermaidCanvas, useMermaidEditor } from '@visimer/react'
 import type { MermaidCanvasView } from '@visimer/dom'
 import { track } from './analytics'
-import { themeConfig } from './editor-theme'
+import { useEditorTheme } from './editor-theme'
 import { usePresetCanvas } from './preset-renderer'
 import { copyPlayground, type CopyKind } from './playground-copy'
 import {
@@ -31,7 +31,7 @@ export default function PlaygroundPage() {
   const presetCanvas = usePresetCanvas(PRESETS)
   useCanvasControlTracking()
 
-  const [skin, setSkin] = useState<'light' | 'dark'>('dark')
+  const { skin, toggle, mermaidConfig, onReady } = useEditorTheme(editor, presetCanvas.onReady)
   const [menuOpen, setMenuOpen] = useState(false)
   const [copied, setCopied] = useState<CopyKind>()
   const [copyError, setCopyError] = useState('')
@@ -175,7 +175,6 @@ export default function PlaygroundPage() {
     void copy('link')
   }
 
-  const dark = skin === 'dark'
   const chromeBorder = 'var(--pg-border)'
   const paneBg = 'var(--demo-pane)'
   const previewBg = 'var(--demo-canvas)'
@@ -258,8 +257,8 @@ export default function PlaygroundPage() {
               ))}
             </div>
           </div>
-          <button type="button" onClick={() => setSkin(dark ? 'light' : 'dark')} className="demo-control">
-            {dark ? '☾ Dark' : '☀ Light'}
+          <button type="button" className="demo-control" {...toggle}>
+            {skin === 'dark' ? '☾ Dark' : '☀ Light'}
           </button>
           <button
             type="button"
@@ -345,9 +344,9 @@ export default function PlaygroundPage() {
               mermaid={presetCanvas.mermaid}
               onReady={view => {
                 canvas.current = view
-                presetCanvas.onReady(view)
+                onReady(view)
               }}
-              mermaidConfig={themeConfig(skin)}
+              mermaidConfig={mermaidConfig}
               accentColor="var(--demo-action)"
               panZoom
               className="site-demo-canvas"

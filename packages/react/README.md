@@ -84,6 +84,36 @@ the parent's state update yet. A handler in the same gesture, such as a Save
 button, should read the last `onCodeChange` value (for example from a ref) or
 the editor's source, not state from the current render.
 
+## Switch colors without redrawing
+
+With Mermaid 13's default CSS variable output, keep `mermaid` and
+`mermaidConfig` stable and change the colors on an ancestor of
+`MermaidWysiwyg` or `MermaidCanvas`. For example, toggle the `night` class
+on a wrapper around a flowchart:
+
+```css
+.night {
+  background: #20271a;
+  --mermaid-mainBkg: #293222;
+  --mermaid-nodeBorder: #8c997f;
+  --mermaid-nodeTextColor: #d6ddcd;
+  --mermaid-lineColor: #a6b399;
+  --mermaid-flowchartSymbolColor: #a6b399;
+  --mermaid-edgeLabelBackground: #20271a;
+  --mermaid-flowchartEdgeLabelColor: #d6ddcd;
+}
+```
+
+Only colors the SVG references as variables change. Other diagrams use
+[different variables](https://mermaid.js.org/config/theming.html), such as
+`--mermaid-actorBkg` and `--mermaid-signalColor` for sequences. An outside
+button press still commits an open edit and clears the canvas selection.
+
+Use `mermaidConfig`
+to redraw for fonts, layout or colors Mermaid chooses while rendering
+(such as text on a custom fill). Redraw for Mermaid 11, 12 or
+`output: { cssVariables: false }` too.
+
 ## Use Pele or your own Mermaid adapter
 
 Pass `renderer` instead of `mermaid` and `mermaidConfig`, never both: an adapter

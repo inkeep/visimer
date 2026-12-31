@@ -1,3 +1,7 @@
+import { useEffect, useRef, useState } from 'react'
+import type { MermaidWysiwygEditor } from '@visimer/core'
+import type { MermaidCanvasView } from '@visimer/dom'
+
 const dark = {
   base00: '#20271A',
   base01: '#293222',
@@ -42,58 +46,139 @@ type Skin = keyof typeof palettes
 export function editorThemeCss() {
   return Object.entries(palettes).map(([skin, palette]) => {
     const variables = Object.entries(palette).map(([slot, value]) => `--${slot.toLowerCase()}:${value};`).join('')
-    return `.visimer-editor[data-skin="${skin}"]{${variables}}`
+    const scope = `.visimer-editor[data-skin="${skin}"]`
+    const colors = {
+      ...diagramColors(palette),
+      flowchartEdgeLabelColor: palette.base05,
+      classEdgeLabelColor: palette.base05,
+      stateEdgeLabelColor: palette.base05,
+    }
+    const live = Object.entries(colors).map(([name, value]) => `--mermaid-${name}:${value};`).join('')
+    return `${scope}{${variables}}${scope} .site-demo-canvas[data-live-palette]{${live}}`
   }).join('\n')
 }
 
+function diagramColors(p: typeof dark) {
+  return {
+    background: p.base00,
+    textColor: p.base05,
+    primaryColor: p.base01,
+    primaryTextColor: p.base05,
+    primaryBorderColor: p.base03,
+    mainBkg: p.base01,
+    nodeBorder: p.base03,
+    nodeTextColor: p.base05,
+    secondaryColor: p.base02,
+    secondaryTextColor: p.base06,
+    secondaryBorderColor: p.base04,
+    tertiaryColor: p.base01,
+    tertiaryTextColor: p.base05,
+    tertiaryBorderColor: p.base03,
+    lineColor: p.base04,
+    defaultLinkColor: p.base04,
+    edgeLabelBackground: p.base00,
+    clusterBkg: p.base01,
+    clusterBorder: p.base03,
+    titleColor: p.base06,
+    actorBkg: p.base01,
+    actorTextColor: p.base05,
+    actorBorder: p.base03,
+    actorLineColor: p.base04,
+    signalColor: p.base04,
+    signalTextColor: p.base05,
+    labelBoxBkgColor: p.base01,
+    labelBoxBorderColor: p.base03,
+    labelTextColor: p.base05,
+    loopTextColor: p.base05,
+    activationBkgColor: p.base02,
+    activationBorderColor: p.base04,
+    noteBkgColor: p.base02,
+    noteBorderColor: p.base0A,
+    noteTextColor: p.base06,
+    taskTextColor: p.base05,
+    taskTextOutsideColor: p.base05,
+    taskTextLightColor: p.base05,
+    taskBkgColor: p.base02,
+    taskBorderColor: p.base04,
+    gridColor: p.base03,
+  }
+}
+
 export function themeConfig(skin: Skin) {
-  const p = palettes[skin]
   return {
     theme: 'base',
     themeVariables: {
       darkMode: skin === 'dark',
       fontFamily: '"Inter", sans-serif',
-      background: p.base00,
-      textColor: p.base05,
-      primaryColor: p.base01,
-      primaryTextColor: p.base05,
-      primaryBorderColor: p.base03,
-      mainBkg: p.base01,
-      nodeBorder: p.base03,
-      nodeTextColor: p.base05,
-      secondaryColor: p.base02,
-      secondaryTextColor: p.base06,
-      secondaryBorderColor: p.base04,
-      tertiaryColor: p.base01,
-      tertiaryTextColor: p.base05,
-      tertiaryBorderColor: p.base03,
-      lineColor: p.base04,
-      defaultLinkColor: p.base04,
-      edgeLabelBackground: p.base00,
-      clusterBkg: p.base01,
-      clusterBorder: p.base03,
-      titleColor: p.base06,
-      actorBkg: p.base01,
-      actorTextColor: p.base05,
-      actorBorder: p.base03,
-      actorLineColor: p.base04,
-      signalColor: p.base04,
-      signalTextColor: p.base05,
-      labelBoxBkgColor: p.base01,
-      labelBoxBorderColor: p.base03,
-      labelTextColor: p.base05,
-      loopTextColor: p.base05,
-      activationBkgColor: p.base02,
-      activationBorderColor: p.base04,
-      noteBkgColor: p.base02,
-      noteBorderColor: p.base0A,
-      noteTextColor: p.base06,
-      taskTextColor: p.base05,
-      taskTextOutsideColor: p.base05,
-      taskTextLightColor: p.base05,
-      taskBkgColor: p.base02,
-      taskBorderColor: p.base04,
-      gridColor: p.base03,
+      ...diagramColors(palettes[skin]),
+    },
+  }
+}
+
+const configs = { dark: themeConfig('dark'), light: themeConfig('light') }
+
+function supportsLivePalette(editor: MermaidWysiwygEditor) {
+  const { flowchart, sequence, classGraph, state, lines } = editor.result
+  if (!flowchart && !sequence && !classGraph && !state) return false
+  if (flowchart?.nodes.some(node => node.embedded) || state?.states.some(node => node.embedded)) return false
+  return !lines.some(({ kind, text, index }) => {
+    if (kind === 'frontmatter' || text.includes('%%{')) return true
+    if (kind === 'comment' || flowchart?.statements.get(index)?.kind === 'chain') return false
+    if (sequence && /(?:^|;)\s*(?:rect|box)\b/i.test(text)) return true
+    const statements = flowchart ? text.replace(/"[^"]*"/g, '') : text
+    return /(?:^|;)\s*(?:style|classDef|linkStyle)\b/i.test(statements)
+  })
+}
+
+export function useEditorTheme(editor: MermaidWysiwygEditor, ready: (canvas: MermaidCanvasView) => void) {
+  const [skin, setSkin] = useState<Skin>('dark')
+  const button = useRef<HTMLButtonElement>(null)
+  const view = useRef<MermaidCanvasView>()
+  useEffect(() => {
+    const toggle = button.current
+    if (!toggle) return
+    let press: Pick<MermaidWysiwygEditor, 'selection' | 'result'> | undefined
+    const cancel = () => { press = undefined }
+    const remember = (event: PointerEvent) => {
+      cancel()
+      if (event.composedPath().includes(toggle) && editor.selection.length && view.current?.container.hasAttribute('data-live-palette')) {
+        press = { selection: editor.selection, result: editor.result }
+      }
+    }
+    const restore = async () => {
+      const saved = press
+      const canvas = view.current
+      if (!saved || !canvas) return
+      const settled = await canvas.whenWritesSettle()
+      if (saved !== press) return
+      cancel()
+      if (settled && editor.result === saved.result && !editor.selection.length && canvas.container.hasAttribute('data-live-palette')) {
+        editor.setSelection(saved.selection)
+      }
+    }
+    window.addEventListener('pointerdown', remember, true)
+    window.addEventListener('keydown', cancel, true)
+    toggle.addEventListener('pointerdown', restore)
+    return () => {
+      cancel()
+      window.removeEventListener('pointerdown', remember, true)
+      window.removeEventListener('keydown', cancel, true)
+      toggle.removeEventListener('pointerdown', restore)
+    }
+  }, [editor])
+
+  return {
+    skin,
+    toggle: { ref: button, onClick: () => setSkin(skin === 'dark' ? 'light' : 'dark') },
+    mermaidConfig: configs[supportsLivePalette(editor) ? 'dark' : skin],
+    onReady(canvas: MermaidCanvasView) {
+      view.current = canvas
+      const syncPalette = () => canvas.container.toggleAttribute('data-live-palette', supportsLivePalette(editor))
+      syncPalette()
+      canvas.on('render', ({ ok }) => {
+        if (ok) syncPalette()
+      })
+      ready(canvas)
     },
   }
 }
