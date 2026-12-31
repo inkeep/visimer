@@ -101,6 +101,11 @@ function diagramColors(p: typeof dark) {
     taskBkgColor: p.base02,
     taskBorderColor: p.base04,
     gridColor: p.base03,
+    treeViewLabelColor: p.base05,
+    treeViewDirLabelColor: p.base06,
+    treeViewLineColor: p.base04,
+    treeViewIconColor: p.base04,
+    treeViewDescriptionColor: p.base03,
   }
 }
 

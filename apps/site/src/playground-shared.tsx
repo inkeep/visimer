@@ -49,6 +49,33 @@ export const PRESETS: Record<PresetKey, string> = {
     section Ship
     Docs             :a3, after a2, 10d
     v1.0             :milestone, m1, after a3, 0d`,
+  treeview: `treeView
+  project/
+    src/
+      index.ts
+    README.md`,
+  json: `json
+{
+  "project": {
+    "name": "Visimer",
+    "version": 13,
+    "editable": true
+  }
+}`,
+  usecase: `usecase
+actor Customer("Buyer")
+systemBoundary Store["Shop"]
+  Checkout("Pay")
+end
+Customer --> Checkout`,
+  swimlane: `swimlane LR
+  subgraph customer [Customer]
+    request[Request]
+  end
+  subgraph support [Support]
+    triage[Triage]
+  end
+  request -->|Handoff| triage`,
 }
 
 export const TYPE_LABELS = {
@@ -58,11 +85,17 @@ export const TYPE_LABELS = {
   state: 'State',
   er: 'ER',
   gantt: 'Gantt',
+  treeview: 'TreeView',
+  json: 'JSON',
+  usecase: 'Use Case',
+  swimlane: 'Swimlanes',
 } as const
 
 export type PresetKey = keyof typeof TYPE_LABELS
 
 export const PRESET_KEYS = Object.keys(TYPE_LABELS) as PresetKey[]
+export const FEATURED_PRESET_KEYS: PresetKey[] = ['flowchart', 'sequence', 'class', 'state', 'er', 'gantt']
+export const FEATURED_PRESETS = Object.fromEntries(FEATURED_PRESET_KEYS.map(key => [key, PRESETS[key]]))
 
 export function useCopy() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null)

@@ -11,7 +11,8 @@ import {
   Wordmark,
   CopyStatus,
   PRESETS,
-  PRESET_KEYS,
+  FEATURED_PRESET_KEYS,
+  FEATURED_PRESETS,
   TYPE_LABELS,
   scrollBehavior,
   useCopy,
@@ -45,10 +46,16 @@ const homePresets = {
 export default function App() {
   const [type, setType] = useState<PresetKey>('flowchart')
   const { editor } = useMermaidEditor(homePresets.flowchart)
-  const presetCanvas = usePresetCanvas(homePresets)
+  const presetCanvas = usePresetCanvas(FEATURED_PRESETS)
   const { skin, toggle, mermaidConfig, onReady } = useEditorTheme(editor, presetCanvas.onReady)
 
   useCanvasControlTracking()
+
+  useEffect(() => {
+    if (window.location.hash === '#diagrams') {
+      document.getElementById('diagrams')?.scrollIntoView({ block: 'start' })
+    }
+  }, [])
 
   // Expanding hands off to the dedicated /playground page, carrying the
   // current source in the URL hash so nothing is lost in the jump.
@@ -174,7 +181,7 @@ export default function App() {
               }}
             >
               <div className="pg-presets" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {PRESET_KEYS.map((k) => (
+                {FEATURED_PRESET_KEYS.map((k) => (
                   <button
                     key={k}
                     type="button"
