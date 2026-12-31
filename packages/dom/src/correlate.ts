@@ -1009,7 +1009,7 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
       continue
     }
     const target = written(item.label ?? item.matchText)
-    if (graph.typeId === 'treeview' && items.get(target) !== item) {
+    if (['treeview', 'ishikawa'].includes(graph.typeId) && items.get(target) !== item) {
       failed.push(item.entityId)
       continue
     }
@@ -1054,6 +1054,8 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
       if (matches.length === 1) el = matches[0]
     } else if (graph.typeId === 'treeview') {
       el = treeLabels.get(target)
+    } else if (graph.typeId === 'ishikawa') {
+      el = byText.get(target)
     } else if (modern) {
       const key = lineIdentity(graph.typeId, item.text)
       const group = identities.get(keys?.get(item.entityId) ?? '')

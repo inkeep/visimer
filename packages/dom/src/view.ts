@@ -1466,8 +1466,8 @@ export class CanvasView {
 
   private readonly growFromLabel = (e: KeyboardEvent) => {
     if (e.key !== 'Tab' || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey || isCompositionKey(e) ||
-      !['mindmap', 'treeview'].includes(this.editor.result.typeInfo?.id ?? '')) return
-    if (this.editor.result.typeInfo?.id === 'treeview') {
+      !['mindmap', 'treeview', 'ishikawa'].includes(this.editor.result.typeInfo?.id ?? '')) return
+    if (['treeview', 'ishikawa'].includes(this.editor.result.typeInfo?.id ?? '')) {
       const id = this.editor.selection[0]
       if (!id || !this.editor.preview({ type: 'li.addItem', childOf: id })) return
     }
@@ -3255,6 +3255,8 @@ export class CanvasView {
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
+      if (this.editor.result.lineItems.typeId === 'ishikawa' &&
+        !this.editor.preview({ type: 'li.setLabel', itemId: entityId, label: 'New cause' })) return
       anchor = (item.label && this.sourceCaption(item.label)) || (hint ?? this.entityElement(entityId))
       const tag = /<\/?[a-z][^>]*>/i.exec(anchor?.textContent ?? '')?.[0]
       const form = item.label === null || !anchor || (tag && item.text.includes(tag)) ? 'other' : drawnForm(item.label, anchor)
@@ -5147,9 +5149,9 @@ export class CanvasView {
       return
     }
     const grows = e.key === 'Tab' && !e.shiftKey ? 'childOf' : e.key === 'Enter' && e.shiftKey ? 'after' : null
-    if (grows && !mod && !e.altKey && e.target === this.viewport && ['mindmap', 'treeview'].includes(this.editor.result.typeInfo?.id ?? '') &&
+    if (grows && !mod && !e.altKey && e.target === this.viewport && ['mindmap', 'treeview', 'ishikawa'].includes(this.editor.result.typeInfo?.id ?? '') &&
       this.writes.selected?.length === 1 && !(e.key === 'Tab' && this.tabbedIn)) {
-      if (this.editor.result.typeInfo?.id === 'treeview') {
+      if (['treeview', 'ishikawa'].includes(this.editor.result.typeInfo?.id ?? '')) {
         const id = this.writes.selected[0]
         if (!this.editor.preview(grows === 'childOf' ? { type: 'li.addItem', childOf: id } : { type: 'li.addItem', after: id })) return
       }

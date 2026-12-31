@@ -118,6 +118,19 @@ test('the default canvas loads diagram editors only on demand from the packed mo
   assert.equal(editor.result.sequence.events.length, 1)
 })
 
+test('packed default, slim and all editors load Ishikawa operations', async t => {
+  const code = 'ishikawa-beta\n  Problem\n  Cause\n    Detail'
+  const entry = await splitBundle('dom-ishikawa', "export { createEditor } from '@visimer/dom'", t)
+  const lazy = await import(entry)
+  const slim = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/slim.js')).href)
+  const all = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/all.js')).href)
+  for (const editor of [lazy.createEditor({ code }), slim.createEditor({ code, diagrams: [slim.ishikawa] }), all.createEditor({ code })]) {
+    assert.equal(await editor.prepare(), true)
+    assert.ok(editor.dispatch({ type: 'li.setLabel', itemId: 'item:2', label: 'Method' }))
+    assert.equal(editor.code, code.replace('Cause', 'Method'))
+  }
+})
+
 test('packed lazy, selected and all entries edit swimlanes without loading unrelated slim editors', async t => {
   const lazy = await splitBundle('swimlane-lazy', "export { createEditor } from '@visimer/dom'", t)
   const selected = await bundlers.esbuild("export { createEditor, swimlane } from '@visimer/dom/slim'")

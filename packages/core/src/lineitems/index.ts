@@ -1,4 +1,5 @@
 import { addItemAt } from './add'
+import { addCause, renameCause } from './ishikawa'
 import { itemLines, removeItem } from './delete'
 import { editItemLabel, labelField, parseSankeyRow } from './label'
 import { usecaseGraph, usecaseOp } from './usecase'
@@ -73,6 +74,7 @@ interface LineTypeConfig {
 }
 
 export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
+  ishikawa: { match: t => t || null, addTemplate: '' },
   usecase: { match: () => null, addTemplate: '' },
   treeview: { match: t => treeLabel(t)?.label ?? null, addTemplate: '' },
   journey: {
@@ -180,7 +182,7 @@ export function buildLineItemsGraph(
     if (typeId === 'treeview' && items.length === 0 && /^\s*title(?:\s|$)/.test(line.text)) continue
     const t = lines.slice(line.index, last + 1).map(row => row.text).join('\n').trim()
     if (t === '}' || (typeId === 'block' && t === 'end')) continue
-    const label = typeId === 'treeview' ? treeLabel(t)?.label ?? null : labelField(typeId, t)?.label ?? null
+    const label = typeId === 'ishikawa' ? t : typeId === 'treeview' ? treeLabel(t)?.label ?? null : labelField(typeId, t)?.label ?? null
     items.push({
       entityId: `item:${line.index}`,
       text: t,
@@ -228,6 +230,11 @@ export function compileLineItemOp(
       const item = find(op.itemId)
       if (!item) return null
       const label = op.label.trim()
+      if (graph.typeId === 'ishikawa') {
+        if (op.type !== 'li.setLabel') return null
+        const edits = renameCause(ctx, item, label)
+        return edits && { edits }
+      }
       if (graph.typeId === 'treeview') {
         if (op.type !== 'li.setLabel') return null
         const edits = renameTreeItem(ctx, item, label)
@@ -241,6 +248,7 @@ export function compileLineItemOp(
       return edits && { edits }
     }
     case 'li.setLine': {
+      if (graph.typeId === 'ishikawa') return null
       if (graph.typeId === 'treeview') return null
       const item = find(op.itemId)
       if (!item) return null
@@ -254,6 +262,10 @@ export function compileLineItemOp(
     case 'li.addItem': {
       const place = op.childOf ? 'childOf' : 'after'
       const id = op[place]
+      if (graph.typeId === 'ishikawa') {
+        const item = id && find(id)
+        return item ? addCause(ctx, item, place, op.text) : null
+      }
       if (graph.typeId === 'treeview') {
         const item = id && find(id)
         return item ? addTreeItem(ctx, item, place, op.text) : null
@@ -273,6 +285,7 @@ export function compileLineItemOp(
       }
     }
     case 'li.deleteItem': {
+      if (graph.typeId === 'ishikawa') return null
       if (graph.typeId === 'treeview') return null
       const item = find(op.itemId)
       const edits = item && removeItem(ctx, item)

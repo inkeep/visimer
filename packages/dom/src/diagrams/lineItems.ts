@@ -22,9 +22,14 @@ const actions: DiagramActions = (view, id, rename, del) => {
   if (view.editor.result.lineItems && id.startsWith('item:')) {
     const item = view.editor.result.lineItems.items.find(item => item.entityId === id)
     if (!item) return [del]
-    const treeview = view.editor.result.lineItems.typeId === 'treeview'
+    const typeId = view.editor.result.lineItems.typeId
+    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase'].includes(typeId)
     const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => view.editLine() }
-    const titles = ADD_TITLES[view.editor.result.lineItems.typeId]
+    const titles = typeId === 'ishikawa'
+      ? item === view.editor.result.lineItems.items[0]
+        ? { childOf: 'Add cause (Tab)' }
+        : { childOf: 'Add subcause (Tab)', after: 'Add sibling cause (Shift+Enter)' }
+      : ADD_TITLES[typeId]
     const adds: PopoverAction[] = []
     if (titles?.childOf && view.editor.preview({ type: 'li.addItem', childOf: id })) {
       adds.push({ icon: ICONS.branchPlus, title: titles.childOf, onClick: () => view.addItem('childOf') })
@@ -32,7 +37,9 @@ const actions: DiagramActions = (view, id, rename, del) => {
     if (titles?.after && view.editor.preview({ type: 'li.addItem', after: id })) {
       adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => view.addItem('after') })
     }
-    return [...item.label === null ? [] : [rename], ...adds, ...(treeview || view.editor.result.lineItems.typeId === 'usecase') ? [] : [editLine, del]]
+    const canRename = item.label !== null && (typeId !== 'ishikawa' ||
+      !!view.editor.preview({ type: 'li.setLabel', itemId: id, label: 'New cause' }))
+    return [...canRename ? [rename] : [], ...adds, ...protectedHierarchy ? [] : [editLine, del]]
   }
   return []
 }
@@ -94,4 +101,5 @@ export const architecture: CanvasDiagram = { engine: engines.architecture, corre
 export const radar: CanvasDiagram = { engine: engines.radar, correlate, actions }
 export const treemap: CanvasDiagram = { engine: engines.treemap, correlate, actions }
 export const treeview: CanvasDiagram = { engine: engines.treeview, correlate, actions }
+export const ishikawa: CanvasDiagram = { engine: engines.ishikawa, correlate, actions }
 export const usecase: CanvasDiagram = { engine: engines.usecase, correlate, actions }

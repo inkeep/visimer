@@ -47,6 +47,7 @@ describe('generic CST', () => {
       treemap: 'treemap-beta',
       json: 'json-beta',
       treeview: 'treeView-beta',
+      ishikawa: 'ishikawa-beta',
     }
     expect(Object.keys(headers).sort()).toEqual(DIAGRAM_TYPES.map((t) => t.id).sort())
     for (const [id, header] of Object.entries(headers)) {
