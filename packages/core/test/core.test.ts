@@ -43,6 +43,7 @@ describe('generic CST', () => {
       architecture: 'architecture-beta',
       radar: 'radar-beta',
       treemap: 'treemap-beta',
+      treeview: 'treeView-beta',
     }
     expect(Object.keys(headers).sort()).toEqual(DIAGRAM_TYPES.map((t) => t.id).sort())
     for (const [id, header] of Object.entries(headers)) {

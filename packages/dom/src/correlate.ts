@@ -979,6 +979,7 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
   }
   const drawnAs = new Map(candidates.map(el => [el, caption(el)]))
   const byText = uniqueBy(candidates, el => drawnAs.get(el) ?? null)
+  const treeLabels = uniqueBy(candidates.filter(el => el.classList.contains('treeView-node-label')), el => drawnAs.get(el) ?? null)
   const items = uniqueBy(captionItems(graph), item => item.matchText ? written(item.matchText) : null)
   const byIdentity = uniqueBy(graph.items, item => lineIdentity(graph.typeId, item.text))
   const rich = [...svg.querySelectorAll<SVGGElement>('g.mindmap-node, g.block > g.node, g.task, g.timeline-node')]
@@ -1008,6 +1009,10 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
       continue
     }
     const target = written(item.label ?? item.matchText)
+    if (graph.typeId === 'treeview' && items.get(target) !== item) {
+      failed.push(item.entityId)
+      continue
+    }
     let el: Element | null | undefined
     const pair = graph.typeId === 'c4' && c4Relation(item.text)
     if (hasInlineCaption(target) && ['mindmap', 'block', 'journey', 'timeline'].includes(graph.typeId)) {
@@ -1039,6 +1044,8 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
         return service?.id === serviceId || service?.id === `${svg.id}-${serviceId}`
       })
       if (matches.length === 1) el = matches[0]
+    } else if (graph.typeId === 'treeview') {
+      el = treeLabels.get(target)
     } else if (modern) {
       const key = lineIdentity(graph.typeId, item.text)
       const group = identities.get(keys?.get(item.entityId) ?? '')

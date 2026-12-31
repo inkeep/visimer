@@ -329,6 +329,8 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 
 **Item editing** is select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Every type round-trips losslessly, and every editable type syncs selection between code and canvas.
 
+TreeView supports name editing and adding a child or sibling on Mermaid 12.4.1 (`treeView-beta`) and Mermaid 13 (`treeView` or `treeView-beta`). Deletion and unanchored addition are unavailable. Box-drawing and tab-indented trees permit recognized name edits but not additions; duplicate labels cannot be selected, and additions are refused when source structure is ambiguous. Names entered through the canvas are limited to letters, digits, spaces, periods, underscores, and hyphens. Mermaid 11.13 and Pele do not render TreeView.
+
 You can edit individual shapes, arrows and labels in [semicolon-separated flowchart statements](https://mermaid.js.org/syntax/flowchart.html#spaces-and-semicolons), such as `A[Draft] --> B; B --> C[Publish]`. Put each statement on its own line for full editing. Visimer can refuse additions, connections, deletions, colors or animations when shared lines make group boundaries, multiline labels or numbered styles ambiguous. A `direction LR` declaration takes the rest of its line.
 
 ZenUML is view-only. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml), registered with `mermaid.registerExternalDiagrams`; Mermaid 12 needs its version 1.0.1 or later. Pele does not draw ZenUML.
