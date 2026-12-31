@@ -106,6 +106,19 @@ function diagramColors(p: typeof dark) {
     treeViewLineColor: p.base04,
     treeViewIconColor: p.base04,
     treeViewDescriptionColor: p.base03,
+    venn1: p.base0A,
+    venn2: p.base0C,
+    venn3: p.base09,
+    venn4: p.base0D,
+    venn5: p.base0E,
+    venn6: p.base0F,
+    venn7: p.base08,
+    venn8: p.base0B,
+    vennSetTextColor: p.base05,
+    vennTitleTextColor: p.base06,
+    railroadTerminalFill: p.base01,
+    railroadTerminalStroke: p.base04,
+    railroadTerminalTextColor: p.base06,
   }
 }
 

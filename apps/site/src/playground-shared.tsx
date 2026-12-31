@@ -94,6 +94,18 @@ softwareSystem bank "Bank" {
   container api "API" "Service"
 }
 customer --> api : "Uses" "HTTPS"`,
+  venn: `venn
+  title Sets
+  set A["Alpha"]
+  set B["Beta"]`,
+  railroad: `railroad-ebnf
+accTitle: Mode alternatives
+mode = "auto" ;`,
+  agentflow: `agentflow
+  accTitle: Team tasks
+  flow team["Team"]
+    task["Work"]@{ shape: task }
+  end`,
 }
 
 export const TYPE_LABELS = {
@@ -110,6 +122,9 @@ export const TYPE_LABELS = {
   ishikawa: 'Ishikawa',
   yaml: 'YAML',
   c4beta: 'C4 beta',
+  venn: 'Venn',
+  railroad: 'Railroad',
+  agentflow: 'Agentflow',
 } as const
 
 export type PresetKey = keyof typeof TYPE_LABELS
