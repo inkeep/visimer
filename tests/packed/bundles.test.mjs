@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
@@ -47,6 +47,12 @@ before(() => {
     assert.equal(exports['.'].import, './dist/index.js', name + ' must resolve to its built files')
     readFileSync(join(target, 'dist/index.js'))
   }
+  const { dependencies = {} } = JSON.parse(readFileSync(join(scratch, 'node_modules/@visimer/core/package.json'), 'utf8'))
+  for (const name of Object.keys(dependencies)) {
+    const target = join(scratch, 'node_modules', name)
+    mkdirSync(dirname(target), { recursive: true })
+    symlinkSync(realpathSync(join(root, 'packages/core/node_modules', name)), target, 'dir')
+  }
 })
 
 after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -78,7 +84,7 @@ const slim = `import { createEditor, MermaidCanvasView, flowchart } from '@visim
 export const mount = (container, mermaid, code) =>
   new MermaidCanvasView({ editor: createEditor({ code, diagrams: [flowchart] }), container, mermaid })`
 const eager = "export { createEditor, MermaidCanvasView } from '@visimer/dom/all'"
-const features = ['setEdgeAnimation', 'seq.reverseMessage', 'cl.setCardinality', 'st.setStateType', 'er.setIdentifying', 'pie.addSlice', 'gantt.setTaskMeta', 'Add JSON property', 'New point:']
+const features = ['setEdgeAnimation', 'seq.reverseMessage', 'cl.setCardinality', 'st.setStateType', 'er.setIdentifying', 'pie.addSlice', 'gantt.setTaskMeta', 'Add JSON property', 'New point:', 'Map keys must be unique']
 const included = code => features.filter(feature => code.includes(feature))
 
 async function splitBundle(name, contents, t) {

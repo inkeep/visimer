@@ -31,7 +31,7 @@ function named(r: ParseResult) {
 
 function entityIds(r: ParseResult) {
   return [...[...named(r), ...(r.flowchart?.subgraphs ?? []), ...connections(r), ...rows(r)].map(e => e.entityId),
-    ...(r.json?.nodes.map(node => `json:${node.path}`) ?? [])]
+    ...((r.json ?? r.yaml)?.nodes.map(node => `json:${node.path}`) ?? [])]
 }
 
 export function identity(result: ParseResult) {

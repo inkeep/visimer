@@ -17,7 +17,7 @@ export const mermaidMonarchTokens = {
       [/%%.*$/, 'comment'],
       [/"[^"]*"/, 'string'],
       [
-        /^\s*(flowchart|graph|swimlane(?:-beta)?|sequenceDiagram|classDiagram-v2|classDiagram|stateDiagram-v2|stateDiagram|erDiagram|pie|gantt|journey|timeline|quadrantChart|requirementDiagram|gitGraph|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|mindmap|kanban|packet-beta|packet|sankey-beta|radar-beta|treemap-beta|xychart-beta|block-beta|architecture-beta|zenuml|usecase(?:-beta)?|treeView(?:-beta)?|json(?:-beta)?|ishikawa(?:-beta)?)\b/,
+        /^\s*(flowchart|graph|swimlane(?:-beta)?|sequenceDiagram|classDiagram-v2|classDiagram|stateDiagram-v2|stateDiagram|erDiagram|pie|gantt|journey|timeline|quadrantChart|requirementDiagram|gitGraph|C4Context|C4Container|C4Component|C4Dynamic|C4Deployment|mindmap|kanban|packet-beta|packet|sankey-beta|radar-beta|treemap-beta|xychart-beta|block-beta|architecture-beta|zenuml|usecase(?:-beta)?|treeView(?:-beta)?|json(?:-beta)?|ishikawa(?:-beta)?|yaml(?:-beta)?)\b/,
         'keyword',
       ],
       [

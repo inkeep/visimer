@@ -38,6 +38,7 @@ export const DIAGRAM_TYPES: DiagramTypeInfo[] = [
   { id: 'treemap', name: 'Treemap', match: /^treemap(-beta)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/treemap.html` },
   { id: 'swimlane', name: 'Swimlane', match: /^swimlane(?:-beta)?(?=\s|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/swimlanes.html` },
   { id: 'json', name: 'JSON', match: /^json(?:-beta)?\s*(?:%%.*)?$/, capability: 'edit', docsUrl: `${DOCS}/syntax/json.html` },
+  { id: 'yaml', name: 'YAML', match: /^yaml(?:-beta)?\s*(?:%%.*)?$/, capability: 'edit', docsUrl: `${DOCS}/syntax/json.html` },
 ]
 
 export function detectDiagramType(headerLine: string): DiagramTypeInfo | null {

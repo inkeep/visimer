@@ -69,7 +69,7 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
   const sameItem = (oldId: string, newId: string) =>
     before.lineItems?.items.find(item => item.entityId === oldId)?.text === change.result.lineItems?.items.find(item => item.entityId === newId)?.text
-  if (op.type === 'json.setScalar' || op.type === 'json.addProperty') {
+  if (op.type === 'json.setScalar' || op.type === 'json.addProperty' || op.type === 'yaml.setScalar' || op.type === 'yaml.addProperty' || op.type === 'yaml.addItem') {
     return change.origin === 'external' ? null : ids.get(`json:${op.path}`) === `json:${op.path}` ? op : null
   }
   const named = (prefix: string, id: string) => {

@@ -53,7 +53,7 @@ importers:
         version: runtime:24.24.0
       tsup:
         specifier: ^9.0.0
-        version: 9.0.0(postcss@8.5.35)(typescript@5.9.3)
+        version: 9.0.0(postcss@8.5.35)(typescript@5.9.3)(yaml@2.9.1)
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
@@ -357,13 +357,17 @@ importers:
         version: 5.1.2(@types/node@24.19.4)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2))
 
   packages/core:
+    dependencies:
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       typescript:
         specifier: ^5.9.3
         version: 5.9.3
       vitest:
         specifier: ^5.1.2
-        version: 5.1.2(@types/node@24.19.4)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2))
+        version: 5.1.2(@types/node@24.19.4)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1))
 
   packages/dom:
     dependencies:
@@ -3420,6 +3424,11 @@ packages:
   xmlchars@2.2.0:
     resolution: {integrity: sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==}
 
+  yaml@2.9.1:
+    resolution: {integrity: sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw==}
+    engines: {node: '>= 14.6'}
+    hasBin: true
+
 snapshots:
 
   '@antfu/install-pkg@1.1.0':
@@ -4642,6 +4651,15 @@ snapshots:
       '@rolldown/pluginutils': 1.1.2
       vite: 8.4.3(@types/node@24.19.4)(esbuild@0.28.2)
 
+  '@vitest/mocker@5.1.2(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1))':
+    dependencies:
+      '@jridgewell/trace-mapping': 0.3.31
+      '@vitest/spy': 5.1.2
+      estree-walker: 3.0.3
+      magic-string: 1.4.5
+    optionalDependencies:
+      vite: 8.4.3(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1)
+
   '@vitest/mocker@5.1.2(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
@@ -5566,11 +5584,12 @@ snapshots:
       path-data-parser: 0.1.0
       points-on-curve: 0.2.0
 
-  postcss-load-config@6.0.1(postcss@8.5.35):
+  postcss-load-config@6.0.1(postcss@8.5.35)(yaml@2.9.1):
     dependencies:
       lilconfig: 3.1.3
     optionalDependencies:
       postcss: 8.5.35
+      yaml: 2.9.1
 
   postcss@8.5.35:
     dependencies:
@@ -5930,7 +5949,7 @@ snapshots:
 
   tslib@2.8.1: {}
 
-  tsup@9.0.0(postcss@8.5.35)(typescript@5.9.3):
+  tsup@9.0.0(postcss@8.5.35)(typescript@5.9.3)(yaml@2.9.1):
     dependencies:
       bundle-require: 5.1.0(esbuild@0.28.2)
       cac: 7.1.1
@@ -5941,7 +5960,7 @@ snapshots:
       joycon: 3.1.1
       obug: 3.0.0
       picocolors: 1.1.1
-      postcss-load-config: 6.0.1(postcss@8.5.35)
+      postcss-load-config: 6.0.1(postcss@8.5.35)(yaml@2.9.1)
       resolve-from: 5.0.0
       rollup: 4.71.0
       source-map-js: 1.3.0
@@ -6013,6 +6032,42 @@ snapshots:
       fsevents: 2.3.3
       napi-windows-process-start-time: 0.1.0
 
+  vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.35
+      rolldown: 1.4.0
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 24.19.4
+      esbuild: 0.28.2
+      fsevents: 2.3.3
+      napi-windows-process-start-time: 0.1.0
+      yaml: 2.9.1
+
+  vitest@5.1.2(@types/node@24.19.4)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1)):
+    dependencies:
+      '@types/chai': 5.2.3
+      '@vitest/mocker': 5.1.2(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1))
+      chai: 6.3.0
+      es-module-lexer: 2.3.2
+      expect-type: 1.4.0
+      magic-string: 1.4.5
+      obug: 3.0.0
+      picomatch: 4.0.7
+      std-env: 4.3.0
+      tinybench: 6.2.5
+      tinyexec: 1.5.1
+      tinyglobby: 0.2.17
+      vite: 8.4.3(@types/node@24.19.4)(esbuild@0.28.2)(yaml@2.9.1)
+      why-is-node-running: 3.2.1
+    optionalDependencies:
+      '@types/node': 24.19.4
+      jsdom: 31.3.0
+    transitivePeerDependencies:
+      - msw
+
   vitest@5.1.2(@types/node@24.19.4)(jsdom@31.3.0)(vite@8.4.3(@types/node@24.19.4)(esbuild@0.28.2)):
     dependencies:
       '@types/chai': 5.2.3
@@ -6066,3 +6121,5 @@ snapshots:
   xml-name-validator@5.0.0: {}
 
   xmlchars@2.2.0: {}
+
+  yaml@2.9.1: {}

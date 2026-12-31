@@ -46,6 +46,7 @@ describe('generic CST', () => {
       radar: 'radar-beta',
       treemap: 'treemap-beta',
       json: 'json-beta',
+      yaml: 'yaml-beta',
       treeview: 'treeView-beta',
       ishikawa: 'ishikawa-beta',
     }

@@ -24,7 +24,9 @@ import { sequence } from '@visimer/core/diagrams/sequence'
 const editor = new DiagramEditor({ code: 'flowchart LR\n  A --> B' }, [flowchart, sequence])
 ```
 
-Other modules are `class` (exports `classDiagram`), `er`, `gantt`, `json`, `pie`, `state` and `lineItems` (named exports such as `mindmap` and `timeline`). Unselected types have no graph. For a browser canvas, use `createEditor` from `@visimer/dom` for automatic loading or `@visimer/dom/slim` for explicit selection.
+Other modules are `class` (exports `classDiagram`), `er`, `gantt`, `json`, `yaml`, `pie`, `state` and `lineItems` (named exports such as `mindmap` and `timeline`). Unselected types have no graph. For a browser canvas, use `createEditor` from `@visimer/dom` for automatic loading or `@visimer/dom/slim` for explicit selection.
+
+YAML operations `yaml.setScalar`, `yaml.addProperty`, and `yaml.addItem` take a source path such as `users[0].name` or `$` for the root. Created entity IDs use the same path prefixed with `json:`; omit that prefix when dispatching an operation. Unsupported or ambiguous edits return `null`.
 
 The headless editor is synchronous. With a canvas attached, use the same
 `undo()` and `redo()` methods. Undo can cancel a submitted edit before it
