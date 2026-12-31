@@ -68,5 +68,8 @@
     "markdown",
     "markdown-editor"
   ],
-  "sideEffects": false
+  "sideEffects": false,
+  "dependencies": {
+    "yaml": "2.9.1"
+  }
 }

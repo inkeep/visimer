@@ -16,7 +16,7 @@ export function correlateJson(svg: SVGSVGElement, parsed: ParseResult): Correlat
       element.setAttribute('data-mw-entity', 'uneditable-json')
     }
   }
-  for (const node of parsed.json?.nodes ?? []) {
+  for (const node of (parsed.json ?? parsed.yaml)?.nodes ?? []) {
     const id = `json:${node.path}`
     const box = lookup.get(`box:${node.path}`)
     const row = lookup.get(`row:${node.path}`)

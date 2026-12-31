@@ -112,8 +112,8 @@ A click or drag under way continues when the replacement leaves its item
 unchanged. Otherwise the canvas cancels it with a notice, also when a drag is
 released before Pele has redrawn.
 
-JSON is more conservative: a source-text replacement cancels an open or pending
-JSON canvas edit, even when its value appears unchanged, to avoid retargeting it.
+JSON and YAML are more conservative: a source-text replacement cancels an open or pending
+canvas edit, even when its value appears unchanged, to avoid retargeting it.
 
 `view.whenWritesSettle(): Promise<boolean>` is optional. Use it for **host-owned
 history** or when a host operation must depend on the outcome of a canvas edit

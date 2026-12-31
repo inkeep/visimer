@@ -1410,6 +1410,7 @@ export class CanvasView {
   /** Re-initialize mermaid with new config (e.g. theme) and re-render. */
   setMermaidConfig(config: Record<string, unknown>) {
     if (!this.mermaid) return
+    this.closeJsonPrompt?.()
     this.mermaidConfig = { ...this.mermaidConfig, ...config }
     this.renderer = mermaidAdapter(this.mermaid, this.mermaidConfig)
     this.lastError = null
@@ -3243,15 +3244,18 @@ export class CanvasView {
       anchor = hint ?? this.entityElement(entityId)
       current = t.name
       operation = v => ({ type: 'gantt.setTaskName', taskId: entityId, name: v })
-    } else if (this.editor.result.json && entityId.startsWith('json:')) {
-      const node = this.editor.result.json.nodes.find(node => `json:${node.path}` === entityId)
+    } else if ((this.editor.result.json || this.editor.result.yaml) && entityId.startsWith('json:')) {
+      const yaml = this.editor.result.yaml
+      const yamlNode = yaml?.nodes.find(node => `json:${node.path}` === entityId)
+      const node = this.editor.result.json?.nodes.find(node => `json:${node.path}` === entityId) ?? yamlNode
       if (!node || node.kind === 'object' || node.kind === 'array' || node.kind === 'null') return
+      if ('editable' in node && !node.editable) return
       anchor = this.correlation?.nodes.get(entityId) ?? this.entityElement(entityId)
       const raw = this.editor.code.slice(node.start, node.end)
-      current = node.kind === 'number' ? raw : String(JSON.parse(raw))
+      current = yamlNode ? yamlNode.value ?? '' : node.kind === 'number' ? raw : String(JSON.parse(raw))
       if (node.kind === 'string' && !current) return
       if (node.kind === 'string' && /[\x00-\x1f\x7f]/.test(current)) current = JSON.stringify(current).slice(1, -1)
-      operation = value => ({ type: 'json.setScalar', path: node.path, value })
+      operation = value => yaml ? { type: 'yaml.setScalar', path: node.path, value } : { type: 'json.setScalar', path: node.path, value }
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
@@ -4118,9 +4122,10 @@ export class CanvasView {
       hideTarget = anchor
     }
     const field = operation?.(current)
-    const jsonNode = field?.type === 'json.setScalar' ? this.editor.result.json?.nodes.find(node => node.path === field.path) : undefined
+    const yamlNode = field?.type === 'yaml.setScalar' ? this.editor.result.yaml?.nodes.find(node => node.path === field.path) : undefined
+    const jsonNode = field?.type === 'json.setScalar' ? this.editor.result.json?.nodes.find(node => node.path === field.path) : yamlNode
     const jsonString = jsonNode?.kind === 'string'
-    const jsonOriginal = jsonString ? JSON.parse(this.editor.code.slice(jsonNode.start, jsonNode.end)) as string : null
+    const jsonOriginal = jsonString ? yamlNode ? yamlNode.value ?? '' : JSON.parse(this.editor.code.slice(jsonNode.start, jsonNode.end)) as string : null
     const jsonEscaped = jsonOriginal !== null && /[\x00-\x1f\x7f]/.test(jsonOriginal)
     const cell = field?.type === 'er.setAttributeCell' ? field.cell : null
     const allowEmpty = line || cell === 'key' || cell === 'comment'

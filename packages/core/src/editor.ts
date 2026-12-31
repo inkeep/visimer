@@ -19,10 +19,14 @@ import type { PieGraph, PieOp } from './pie/index'
 import type { GanttGraph, GanttOp } from './gantt/index'
 import type { LineItemsGraph, LineItemOp } from './lineitems/index'
 import type { JsonDocument } from './json'
+import type { YamlDocument } from './yaml'
 
 export type EditorOp = FlowchartOp | SwimlaneOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
   | { type: 'json.setScalar'; path: string; value: string }
   | { type: 'json.addProperty'; path: string; key: string; value: string }
+  | { type: 'yaml.setScalar'; path: string; value: string }
+  | { type: 'yaml.addProperty'; path: string; key: string; value: string }
+  | { type: 'yaml.addItem'; path: string; value: string }
 
 export interface ParseResult {
   code: string
@@ -39,12 +43,13 @@ export interface ParseResult {
   gantt: GanttGraph | null
   lineItems: LineItemsGraph | null
   json: JsonDocument | null
+  yaml: YamlDocument | null
 }
 
 export interface Diagram {
   readonly id: string
   project(result: ParseResult, id: string): void
-  matchesLabel(op: EditorOp, result: ParseResult, compiled: CompiledOp): boolean
+  matchesLabel(op: EditorOp, result: ParseResult, compiled: CompiledOp, before: ParseResult): boolean
   compile(result: ParseResult, op: EditorOp): CompiledOp | null
   spans(result: ParseResult, id: string): Span[]
   at(result: ParseResult, offset: number): string | null
@@ -69,7 +74,7 @@ export function parseWith(code: string, diagrams: ReadonlyMap<string, Diagram>):
   const { headerIndex } = classifyLines(lines)
   const result: ParseResult = {
     code, lines, headerIndex, typeInfo: null,
-    flowchart: null, sequence: null, state: null, classGraph: null, er: null, pie: null, gantt: null, lineItems: null, json: null,
+    flowchart: null, sequence: null, state: null, classGraph: null, er: null, pie: null, gantt: null, lineItems: null, json: null, yaml: null,
   }
   project(result, diagrams)
   return result
@@ -444,12 +449,12 @@ export class DiagramEditor {
     const { text, inverse } = applyEdits(this._code, edits)
     const before = this._result
     if (text === this._code) {
-      return !op || this.diagram?.matchesLabel(op, before, { edits, created }) ? identity(before) : null
+      return !op || this.diagram?.matchesLabel(op, before, { edits, created }, before) ? identity(before) : null
     }
     if (op && writesEntityInFormula(this._code, text)) return null
     const nextRow = this.nextRow
     const { result, idRemap } = options.prepared ?? this.reparse(text, edits, created, op)
-    if (op && !this.diagram?.matchesLabel(op, result, { edits, created })) {
+    if (op && !this.diagram?.matchesLabel(op, result, { edits, created }, before)) {
       this.nextRow = nextRow
       return null
     }
@@ -866,7 +871,7 @@ export class DiagramEditor {
     if (gantt && id.startsWith('task:')) return gantt.tasks.some((t) => t.entityId === id)
     const li = this._result.lineItems
     if (li && id.startsWith('item:')) return li.items.some((i) => i.entityId === id)
-    if (id.startsWith('json:')) return !!this._result.json?.nodes.some(node => node.path === id.slice(5))
+    if (id.startsWith('json:')) return !!(this._result.json ?? this._result.yaml)?.nodes.some(node => node.path === id.slice(5))
     return false
   }
 

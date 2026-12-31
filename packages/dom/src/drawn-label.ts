@@ -80,6 +80,7 @@ export function entityFor({ op, parsed }: Pick<LabelPreview, 'op' | 'parsed'>) {
     case 'pie.setLabel': return op.sliceId
     case 'li.setLabel': return op.itemId
     case 'json.setScalar': return `json:${op.path}`
+    case 'yaml.setScalar': return `json:${op.path}`
     default: return null
   }
 }
@@ -272,11 +273,11 @@ export function matchesDrawing(svg: SVGSVGElement, preview: LabelPreview, render
     correlateEvents(svg, parsed.sequence, renderer, diagram)
   }
   const owners = [...svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`)]
-  if (op.type === 'json.setScalar') {
-    const node = parsed.json?.nodes.find(node => node.path === op.path)
+  if (op.type === 'json.setScalar' || op.type === 'yaml.setScalar') {
+    const node = (parsed.json ?? parsed.yaml)?.nodes.find(node => node.path === op.path)
     const target = graph?.nodes.get(id)
     if (!node || !target) return false
-    const expected = node.kind === 'string' ? jsonDrawn(op.value) : op.value
+    const expected = node.kind === 'string' ? jsonDrawn(op.value) : node.kind === 'boolean' ? op.value.toLowerCase() : op.value
     const lines = svgLines(target)
     return target.textContent === expected || (lines.length > 1 && matchesLines(lines, normalize(expected)))
   }

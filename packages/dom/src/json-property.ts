@@ -6,9 +6,10 @@ export function requestJsonProperty(
   validate: (key: string) => string | null,
   commit: (key: string) => void,
   closed: () => void,
+  dialogLabel: 'Add JSON property' | 'Add YAML property' = 'Add JSON property',
 ): () => void {
   const dialog = document.createElement('dialog')
-  dialog.setAttribute('aria-label', 'Add JSON property')
+  dialog.setAttribute('aria-label', dialogLabel)
   dialog.style.cssText = 'border:1px solid var(--mw-chrome-border,#333);background:var(--mw-chrome-bg,#0a0a0a);color:var(--mw-chrome-fg,#ededed);border-radius:8px;padding:20px;max-width:min(90vw,400px);font:inherit;box-shadow:0 8px 32px #0003'
   const form = document.createElement('form')
   const label = document.createElement('label')
