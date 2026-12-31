@@ -1,5 +1,36 @@
 # @visimer/tiptap
 
+## 2.2.0
+
+### Minor Changes
+
+- 8d34ca6: The default `@visimer/dom` canvas now loads editing code on demand, even with an existing `new MermaidWysiwygEditor()`. Tiptap and the new `@visimer/react/canvas` entry do too. If your bundler splits JavaScript, deploy the generated chunks and keep them available to open tabs. A failed import leaves the drawing visible but not editable.
+
+  Use `@visimer/dom/all` instead of `@visimer/dom` to keep every editor up front, or `@visimer/dom/slim` to ship only selected editors. The original `@visimer/react` components remain eager and now export the canvas class from `@visimer/dom/all`. Import that class from the component's entry for `instanceof` checks. The headless constructor stays synchronous. To defer the headless engine as well, use `createEditor` from `@visimer/dom` and check `await editor.prepare()` before programmatic edits.
+
+### Patch Changes
+
+- Updated dependencies [8d34ca6]
+- Updated dependencies [7de0e6d]
+- Updated dependencies [7c78091]
+- Updated dependencies [ad9deb5]
+- Updated dependencies [02fd848]
+- Updated dependencies [14434d7]
+- Updated dependencies [c8b0174]
+- Updated dependencies [2ac9950]
+- Updated dependencies [0f928b4]
+- Updated dependencies [8f8ffd3]
+- Updated dependencies [3fb4fdf]
+- Updated dependencies [b49fc43]
+- Updated dependencies [635a599]
+- Updated dependencies [b588cd4]
+- Updated dependencies [9dced6c]
+- Updated dependencies [5b4f2b0]
+- Updated dependencies [8dd6a19]
+- Updated dependencies [e7712ce]
+  - @visimer/core@2.2.0
+  - @visimer/dom@2.2.0
+
 ## 2.1.2
 
 ### Patch Changes

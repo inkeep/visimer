@@ -1,5 +1,33 @@
 # @visimer/core
 
+## 2.2.0
+
+### Minor Changes
+
+- 8d34ca6: The default `@visimer/dom` canvas now loads editing code on demand, even with an existing `new MermaidWysiwygEditor()`. Tiptap and the new `@visimer/react/canvas` entry do too. If your bundler splits JavaScript, deploy the generated chunks and keep them available to open tabs. A failed import leaves the drawing visible but not editable.
+
+  Use `@visimer/dom/all` instead of `@visimer/dom` to keep every editor up front, or `@visimer/dom/slim` to ship only selected editors. The original `@visimer/react` components remain eager and now export the canvas class from `@visimer/dom/all`. Import that class from the component's entry for `instanceof` checks. The headless constructor stays synchronous. To defer the headless engine as well, use `createEditor` from `@visimer/dom` and check `await editor.prepare()` before programmatic edits.
+
+- 7c78091: Edit Agentflow labels and insert tasks into unambiguous flows on supported Mermaid renderers.
+- ad9deb5: Edit supported C4 beta elements and add connections with Mermaid 13 while retaining classic C4 support.
+- 14434d7: Edit unambiguous Event Modeling frames and append independent commands, events, views, screens and processors.
+- 2ac9950: Edit scalar values and add properties to JSON diagrams rendered by Mermaid 13.
+- 0f928b4: Edit safe Railroad terminals and add a literal alternative in supported Mermaid versions.
+- 8f8ffd3: Edit swimlane headings, steps and handoffs, and insert lanes and steps on supported Mermaid renderers.
+- b49fc43: Edit supported Use Case labels, add actors and use cases in context, and connect declared actors and use cases with Mermaid 12 or 13.
+- b588cd4: Edit safe scalar values and add properties or sequence items in Mermaid 13 YAML diagrams.
+- 9dced6c: Edit participants and ordered messages in simple ZenUML diagrams.
+- e7712ce: Add safe canvas editing for simple Wardley map components.
+
+### Patch Changes
+
+- 7de0e6d: Edit node labels, shapes and connection labels in semicolon-separated flowchart statements without rewriting neighboring statements.
+- 02fd848: Edit Cynefin decision items and add items inside existing domains.
+- c8b0174: Edit Ishikawa labels and add causes or subcauses without rewriting the diagram.
+- 3fb4fdf: Edit TreeView names and add children or siblings while preserving hierarchy.
+- 635a599: Edit Venn labels and add sets or unambiguous overlaps while preserving set identifiers.
+- 8dd6a19: Report Mermaid 13 warnings and error codes in editor diagnostics, with source ranges when available. Restore the drawing's warnings on undo.
+
 ## 2.1.2
 
 ### Patch Changes
