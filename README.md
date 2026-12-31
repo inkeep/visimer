@@ -56,6 +56,31 @@ new MermaidCanvasView({
 editor.on('change', ({ code }) => console.log(code)) // always-current source
 ```
 
+### Render in Node or a worker
+
+For a static diagram, install `@visimer/core` and `mermaid@13`. Dispatch edits as usual, then pass `editor.code` to Mermaid's `render`. No canvas, browser or HTML label plugin is needed.
+
+```js
+import { MermaidWysiwygEditor } from '@visimer/core'
+import { render } from 'mermaid'
+
+const editor = new MermaidWysiwygEditor({ code: 'flowchart LR; A --> B' })
+editor.dispatch({ type: 'renameNode', id: 'A', label: 'Review' })
+const { svg } = await render('diagram', editor.code)
+```
+
+Run the [headless example](./examples/headless/render.mjs) from the Visimer workspace after `pnpm install --frozen-lockfile`. Supply a flowchart with node `A` or use the sample. The example renames `A` to **Review** and stops if the edit fails. The workspace uses its local core build and the `mermaid13` alias instead of the npm package names.
+
+```bash
+pnpm --filter @visimer/core build
+node examples/headless/render.mjs svg > diagram.svg
+node examples/headless/render.mjs unicode 'flowchart LR; A --> B[Publish]'
+node examples/headless/render.mjs ascii
+node --test examples/headless/render.test.mjs
+```
+
+Mermaid's `format: 'ascii'` draws text with either Unicode or ASCII connectors. Labels keep their original characters, so the example rejects non-ASCII output in `ascii` mode. Use `unicode` to keep those labels. The [worker test](./examples/headless/render.test.mjs) runs the same file with Node's `Worker` and reads its standard output.
+
 ### Add Mermaid 13 code assistance
 
 Mermaid 13 hosts can add inline errors, completion and hover help to a code pane. Pass the same `editor` as the canvas above. Neither adapter is required by Visimer. These examples load only the flowchart grammar. For an editor that accepts other diagram types, preload those types too, or omit `preload` to load all supported grammars. Keep the language packages at the same version as your renderer. See [Mermaid editor tooling](https://mermaid.js.org/config/editors.html) for optional grammar dependencies.
