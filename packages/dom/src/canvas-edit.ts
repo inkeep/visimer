@@ -49,7 +49,8 @@ export function remapSelection(ids: readonly string[], mapping: IdRemap): string
 
 export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: ChangeEvent): CanvasEdit | null {
   if (change.sourceReplaced) return null
-  const base = change.origin === 'external' ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
+  const outsideCynefin = before.typeInfo?.id === 'cynefin' && (change.origin === 'code' || change.origin === 'api')
+  const base = change.origin === 'external' || outsideCynefin ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
   const certain = keepZenUmlFormatting(before, change.result, change.idRemap, base)
   if ('ids' in edit) {
     const ids = remapSelection(edit.ids, certain)

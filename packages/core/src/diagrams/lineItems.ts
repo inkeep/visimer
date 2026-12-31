@@ -44,4 +44,5 @@ export const treemap: Diagram = { id: 'treemap', ...lineItems }
 export const treeview: Diagram = { id: 'treeview', ...lineItems }
 export const ishikawa: Diagram = { id: 'ishikawa', ...lineItems }
 export const venn: Diagram = { id: 'venn', ...lineItems }
+export const cynefin: Diagram = { id: 'cynefin', ...lineItems }
 export const usecase: Diagram = { id: 'usecase', ...lineItems }

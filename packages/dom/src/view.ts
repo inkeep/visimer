@@ -1100,7 +1100,8 @@ export class CanvasView {
           this.cancelPress()
           this.announceInterruption()
         }
-        this.certainIds = origin === 'external' ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
+        const outsideCynefin = this.resultSeen.typeInfo?.id === 'cynefin' && (origin === 'code' || origin === 'api' || origin === 'external')
+        this.certainIds = origin === 'external' || outsideCynefin ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
         if (!sourceReplaced) this.certainIds = keepZenUmlFormatting(this.resultSeen, result, idRemap, this.certainIds)
         if (origin === 'external' && this.resultSeen.typeInfo?.id === 'agentflow') {
           const certain = new Map(this.certainIds)
@@ -1116,7 +1117,8 @@ export class CanvasView {
         this.guessedIds = new Set([...this.guessedIds].flatMap(id => idRemap.get(id) ?? []))
         for (const [id, next] of idRemap) if (next && !this.certainIds.get(id)) this.guessedIds.add(next)
         const outside = !this.writes.causedBy(this)
-        const kept = outside && !sourceReplaced && !changedPreciseItems.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(idRemap, edits, before)
+        const activeId = this.inPlaceSession?.entityId ?? this.overlayEntity
+        const kept = outside && !sourceReplaced && !(outsideCynefin && activeId && !this.certainIds.get(activeId)) && !changedPreciseItems.some(item => item.entityId === this.overlayEntity || item.entityId === this.inPlaceSession?.entityId) && this.keepsLabel(idRemap, edits, before)
         const discarded = kept ? null : outside ? this.externalLoss(idRemap, edits, before) : this.refusedCaption()
         if (!kept && this.submission?.interrupted) this.writes.refused()
         const focus = document.activeElement
@@ -1129,7 +1131,7 @@ export class CanvasView {
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
         this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
-        this.followQueuedEdits(idRemap, sourceReplaced, origin === 'external', outside && origin !== 'history', previousItems?.typeId === 'zenuml')
+        this.followQueuedEdits(outsideCynefin ? this.certainIds : idRemap, sourceReplaced, origin === 'external' || outsideCynefin, outside && origin !== 'history', previousItems?.typeId === 'zenuml')
         this.removingEntities = this.remapTargets(idRemap, sourceReplaced, kept) && origin === 'canvas'
         if (kept) this.rebaseLabel()
         this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
@@ -3310,7 +3312,7 @@ export class CanvasView {
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
-      if (['ishikawa', 'venn'].includes(this.editor.result.lineItems.typeId)) {
+      if (['ishikawa', 'venn', 'cynefin'].includes(this.editor.result.lineItems.typeId)) {
         const labels = new Set(this.editor.result.lineItems.items.map(row => row.label?.replace(/\s+/g, ' ').trim()))
         let probe = 'New cause'
         for (let n = 2; labels.has(probe); n++) probe = `New cause ${n}`
@@ -5099,7 +5101,8 @@ export class CanvasView {
         if (typed) this.announceQueuedDiscard(typed, 'another label is still open.')
         return
       }
-      const id = adding ? queuedEdit?.id : target?.entityId ?? selection[0]
+      const cynefinQueued = queuedEdit && this.editor.result.typeInfo?.id === 'cynefin'
+      const id = adding || cynefinQueued ? queuedEdit?.id : target?.entityId ?? selection[0]
       if (adding && !id) {
         const typed = queued?.typed
         queued?.release()
