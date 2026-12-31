@@ -10,6 +10,7 @@ const DOCS = 'https://mermaid.js.org'
  *               comments/frontmatter handling, lossless round-trip) only.
  */
 export const DIAGRAM_TYPES: DiagramTypeInfo[] = [
+  { id: 'venn', name: 'Venn', match: /^venn(?:-beta)?(?=\s|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/venn.html` },
   { id: 'ishikawa', name: 'Ishikawa', match: /^ishikawa(?:-beta)?(?=\s|$)/i, capability: 'edit', docsUrl: `${DOCS}/syntax/ishikawa.html` },
   { id: 'treeview', name: 'TreeView', match: /^treeView(?:-beta)?(?=\s|$)/, capability: 'edit', docsUrl: `${DOCS}/syntax/treeView.html` },
   { id: 'flowchart', name: 'Flowchart', match: /^(flowchart|graph)\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/flowchart.html` },

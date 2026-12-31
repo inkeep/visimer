@@ -3,7 +3,7 @@ import { DIAGRAM_TYPES } from '@visimer/core'
 import { cases } from '../../../tests/browser/samples'
 import { createEditor } from '../src'
 import { createEditor as all } from '../src/all'
-import { createEditor as slim, c4beta, flowchart, ishikawa, json, mindmap, treeview, usecase } from '../src/slim'
+import { createEditor as slim, c4beta, flowchart, ishikawa, json, mindmap, treeview, usecase, venn } from '../src/slim'
 import { loadDiagram } from '../src/load'
 
 const code = 'flowchart LR\n  A[Before] --> B'
@@ -38,6 +38,19 @@ it('loads Ishikawa editing in lazy, selected and all builds', async () => {
     expect(editor.code).toContain('    Detail\n    New cause')
     expect(editor.undo()).toBe(true)
     expect(editor.code).toBe(code.replace('Cause', 'Method'))
+  }
+})
+
+it('loads Venn editing in lazy, selected and all builds', async () => {
+  const code = 'venn-beta\n  set A["Alpha"]\n  set B["Beta"]'
+  const omitted = slim({ code, diagrams: [flowchart] })
+  expect(await omitted.prepare()).toBe(false)
+  for (const editor of [createEditor({ code }), slim({ code, diagrams: [venn] }), all({ code })]) {
+    expect(await editor.prepare()).toBe(true)
+    expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'First' })).not.toBeNull()
+    expect(editor.code).toBe(code.replace('Alpha', 'First'))
+    expect(editor.dispatch({ type: 'li.addItem', childOf: 'item:1' })).not.toBeNull()
+    expect(editor.code).toContain('union A,B["New overlap"]')
   }
 })
 
