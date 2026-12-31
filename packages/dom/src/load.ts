@@ -2,6 +2,7 @@ import type { CanvasDiagram, LoadDiagram } from './diagram'
 
 const loaders: ReadonlyMap<string, () => Promise<CanvasDiagram>> = new Map([
   ['flowchart', () => import('./diagrams/flowchart').then(m => m.flowchart)],
+  ['swimlane', () => import('./diagrams/swimlane').then(m => m.swimlane)],
   ['sequence', () => import('./diagrams/sequence').then(m => m.sequence)],
   ['state', () => import('./diagrams/state').then(m => m.state)],
   ['class', () => import('./diagrams/class').then(m => m.classDiagram)],

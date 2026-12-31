@@ -6,6 +6,7 @@ import { printAttributeLabel } from './attribute-label'
 import { initCurve, type FlowGraph, type FlowEdge, type FlowNode, type GroupSpan } from './graph'
 import { SHAPE_DELIMS, SHAPE_NAMES, type ChainStmt, type EdgeArrow, type EdgeLine, type EdgeSeg, type NodeRef, type ShapeId } from './parse'
 import { linkNumbers, namesIn, unreadStatements } from './unread'
+import { safeSwimlaneTarget } from './swimlane'
 
 export type EdgeAnimation = 'none' | 'slow' | 'fast'
 export type FlowCurve = 'basis' | 'natural' | 'linear' | 'step' | 'rounded'
@@ -491,6 +492,21 @@ function setAnimation(ctx: FlowOpContext, edge: FlowEdge, value: EdgeAnimation):
 }
 
 export function compileFlowchartOp(ctx: FlowOpContext, op: FlowchartOp): CompiledOp | null {
+  if (ctx.graph.keyword.startsWith('swimlane')) {
+    if (['addNode', 'duplicateNode', 'deleteNode', 'setFlowCurve'].includes(op.type)) return null
+    if (op.type === 'renameSubgraph') {
+      const group = ctx.graph.subgraphs.find(group => group.id === op.id)
+      if (group && !group.titleSpan && (/\s/.test(group.id) || group.id.startsWith('"'))) return null
+    }
+    if ('id' in op && typeof op.id === 'string' && !safeSwimlaneTarget(ctx, op.id)) return null
+    if ('id' in op && op.type !== 'renameSubgraph' && ctx.graph.subgraphs.some(group => group.id === op.id)) return null
+    if (op.type === 'connect' && (!safeSwimlaneTarget(ctx, op.source) || !safeSwimlaneTarget(ctx, op.target))) return null
+    if ('edgeId' in op) {
+      const edge = ctx.graph.edges.find(edge => edge.entityId === op.edgeId)
+      if (!edge || !safeSwimlaneTarget(ctx, edge.source) || !safeSwimlaneTarget(ctx, edge.target)) return null
+      if (op.type === 'deleteEdge' && ctx.graph.subgraphs.some(group => group.id === edge.source || group.id === edge.target)) return null
+    }
+  }
   const compiled = compile(ctx, op)
   if (!compiled?.edits.length) return compiled
   const pointEdit = op.type === 'renameNode' || op.type === 'setNodeShape' || op.type === 'setEdgeLabel' || op.type === 'setEdgeStyle'

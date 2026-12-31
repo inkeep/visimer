@@ -82,6 +82,12 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     const offset = mapOffset(line.start, change.edits)
     return change.result.lines.find(l => l.start === offset && (allowCellChange || l.text === line.text))?.index
   }
+  if (op.type === 'swimlane.addStep' || op.type === 'swimlane.addLane') {
+    if (change.origin === 'external') return null
+    const anchor = named('subgraph', op.type === 'swimlane.addStep' ? op.lane : op.after)
+    if (anchor === null) return null
+    return op.type === 'swimlane.addStep' ? { ...op, lane: anchor } : { ...op, after: anchor }
+  }
   if ('edgeId' in op) {
     const edgeId = ids.get(op.edgeId)
     return edgeId ? { ...op, edgeId } : null

@@ -1,4 +1,5 @@
-export * from './diagrams/flowchart'
+export { flowchart } from './diagrams/flowchart'
+export * from './diagrams/swimlane'
 export * from './diagrams/sequence'
 export * from './diagrams/state'
 export * from './diagrams/class'

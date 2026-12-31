@@ -110,6 +110,7 @@ export {
   type OpResult,
 } from './editor'
 export { certainIds, identity } from './identity'
+export { compileSwimlaneOp, hasAmbiguousSwimlaneGroups, type SwimlaneOp } from './flowchart/swimlane'
 export {
   buildGanttGraph,
   compileGanttOp,

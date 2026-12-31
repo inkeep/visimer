@@ -369,6 +369,10 @@ TreeView supports name editing and adding a child or sibling on Mermaid 12.4.1 (
 
 You can edit individual shapes, arrows and labels in [semicolon-separated flowchart statements](https://mermaid.js.org/syntax/flowchart.html#spaces-and-semicolons), such as `A[Draft] --> B; B --> C[Publish]`. Put each statement on its own line for full editing. Visimer can refuse additions, connections, deletions, colors or animations when shared lines make group boundaries, multiline labels or numbered styles ambiguous. A `direction LR` declaration takes the rest of its line.
 
+Swimlane diagrams support lane and step labels, handoff labels and connections, inserting a step in a selected lane, and adding a lane with a starter step. Mermaid 11.16 and later and Mermaid 12 use `swimlane-beta`; Mermaid 13 also accepts `swimlane`. Nested boxes are not lanes. Ambiguous lane ownership and unread group boundaries are refused; pending lane and step insertions are also refused if the source changes externally. Renaming an implicit multi-word or quoted lane is unavailable; give it an explicit ID and bracketed title to edit its heading. To avoid changing generated lane IDs, adding a lane is refused when an implicit lane is present, and lane selection and insertion are refused when an implicit lane could collide with a generated-style explicit ID. Swimlane node deletion and duplication, and deletion of a handoff to a lane, are not available. Mermaid 12.4.1 may omit a nested box title in its own rendering.
+
+The default canvas loads the swimlane editor on demand. For a selected `@visimer/dom/slim` build, include `swimlane` in the `diagrams` array; the synchronous `@visimer/dom/all` entry includes it automatically.
+
 ZenUML is view-only. Mermaid 13 draws it by itself. Mermaid 11 and 12 need [`@mermaid-js/mermaid-zenuml`](https://www.npmjs.com/package/@mermaid-js/mermaid-zenuml), registered with `mermaid.registerExternalDiagrams`; Mermaid 12 needs its version 1.0.1 or later. Pele does not draw ZenUML.
 
 ## Packages

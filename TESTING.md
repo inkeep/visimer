@@ -59,9 +59,19 @@ What the current suite cannot catch:
   in the source pane), Yjs collaboration and its undo commands, and Tiptap
   with Pele are unproven.
 
-The playground doubles as a manual harness for its samples; version-gated JSON and Use Case fixtures live in `tests/browser/json.spec.ts` and `tests/browser/usecase.spec.ts` instead.
+The playground doubles as a manual harness for its bundled samples. Other diagrams can be pasted when the selected renderer supports them, and the toolbar and popovers exercise the gesture surface. Version-gated JSON and Use Case fixtures live in `tests/browser/json.spec.ts` and `tests/browser/usecase.spec.ts`.
 
 ## Running
+
+The swimlane browser fixture in `tests/browser/swimlane.spec.ts` exercises
+`swimlane-beta` on Mermaid 11.16 and later and Mermaid 12, and both `swimlane` and `swimlane-beta` on
+Mermaid 13. It checks lane and handoff labels, a nested box, lane-scoped step
+insertion, a new lane with a starter step, a cross-lane connection, undo and
+read-only behavior. The test skips renderers that do not support these
+headers. Mermaid 12.4.1 does not visibly draw the nested box title in this
+fixture; the box can still be selected. Ambiguous ownership and unrecognized
+group boundaries are refused, and node deletion and duplication remain
+unavailable for swimlanes.
 
 ```bash
 corepack pnpm install --frozen-lockfile

@@ -713,7 +713,7 @@ export function parseFlowStatement(line: LineInfo): FlowStmt {
 
 /** Parse the flowchart header, returning direction info. */
 export function parseFlowHeader(line: LineInfo): { keyword: string; direction: string | null; directionSpan: Span | null } {
-  const m = /^(\s*)(flowchart|graph)(\s+)?(TB|TD|BT|RL|LR)?/.exec(line.text)
+  const m = /^(\s*)(flowchart(?:-elk)?|graph|swimlane(?:-beta)?)(\s+)?(TB|TD|BT|RL|LR)?/.exec(line.text)
   if (!m) return { keyword: 'flowchart', direction: null, directionSpan: null }
   const keyword = m[2]
   const direction = m[4] ?? null
