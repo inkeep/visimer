@@ -14,14 +14,6 @@ import { MonacoPane } from './MonacoPane'
 import { useResizablePanel } from './hooks/useResizablePanel'
 import { SAMPLES } from '../../js-playground/src/samples'
 
-let zenumlReady: Promise<boolean> | null = null
-function ensureZenuml(): Promise<boolean> {
-  zenumlReady ??= import('@mermaid-js/mermaid-zenuml')
-    .then(async (m) => (await mermaid.registerExternalDiagrams([m.default]), true))
-    .catch(() => false)
-  return zenumlReady
-}
-
 /** the playground's dark mermaid theme, built on mermaid's `base` theme */
 const INK_THEME = {
   darkMode: true,
@@ -142,15 +134,9 @@ export default function App() {
   const [sampleIndex, setSampleIndex] = useState(0)
   const [theme, setTheme] = useState('ink')
   const [readOnly, setReadOnly] = useState(false)
-  const [zenumlOk, setZenumlOk] = useState(false)
   const [panelWidth, setPanelWidth] = useState<number | null>(null)
 
   const sample = SAMPLES[sampleIndex]
-  useEffect(() => {
-    if (sample.typeId === 'zenuml') void ensureZenuml().then(setZenumlOk)
-  }, [sample])
-
-  const waitForZenuml = sample.typeId === 'zenuml' && !zenumlOk
 
   return (
     <div className="app">
@@ -191,16 +177,14 @@ export default function App() {
             <span><i className="dot render" /> render</span>
           </div>
         </aside>
-        {!waitForZenuml && (
-          <Workspace
-            key={sampleIndex}
-            code={sample.code}
-            theme={theme}
-            readOnly={readOnly}
-            panelWidth={panelWidth}
-            onPanelWidthChange={setPanelWidth}
-          />
-        )}
+        <Workspace
+          key={sampleIndex}
+          code={sample.code}
+          theme={theme}
+          readOnly={readOnly}
+          panelWidth={panelWidth}
+          onPanelWidthChange={setPanelWidth}
+        />
       </div>
     </div>
   )
@@ -260,8 +244,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
         <MermaidCanvas
           editor={editor}
           mermaid={mermaid}
-          mermaidConfig={{ securityLevel: 'loose', ...themeConfig(theme) }}
-          accentColor="#69a3ff"
+          mermaidConfig={themeConfig(theme)}
           readOnly={readOnly}
           onReady={setView}
           className="canvas"

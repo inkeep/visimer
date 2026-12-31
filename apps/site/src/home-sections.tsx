@@ -208,7 +208,7 @@ export function HowItWorks() {
           <h3>Visimer connects the dots</h3>
           <p>Every shape and arrow on screen stays linked to the exact characters it came from in your source.</p>
           <pre className="step-visual">
-            <span className="tok-c">{'<g id="flowchart-B-1">'}</span>
+            <span className="tok-c">{'<g data-ast="n:B">'}</span>
             {'\n'}
             {'  '}<span className="tok-o">→</span> line 2, col 18–20
           </pre>

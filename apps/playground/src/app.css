@@ -100,6 +100,7 @@ select { appearance: none; padding-right: 26px; background-image: url("data:imag
 
 /* canvas */
 .canvas {
+  color-scheme: dark;
   flex: 1 1 auto; min-height: 0;
   background-image: radial-gradient(circle at 1px 1px, oklch(0.24 0 0) 1px, transparent 0);
   background-size: 24px 24px;
@@ -112,14 +113,22 @@ select { appearance: none; padding-right: 26px; background-image: url("data:imag
   --mw-chrome-hover: oklch(0.269 0 0);
   --mw-chrome-dim: var(--dim);
 }
+.canvas:has(.mw-svg-host.light-diagram) {
+  --mw-accent: #2563eb;
+  background-color: white;
+  background-image: radial-gradient(circle at 1px 1px, #0001 1px, transparent 0);
+}
+@media (prefers-color-scheme: dark) {
+  .canvas:has(.mw-svg-host.auto-diagram) {
+    --mw-accent: var(--blue);
+    background-color: var(--bg);
+  }
+}
 .canvas:focus { outline: none; }
 
 /* mermaid svg polish (rx/ry as CSS works in Chromium/WebKit) */
-.canvas svg .node rect:not(.mw-noround), .canvas svg rect.actor { rx: 6px; ry: 6px; }
+.canvas svg .node rect:not([rx], [ry]), .canvas svg rect.actor { rx: 6px; ry: 6px; }
 .canvas svg .cluster rect { rx: 8px; ry: 8px; }
-.canvas svg .edgeLabel foreignObject { overflow: visible; }
-.canvas svg span.edgeLabel:not(:empty) { border-radius: 4px; padding: 1px 6px; margin: -1px -6px; display: inline-block; }
-.canvas svg span.edgeLabel:empty { background: transparent !important; }
 
 .resizer {
   flex: 0 0 24px; margin: 0 -16px 0 -8px; position: relative; z-index: 1;

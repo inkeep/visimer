@@ -220,7 +220,7 @@ export const SAMPLES: Sample[] = [
   },
   {
     typeId: 'zenuml',
-    title: 'ZenUML (plugin)',
+    title: 'ZenUML',
     code: `zenuml
   title Order Service
   @Actor Client
