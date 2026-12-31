@@ -31,7 +31,7 @@ export default function PlaygroundPage() {
   const initialCode = useMemo(() => codeFromHash(window.location.hash) ?? PRESETS.flowchart, [])
   const { editor } = useMermaidEditor(initialCode)
   const canConnect = useConnectHint(editor)
-  const presetCanvas = usePresetCanvas(FEATURED_PRESETS)
+  const presetCanvas = usePresetCanvas(FEATURED_PRESETS, editor)
   useCanvasControlTracking()
 
   const { skin, toggle, mermaidConfig, onReady } = useEditorTheme(editor, presetCanvas.onReady)

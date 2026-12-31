@@ -48,7 +48,7 @@ export default function App() {
   const [type, setType] = useState<PresetKey>('flowchart')
   const { editor } = useMermaidEditor(homePresets.flowchart)
   const canConnect = useConnectHint(editor)
-  const presetCanvas = usePresetCanvas(FEATURED_PRESETS)
+  const presetCanvas = usePresetCanvas(FEATURED_PRESETS, editor)
   const { skin, toggle, mermaidConfig, onReady } = useEditorTheme(editor, presetCanvas.onReady)
 
   useCanvasControlTracking()
