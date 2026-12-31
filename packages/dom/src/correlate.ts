@@ -1014,7 +1014,7 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
       continue
     }
     const target = written(item.label ?? item.matchText)
-    if (['treeview', 'ishikawa', 'venn'].includes(graph.typeId) && items.get(target) !== item) {
+    if (['treeview', 'ishikawa', 'venn', 'cynefin'].includes(graph.typeId) && items.get(target) !== item) {
       failed.push(item.entityId)
       continue
     }

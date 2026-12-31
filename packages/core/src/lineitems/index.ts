@@ -1,4 +1,5 @@
 import { addItemAt } from './add'
+import { addDecision, decision, domain, renameDecision, transition, unsafeCynefin } from './cynefin'
 import { addVenn, renameVenn, unsafeVenn, vennRow } from './venn'
 import { addCause, renameCause } from './ishikawa'
 import { itemLines, removeItem } from './delete'
@@ -77,6 +78,7 @@ interface LineTypeConfig {
 }
 
 export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
+  cynefin: { match: t => domain(t) ? t[0].toUpperCase() + t.slice(1) : decision(t), addTemplate: '' },
   venn: { match: t => vennRow(t)?.label ?? null, addTemplate: '' },
   c4beta: { match: () => null, addTemplate: '' },
   zenuml: { match: () => null, addTemplate: '' },
@@ -172,6 +174,7 @@ export function buildLineItemsGraph(
 ): LineItemsGraph | null {
   if (typeId === 'usecase') return usecaseGraph(lines, headerIndex)
   if (typeId === 'venn' && unsafeVenn(lines, headerIndex)) return null
+  if (typeId === 'cynefin' && unsafeCynefin(lines, headerIndex)) return null
   if (typeId === 'c4beta') return c4betaGraph(lines, headerIndex)
   if (typeId === 'zenuml') return zenumlGraph(lines, headerIndex)
   const config = LINE_ITEM_CONFIGS[typeId]
@@ -189,10 +192,11 @@ export function buildLineItemsGraph(
     lastContentLine = last
     if (/^\s*acc(?:Title|Descr)\s*[:{]/.test(line.text)) continue
     if (typeId === 'venn' && /^\s*title(?:\s|$)/i.test(line.text)) continue
+    if (typeId === 'cynefin' && (/^\s*title\s/.test(line.text) || transition(line.text.trim()))) continue
     if (typeId === 'treeview' && items.length === 0 && /^\s*title(?:\s|$)/.test(line.text)) continue
     const t = lines.slice(line.index, last + 1).map(row => row.text).join('\n').trim()
     if (t === '}' || (typeId === 'block' && t === 'end')) continue
-    const label = typeId === 'venn' ? vennRow(t)?.label ?? null : typeId === 'ishikawa' ? t : typeId === 'treeview' ? treeLabel(t)?.label ?? null : labelField(typeId, t)?.label ?? null
+    const label = typeId === 'cynefin' ? decision(t) : typeId === 'venn' ? vennRow(t)?.label ?? null : typeId === 'ishikawa' ? t : typeId === 'treeview' ? treeLabel(t)?.label ?? null : labelField(typeId, t)?.label ?? null
     items.push({
       entityId: `item:${line.index}`,
       text: t,
@@ -242,6 +246,11 @@ export function compileLineItemOp(
       const item = find(op.itemId)
       if (!item) return null
       const label = op.label.trim()
+      if (graph.typeId === 'cynefin') {
+        if (op.type !== 'li.setLabel') return null
+        const edits = renameDecision(ctx, item, label)
+        return edits && { edits }
+      }
       if (graph.typeId === 'venn') {
         if (op.type !== 'li.setLabel') return null
         const edits = renameVenn(ctx, item, label)
@@ -265,6 +274,7 @@ export function compileLineItemOp(
       return edits && { edits }
     }
     case 'li.setLine': {
+      if (graph.typeId === 'cynefin') return null
       if (graph.typeId === 'venn') return null
       if (graph.typeId === 'ishikawa') return null
       if (graph.typeId === 'treeview') return null
@@ -280,6 +290,10 @@ export function compileLineItemOp(
     case 'li.addItem': {
       const place = op.childOf ? 'childOf' : 'after'
       const id = op[place]
+      if (graph.typeId === 'cynefin') {
+        const item = id && find(id)
+        return item && op.text === undefined ? addDecision(ctx, item, place) : null
+      }
       if (graph.typeId === 'venn') {
         const item = id && find(id)
         return item && op.text === undefined ? addVenn(ctx, item, place) : null
@@ -307,6 +321,7 @@ export function compileLineItemOp(
       }
     }
     case 'li.deleteItem': {
+      if (graph.typeId === 'cynefin') return null
       if (graph.typeId === 'venn') return null
       if (graph.typeId === 'ishikawa') return null
       if (graph.typeId === 'treeview') return null

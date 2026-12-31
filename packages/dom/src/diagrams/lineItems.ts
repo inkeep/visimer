@@ -9,9 +9,11 @@ import { matching } from '../matching'
 import { correlatePacket } from '../packet'
 import type { RendererAdapter } from '../renderer'
 import { correlateTreemap } from '../treemap'
+import { correlateCynefin } from '../cynefin'
 import { correlateZenUml } from '../zenuml'
 
 const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
+  cynefin: { childOf: 'Add item in domain', after: 'Add item in domain' },
   venn: { childOf: 'Add overlap', after: 'Add set' },
   treeview: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
   mindmap: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
@@ -26,7 +28,7 @@ const actions: DiagramActions = (view, id, rename, del) => {
     const item = view.editor.result.lineItems.items.find(item => item.entityId === id)
     if (!item) return [del]
     const typeId = view.editor.result.lineItems.typeId
-    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase', 'c4beta', 'venn', 'zenuml'].includes(typeId)
+    const protectedHierarchy = ['treeview', 'ishikawa', 'usecase', 'c4beta', 'venn', 'cynefin', 'zenuml'].includes(typeId)
     const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => view.editLine() }
     const titles = typeId === 'ishikawa'
       ? item === view.editor.result.lineItems.items[0]
@@ -43,7 +45,7 @@ const actions: DiagramActions = (view, id, rename, del) => {
     const labels = new Set(view.editor.result.lineItems.items.map(row => row.label?.replace(/\s+/g, ' ').trim()))
     let probe = 'New cause'
     for (let n = 2; labels.has(probe); n++) probe = `New cause ${n}`
-    const canRename = item.label !== null && (!['ishikawa', 'venn'].includes(typeId) ||
+    const canRename = item.label !== null && (!['ishikawa', 'venn', 'cynefin'].includes(typeId) ||
       !!view.editor.preview({ type: 'li.setLabel', itemId: id, label: probe }))
     return [...canRename ? [rename] : [], ...adds, ...protectedHierarchy ? [] : [editLine, del]]
   }
@@ -57,6 +59,7 @@ function normalize(value: string) {
 function correlate(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter) {
   const drawing = renderer[matching]
   const { lineItems } = parsed
+  if (lineItems?.typeId === 'cynefin') return correlateCynefin(svg, lineItems)
   if (lineItems?.typeId === 'zenuml') return renderer.id === 'mermaid' ? correlateZenUml(svg, parsed) : null
   if (lineItems?.typeId === 'venn' && lineItems.items.some(item => /^text\s/i.test(item.text))) {
     return { nodes: new Map(), edges: new Map(), edgeLabels: new Map(), failed: lineItems.items.map(item => item.entityId) }
@@ -115,4 +118,5 @@ export const treemap: CanvasDiagram = { engine: engines.treemap, correlate, acti
 export const treeview: CanvasDiagram = { engine: engines.treeview, correlate, actions }
 export const ishikawa: CanvasDiagram = { engine: engines.ishikawa, correlate, actions }
 export const venn: CanvasDiagram = { engine: engines.venn, correlate, actions }
+export const cynefin: CanvasDiagram = { engine: engines.cynefin, correlate, actions }
 export const usecase: CanvasDiagram = { engine: engines.usecase, correlate, actions }

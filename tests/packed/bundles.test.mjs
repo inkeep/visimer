@@ -150,6 +150,19 @@ test('packed default, slim and all editors load Venn operations', async t => {
   }
 })
 
+test('packed default, slim and all editors load Cynefin operations', async t => {
+  const code = 'cynefin-beta\n  complex\n    "Investigate"'
+  const entry = await splitBundle('dom-cynefin', "export { createEditor } from '@visimer/dom'", t)
+  const lazy = await import(entry)
+  const slim = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/slim.js')).href)
+  const all = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/all.js')).href)
+  for (const editor of [lazy.createEditor({ code }), slim.createEditor({ code, diagrams: [slim.cynefin] }), all.createEditor({ code })]) {
+    assert.equal(await editor.prepare(), true)
+    assert.ok(editor.dispatch({ type: 'li.setLabel', itemId: 'item:2', label: 'Observe' }))
+    assert.equal(editor.code, code.replace('Investigate', 'Observe'))
+  }
+})
+
 test('packed lazy, selected and all entries edit swimlanes without loading unrelated slim editors', async t => {
   const lazy = await splitBundle('swimlane-lazy', "export { createEditor } from '@visimer/dom'", t)
   const selected = await bundlers.esbuild("export { createEditor, swimlane } from '@visimer/dom/slim'")
