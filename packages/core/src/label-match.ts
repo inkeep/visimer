@@ -3,12 +3,23 @@ import type { EditorOp, ParseResult } from './editor'
 import { keyList } from './er/attribute'
 import { labelDisplayText } from './flowchart/label'
 import type { CompiledOp } from './flowchart/ops'
+import { jsonKeyPath } from './json'
 
 export function matchesLabel(op: EditorOp, result: ParseResult, compiled: CompiledOp) {
   const { flowchart, sequence, state, classGraph, er, lineItems, gantt, pie } = result
   const created = compiled.created?.[0]
   const insertedLine = () => result.lines.find(line => line.start === compiled.edits[0]?.start + 1)
   switch (op.type) {
+    case 'json.setScalar': {
+      const node = result.json?.nodes.find(node => node.path === op.path)
+      if (!node || typeof op.value !== 'string') return false
+      const raw = result.code.slice(node.start, node.end)
+      return node.kind === 'string' ? JSON.parse(raw) === op.value : raw === op.value
+    }
+    case 'json.addProperty': {
+      const node = result.json?.nodes.find(node => node.path === jsonKeyPath(op.path, op.key))
+      return !!node && node.kind === 'string' && JSON.parse(result.code.slice(node.start, node.end)) === op.value
+    }
     case 'addNode':
       return op.label === undefined || labelDisplayText(flowchart?.nodes.find(n => n.entityId === created)?.label ?? '') === op.label
     case 'connect':

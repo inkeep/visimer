@@ -205,6 +205,11 @@ function content(label: HTMLElement): string {
   return result
 }
 
+export function literalLabelText(label: HTMLElement) {
+  if (label.childNodes.length === 1 && label.firstChild instanceof HTMLBRElement) return ''
+  return content(label)
+}
+
 export function labelRuns(label: HTMLElement) {
   const runs: MarkdownChar[] = []
   const style = (element: Element) => {

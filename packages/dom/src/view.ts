@@ -1,4 +1,5 @@
 import { DiagramOverview } from './overview'
+import { requestJsonProperty } from './json-property'
 import {
   certainIds,
   edgeAnimationFor,
@@ -41,7 +42,7 @@ import { mermaidAdapter, validateSource, type RendererAdapter } from './renderer
 import { failure, publishDiagnostics, warnings, withWarnings } from './diagnostics'
 import { renderedMermaidMajor } from './mermaid-version'
 import {
-  drawnForm, drawnMarkdownAgrees, drawnTags, drawsEmphasis, editShownTags, holdsWhole, isMarkdown, markdownCheck, labelText, markdownSource, populateFromDrawing, populateLabel, readLabel, readsDrawnMarkdown, visibleText, withoutTags,
+  drawnForm, drawnMarkdownAgrees, drawnTags, drawsEmphasis, editShownTags, holdsWhole, isMarkdown, markdownCheck, labelText, literalLabelText, markdownSource, populateFromDrawing, populateLabel, readLabel, readsDrawnMarkdown, visibleText, withoutTags,
   type LabelMode,
 } from './label-content'
 import { transplantGeometry } from './live-layout'
@@ -908,6 +909,7 @@ export class MermaidCanvasView {
   private correlation: Correlation<Element> | null = null
   private seqCorrelation: SequenceCorrelation<SVGGeometryElement> | null = null
   private popover: Popover
+  private closeJsonPrompt?: () => void
   private plusButtons: HTMLElement[] = []
   private plusMenu: HTMLElement | null = null
   private hoveredLifeline: string | null = null
@@ -1464,6 +1466,7 @@ export class MermaidCanvasView {
   }
 
   setReadOnly(readOnly: boolean) {
+    this.closeJsonPrompt?.()
     const lost = readOnly ? this.externalLoss() : null
     this.readOnly = readOnly
     this.container.classList.toggle('mw-readonly', readOnly)
@@ -3163,7 +3166,7 @@ export class MermaidCanvasView {
     if (!target) return
     const showsSource = this.drawsSource()
     const owners = target.anchor && this.svg ? [...this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)] : []
-    if (!target.line && target.anchor && showsSource && !showsLabel(owners.length ? owners : [target.anchor], target.anchor, target.current)) {
+    if (!entityId.startsWith('json:') && !target.line && target.anchor && showsSource && !showsLabel(owners.length ? owners : [target.anchor], target.anchor, target.current)) {
       this.announce(DRAWN_DIFFERENTLY)
       return
     }
@@ -3287,6 +3290,15 @@ export class MermaidCanvasView {
       anchor = hint ?? this.entityElement(entityId)
       current = t.name
       operation = v => ({ type: 'gantt.setTaskName', taskId: entityId, name: v })
+    } else if (this.editor.result.json && entityId.startsWith('json:')) {
+      const node = this.editor.result.json.nodes.find(node => `json:${node.path}` === entityId)
+      if (!node || node.kind === 'object' || node.kind === 'array' || node.kind === 'null') return
+      anchor = this.correlation?.nodes.get(entityId) ?? this.entityElement(entityId)
+      const raw = this.editor.code.slice(node.start, node.end)
+      current = node.kind === 'number' ? raw : String(JSON.parse(raw))
+      if (node.kind === 'string' && !current) return
+      if (node.kind === 'string' && /[\x00-\x1f\x7f]/.test(current)) current = JSON.stringify(current).slice(1, -1)
+      operation = value => ({ type: 'json.setScalar', path: node.path, value })
     } else if (this.editor.result.lineItems && entityId.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find((i) => i.entityId === entityId)
       if (!item) return
@@ -4150,14 +4162,19 @@ export class MermaidCanvasView {
       hideTarget = anchor
     }
     const field = operation?.(current)
+    const jsonNode = field?.type === 'json.setScalar' ? this.editor.result.json?.nodes.find(node => node.path === field.path) : undefined
+    const jsonString = jsonNode?.kind === 'string'
+    const jsonOriginal = jsonString ? JSON.parse(this.editor.code.slice(jsonNode.start, jsonNode.end)) as string : null
+    const jsonEscaped = jsonOriginal !== null && /[\x00-\x1f\x7f]/.test(jsonOriginal)
     const cell = field?.type === 'er.setAttributeCell' ? field.cell : null
     const allowEmpty = line || cell === 'key' || cell === 'comment'
     const clearable = !!field && this.canClear(field)
     const live = !!operation && !sourceEditor && this.renderer.id === 'mermaid' && LIVE_OVERLAY_OPS.has(field?.type ?? '')
     let owned = source
     let liveTimer: ReturnType<typeof setTimeout> | null = null
-    let lastCommitted = current
-    let base = current
+    const initialValue = jsonOriginal ?? current
+    let lastCommitted = initialValue
+    let base = initialValue
     const written = new Set([current])
     const messageId = hideTarget?.matches('text.messageText') && hideTarget.getAttribute('data-mw-entity')
     const textTargets = (el: Element | null) => {
@@ -4197,11 +4214,23 @@ export class MermaidCanvasView {
     const disagrees = paragraphs < 2 && markdownSource(mode, current) && !drawnMarkdownAgrees(current, drawn)
     if (disagrees) readsDrawnMarkdown(div)
     const flat = drawn instanceof HTMLElement && !drawn.querySelector('ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre')
-    if (disagrees && flat) populateFromDrawing(div, drawn)
+    if (jsonString) {
+      for (const [index, part] of current.split('\n').entries()) {
+        if (index) div.append(document.createElement('br'))
+        div.append(part)
+      }
+      div.style.whiteSpace = 'pre-wrap'
+    } else if (disagrees && flat) populateFromDrawing(div, drawn)
     else populateLabel(div, current, mode, anchor)
-    const originalText = labelText(div)
+    const originalText = jsonString ? literalLabelText(div) : labelText(div)
+    const readValue = () => {
+      if (!jsonString) return readLabel(div, current, originalText, mode)
+      const text = literalLabelText(div)
+      if (!jsonEscaped) return text
+      try { return JSON.parse('"' + text + '"') as string } catch { return null }
+    }
     this.overlayHost.appendChild(div)
-    if (!holdsWhole(div, current, mode)) {
+    if (jsonString ? readValue() !== jsonOriginal : !holdsWhole(div, current, mode)) {
       div.remove()
       this.announce(DRAWN_DIFFERENTLY)
       return
@@ -4299,6 +4328,7 @@ export class MermaidCanvasView {
       if (!advance && /\s$/.test(div.textContent) && !hasBreak) {
         div.style.whiteSpace = chart ? 'pre-wrap' : 'nowrap'
       }
+      if (jsonString) div.style.whiteSpace = 'pre-wrap'
       if (anchor.localName === 'text' && box.height && !advance) div.style.lineHeight = `${box.height / scale}px`
       const card = anchor.closest('.pele-card')
       if (card) {
@@ -4419,7 +4449,7 @@ export class MermaidCanvasView {
     if (sourceEditor) {
       div.addEventListener('input', () => {
         position()
-        const value = readLabel(div, current, originalText, mode)
+        const value = readValue()
         if (!operation || !fitSource || value === null) return
         this.previewLabel(operation, value, async (code, parsed) => {
           const fresh = (await this.previewDiagram(code))?.svg
@@ -4450,8 +4480,8 @@ export class MermaidCanvasView {
         this.boundInput(div, event)
       })
       div.addEventListener('input', event => {
-        if (!(event instanceof InputEvent && event.isComposing)) normalizeSpaces(div)
-        const value = readLabel(div, current, originalText, mode)
+        if (!jsonString && !(event instanceof InputEvent && event.isComposing)) normalizeSpaces(div)
+        const value = readValue()
         if (value === null) return
         if (value && value === requested && field?.type === 'renameNode') {
           if (!div.style.opacity) position()
@@ -4471,7 +4501,7 @@ export class MermaidCanvasView {
           const svg = this.svg
           if (!svg || this.inlineInput !== div || this.editor.code !== owned) return
           if (!fresh) {
-            if (value === readLabel(div, current, originalText, mode)) showDraft()
+            if (value === readValue()) showDraft()
             return
           }
           this.takeBackPan()
@@ -4537,7 +4567,7 @@ export class MermaidCanvasView {
     const liveCommit = () => {
       liveTimer = null
       if (!liveState || !operation || this.inlineInput !== div || this.submission) return
-      const value = readLabel(div, current, originalText, mode)
+      const value = readValue()
       if (!value || value === lastCommitted || this.editor.code !== owned) return
       const op = operation(value)
       const display = shown()
@@ -4558,7 +4588,7 @@ export class MermaidCanvasView {
           return result
         },
         current: () => this.inlineInput === div && !this.submission &&
-          readLabel(div, current, originalText, mode) === value,
+          readValue() === value,
         refused: () => {},
         takingBack: () => {
           if (this.inlineInput !== div) return
@@ -4581,9 +4611,9 @@ export class MermaidCanvasView {
     const commit = (refocus = false) => {
       if (this.inlineInput !== div || (this.submission?.input === div && !this.submission.refused)) return
       liveState?.stop()
-      const value = readLabel(div, current, originalText, mode)
+      const value = readValue()
       const needsReveal = this.previewRunning || !this.overlayPreview
-      if (value === current && this.overlayPreview) restore()
+      if (value === initialValue && this.overlayPreview) restore()
       if (value === base && liveState?.history) {
         this.editor.isolateListeners(() => liveState.history?.abort())
         liveState.history = null
@@ -4647,7 +4677,7 @@ export class MermaidCanvasView {
     this.commitOverlay = commit
     this.overlayDraft = {
       original: originalText,
-      edit: () => intent(readLabel(div, current, originalText, mode)),
+      edit: () => intent(readValue()),
       row: !!cell || field?.type === 'cl.setMemberText' || field?.type === 'st.setDescriptionText',
       cancel: escape => {
         liveState?.stop()
@@ -4663,7 +4693,7 @@ export class MermaidCanvasView {
       line: !!line,
       follow,
       known: entityId || follow ? text => div.contains(document.activeElement) ? written.has(text) : text === lastCommitted : null,
-      written: () => !div.contains(document.activeElement) && readLabel(div, current, originalText, mode) === lastCommitted,
+      written: () => !div.contains(document.activeElement) && readValue() === lastCommitted,
       rebase: () => {
         const source = follow ? follow.read(this.editor.result, follow.line) ?? lastCommitted
           : entityId ? this.labelTarget(entityId, null, !!line)?.current ?? lastCommitted : lastCommitted
@@ -4693,7 +4723,7 @@ export class MermaidCanvasView {
       }
       if (e.key === 'Escape') {
         e.preventDefault()
-        const restore = base !== current && intent(current)
+        const restore = base !== initialValue && intent(initialValue)
         this.overlayDraft?.cancel(true)
         if (restore) this.writes.causing(this, () => applyEdit(this.editor, restore))
       }
@@ -4767,7 +4797,8 @@ export class MermaidCanvasView {
     const session = this.inPlaceSession
     const input = session?.label ?? this.inlineInput
     const original = session?.originalText ?? this.overlayDraft?.original
-    if (!input || original === undefined || labelText(input) === original) return null
+    const visible = input && this.overlayEntity?.startsWith('json:') ? literalLabelText(input) : input && labelText(input)
+    if (!input || original === undefined || visible === original) return null
     const value = session ? readLabel(input, session.original, original, session.mode) : null
     if (session ? !input.contains(document.activeElement) && value === session.lastCommitted : this.overlayDraft?.written()) return null
     const entityId = session?.entityId ?? this.overlayEntity
@@ -5017,9 +5048,10 @@ export class MermaidCanvasView {
 
   private queuedCaption(id: string | null, line: boolean) {
     if (!id) return ''
-    if (this.submission && id === (this.inPlaceSession?.entityId ?? this.overlayEntity)) return labelText(this.submission.input)
+    if (this.submission && id === (this.inPlaceSession?.entityId ?? this.overlayEntity)) return id.startsWith('json:') ? literalLabelText(this.submission.input) : labelText(this.submission.input)
     const target = this.labelTarget(id, null, line)
     if (!target) return ''
+    if (id.startsWith('json:')) return target.current
     const label = document.createElement('div')
     populateLabel(label, target.current, target.mode ?? labelMode(id))
     return labelText(label)
@@ -5068,7 +5100,7 @@ export class MermaidCanvasView {
       this.queuedEdits.delete(queuedEdit)
       const label = this.inlineInput ?? this.inPlaceSession?.label
       if (!label) return adding && queued.typed ? this.announceQueuedDiscard(queued.typed, 'this item cannot be drawn. Edit the diagram source instead.') : this.explainRefusal('edit this selection')
-      const edit = queued.resolve(labelText(label))
+      const edit = queued.resolve(id.startsWith('json:') ? literalLabelText(label) : labelText(label))
       if (!edit) return
       if (edit.changed) {
         label.dispatchEvent(new InputEvent('beforeinput'))
@@ -5895,6 +5927,41 @@ export class MermaidCanvasView {
       ]
     }
 
+    if (this.editor.result.json && id.startsWith('json:')) {
+      const node = this.editor.result.json.nodes.find(node => `json:${node.path}` === id)
+      if (!node) return []
+      if (node.kind !== 'object') {
+        if (node.kind === 'null' || node.kind === 'array' || (node.kind === 'string' && JSON.parse(this.editor.code.slice(node.start, node.end)) === '')) return []
+        return [rename]
+      }
+      const row = [...this.svg?.querySelectorAll('g.json-row') ?? []].find(element => element.getAttribute('data-ast') === node.path)
+      if (row?.querySelector('.json-collapsed')) return []
+      let probe = 'newProperty'
+      for (let n = 2; node.keys?.includes(probe); n++) probe = `newProperty${n}`
+      return this.editor.preview({ type: 'json.addProperty', path: node.path, key: probe, value: 'New value' })
+        ? [{ icon: ICONS.branchPlus, title: 'Add property', onClick: () => {
+          this.closeJsonPrompt?.()
+          const source = this.editor.code
+          this.popover.hide()
+          this.closeJsonPrompt = requestJsonProperty(
+            this.container,
+            cancel => {
+              const offChange = this.editor.on('change', cancel)
+              const offSelection = this.editor.on('selectionChange', event => {
+                if (event.entityIds.length !== 1 || event.entityIds[0] !== id) cancel()
+              })
+              return () => { offChange(); offSelection() }
+            },
+            key => node.keys?.includes(key) ? 'A property with this name already exists.'
+              : !this.readOnly && this.editor.code === source && !!this.editor.preview({ type: 'json.addProperty', path: node.path, key, value: 'New value' })
+                ? null : 'This property cannot be added safely. Check the name and try again.',
+            key => this.addAndEdit({ type: 'json.addProperty', path: node.path, key, value: 'New value' }),
+            () => { this.closeJsonPrompt = undefined },
+          )
+        } }]
+        : []
+    }
+
     if (this.editor.result.lineItems && id.startsWith('item:')) {
       const item = this.editor.result.lineItems.items.find(item => item.entityId === id)
       if (!item) return [del]
@@ -6329,6 +6396,7 @@ export class MermaidCanvasView {
 
   destroy() {
     if (this.destroyed || this.tearingDown) return
+    this.closeJsonPrompt?.()
     this.tearingDown = true
     try {
       this.flushEdits('destroy')

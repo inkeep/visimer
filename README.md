@@ -277,7 +277,7 @@ Every ` ```mermaid ` code block becomes an editable diagram, and markdown round-
 
 ### Mermaid versions
 
-Visimer supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13. Every change to Visimer runs a real-browser test that selects and edits each editable diagram type on each of these versions, and a daily job runs the same test against the newest Mermaid release.
+Visimer supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13. Browser tests exercise editable diagram types on the supported versions that render them, and a daily job probes the newest Mermaid release.
 
 Earlier 11.x releases are not supported. They cannot read some of the syntax Visimer writes: Mermaid's native edge animations need 11.5, and a sequence participant with both an alias and a type, such as `participant DB@{ "type": "database" } as Orders`, needs 11.13.
 
@@ -299,7 +299,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 
 ## Diagram support
 
-**22 of 23 Mermaid diagram types are editable.**
+**Editing support varies by diagram and renderer version.**
 
 | Type | View | Item editing | Structural editing |
 |---|:---:|:---:|:---:|
@@ -316,6 +316,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [kanban](https://mermaid.js.org/syntax/kanban.html) | ✅ | ✅ | ❌ |
 | [mindmap](https://mermaid.js.org/syntax/mindmap.html) | ✅ | ✅ | ❌ |
 | [treemap](https://mermaid.js.org/syntax/treemap.html) | ✅ | ✅ | ❌ |
+| [JSON](https://mermaid.js.org/syntax/json.html) (Mermaid 13+) | ✅ | Partial | ❌ |
 | [packet](https://mermaid.js.org/syntax/packet.html) | ✅ | ✅ | ❌ |
 | [sankey](https://mermaid.js.org/syntax/sankey.html) | ✅ | ✅ | ❌ |
 | [radar](https://mermaid.js.org/syntax/radar.html) | ✅ | ✅ | ❌ |
@@ -327,7 +328,9 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [block](https://mermaid.js.org/syntax/block.html) | ✅ | ✅ | ❌ |
 | [zenuml](https://mermaid.js.org/syntax/zenuml.html) | ✅ | ❌ | ❌ |
 
-**Item editing** is select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Every type round-trips losslessly, and every editable type syncs selection between code and canvas.
+**Item editing** is select, edit in place, add, and delete; **structural editing** adds connect, reorder, and restyle. Source round-trips losslessly, and supported items sync selection between code and canvas.
+
+JSON's partial support covers visible string, number and boolean values and adding a named property to a visible object, using `json` or `json-beta`. Existing values keep their type, and a new property starts as a string. Strings containing control characters are edited as JSON escapes such as `\n` and `\t`. It does not provide key renaming, deletion, array insertion, null or empty-string editing, duplicate-key documents, or insertion into collapsed or multiline empty objects. Mermaid 11, Mermaid 12 and Pele do not render JSON diagrams.
 
 TreeView supports name editing and adding a child or sibling on Mermaid 12.4.1 (`treeView-beta`) and Mermaid 13 (`treeView` or `treeView-beta`). Deletion and unanchored addition are unavailable. Box-drawing and tab-indented trees permit recognized name edits but not additions; duplicate labels cannot be selected, and additions are refused when source structure is ambiguous. Names entered through the canvas are limited to letters, digits, spaces, periods, underscores, and hyphens. Mermaid 11.13 and Pele do not render TreeView.
 

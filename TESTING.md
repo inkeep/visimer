@@ -9,7 +9,7 @@ test exercises the seam.
 
 | Seam | What crosses it | Substrate | Grade |
 |---|---|---|---|
-| Core engine (parse → ops → minimal edits → history) | Public contract of `@visimer/core`; every op for all 22 editable diagram types | `packages/core/test/*.test.ts` run the real engine on real Mermaid source and assert emitted code, round-trips, and undo | A |
+| Core engine (parse → ops → minimal edits → history) | Public contract of `@visimer/core`; diagram editing operations | `packages/core/test/*.test.ts` run the real engine on real Mermaid source and assert emitted code, round-trips, and undo | A |
 | `bindTextPane` editor contract | The adapter contract any code editor integration implements | `packages/core/test/textpane.test.ts` drives the binding through an in-memory pane that implements exactly the shipped adapter interface: both sync directions, caret selection, reveal, drift resync, dispose | B |
 | CodeMirror binding | `@visimer/codemirror` against a real CodeMirror 6 `EditorView` | `packages/codemirror/test/binding.test.ts` (jsdom): engine ops → view, view edits → engine, decorations in the DOM, caret → entity selection, engine-authoritative undo, teardown | A |
 | Monaco binding | `@visimer/monaco` against the structural editor interface it binds | `packages/monaco/test/binding.test.ts`: fake implementing exactly the bound surface (both sync directions, decorations, caret reasons, undo keys, dispose), plus a compile-time conformance check that real `monaco-editor` types satisfy the interface | B |
@@ -23,6 +23,11 @@ test exercises the seam.
 ## Honest residual
 
 What the current suite cannot catch:
+
+- **JSON diagrams:** `tests/browser/json.spec.ts` covers representative
+  Mermaid 13 interactions. It does not exercise every JSON string, object
+  layout or host integration. JSON diagrams are unavailable in Mermaid 11,
+  12 and Pele.
 
 - **Connected architecture and requirement samples.** The architecture
   fixture keeps the services and group but omits unlabeled edges, which
@@ -54,8 +59,8 @@ What the current suite cannot catch:
   in the source pane), Yjs collaboration and its undo commands, and Tiptap
   with Pele are unproven.
 
-The playground doubles as a manual harness: every editable
-type has a sample, and the toolbar/popovers exercise the gesture surface.
+The playground doubles as a manual harness for its samples; JSON's
+version-gated fixtures live in `tests/browser/json.spec.ts` instead.
 
 ## Running
 

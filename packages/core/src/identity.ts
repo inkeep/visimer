@@ -30,7 +30,8 @@ function named(r: ParseResult) {
 }
 
 function entityIds(r: ParseResult) {
-  return [...named(r), ...(r.flowchart?.subgraphs ?? []), ...connections(r), ...rows(r)].map(e => e.entityId)
+  return [...[...named(r), ...(r.flowchart?.subgraphs ?? []), ...connections(r), ...rows(r)].map(e => e.entityId),
+    ...(r.json?.nodes.map(node => `json:${node.path}`) ?? [])]
 }
 
 export function identity(result: ParseResult) {
@@ -205,6 +206,7 @@ export function remap(before: ParseResult, after: ParseResult, edits: TextEdit[]
   const present = new Set(before.typeInfo?.id === after.typeInfo?.id ? entityIds(after) : [])
   for (const id of map.keys()) {
     if (!present.has(id)) map.set(id, null)
+    if (id.startsWith('json:') && !op) map.set(id, null)
   }
   if (!op) {
     if (before.typeInfo?.id === after.typeInfo?.id && connections(before).length) {
