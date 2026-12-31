@@ -11,6 +11,7 @@ import {
   Wordmark,
   PRESETS,
   PRESET_KEYS,
+  FEATURED_PRESETS,
   TYPE_LABELS,
   type PresetKey,
   codeFromHash,
@@ -28,7 +29,7 @@ import {
 export default function PlaygroundPage() {
   const initialCode = useMemo(() => codeFromHash(window.location.hash) ?? PRESETS.flowchart, [])
   const { editor } = useMermaidEditor(initialCode)
-  const presetCanvas = usePresetCanvas(PRESETS)
+  const presetCanvas = usePresetCanvas(FEATURED_PRESETS)
   useCanvasControlTracking()
 
   const { skin, toggle, mermaidConfig, onReady } = useEditorTheme(editor, presetCanvas.onReady)

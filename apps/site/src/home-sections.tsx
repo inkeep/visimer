@@ -1,7 +1,7 @@
 import { useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { track } from './analytics'
 import { HERO_LICENSE } from './hero-copy'
-import { CopyStatus, Logo, TYPE_LABELS, Wordmark, useCopy, type PresetKey } from './playground-shared'
+import { CopyStatus, FEATURED_PRESET_KEYS, Logo, PRESETS, TYPE_LABELS, Wordmark, playgroundUrl, useCopy, type PresetKey } from './playground-shared'
 
 export const REPO = 'inkeep/visimer'
 export const REPO_URL = `https://github.com/${REPO}`
@@ -72,9 +72,9 @@ export function InstallPill({ location }: { location: string }) {
 }
 
 
-type Support = 'structural' | 'item' | 'view'
+type Support = 'structural' | 'item' | 'partial' | 'view'
 
-const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset?: PresetKey }> = [
+const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset?: PresetKey; detail?: string }> = [
   { name: 'Flowchart', doc: 'flowchart', support: 'structural', preset: 'flowchart' },
   { name: 'Sequence', doc: 'sequenceDiagram', support: 'structural', preset: 'sequence' },
   { name: 'State', doc: 'stateDiagram', support: 'structural', preset: 'state' },
@@ -88,6 +88,10 @@ const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset
   { name: 'Kanban', doc: 'kanban', support: 'item' },
   { name: 'Mindmap', doc: 'mindmap', support: 'item' },
   { name: 'Treemap', doc: 'treemap', support: 'item' },
+  { name: 'TreeView', doc: 'treeview', support: 'partial', preset: 'treeview', detail: 'Edit names; add children or siblings. No deletion.' },
+  { name: 'JSON', doc: 'json', support: 'partial', preset: 'json', detail: 'Edit visible string, number and boolean values; add object properties. No deletion.' },
+  { name: 'Use Case', doc: 'usecase', support: 'partial', preset: 'usecase', detail: 'Edit actors, use cases and boundaries; add actors or use cases and connect them. No deletion.' },
+  { name: 'Swimlanes', doc: 'swimlane', support: 'partial', preset: 'swimlane', detail: 'Edit labels, add lanes or steps and connect them. No deleting steps or links to lanes.' },
   { name: 'Packet', doc: 'packet', support: 'item' },
   { name: 'Sankey', doc: 'sankey', support: 'item' },
   { name: 'Radar', doc: 'radar', support: 'item' },
@@ -101,11 +105,11 @@ const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset
 ]
 
 const EDITABLE_TYPES = DIAGRAM_TYPES.filter((t) => t.support !== 'view').length
-const TOTAL_TYPES = DIAGRAM_TYPES.length
 
 const SUPPORT_LABEL: Record<Support, string> = {
-  structural: 'Full editing',
+  structural: 'Structural editing',
   item: 'Item editing',
+  partial: 'Partial editing',
   view: 'View only',
 }
 
@@ -120,14 +124,17 @@ export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) 
             Not just <span className="accent">flowcharts.</span>
           </>
         }
-        sub="Flowcharts, sequence diagrams, ER, gantt, C4, and 17 more. Click any live tile below to try it in the playground."
+        sub="Explore supported diagrams and try the examples. Editing capabilities vary by diagram."
       />
       <div className="support-legend">
         <span className="support-key support-key-structural">
-          <i /> Full editing <em>select, edit, add, delete, connect, reorder, restyle</em>
+          <i /> Structural editing <em>connect nodes, reorder messages or change shapes, depending on the diagram</em>
         </span>
         <span className="support-key support-key-item">
-          <i /> Item editing <em>select, edit in place, add, delete</em>
+          <i /> Item editing <em>select, edit in place, add, delete where supported</em>
+        </span>
+        <span className="support-key support-key-item">
+          <i /> Partial editing <em>specific actions vary; see each type</em>
         </span>
         <span className="support-key support-key-view">
           <i /> View only <em>drawn by Mermaid 13, or by Mermaid 11 and 12 with the ZenUML plugin</em>
@@ -135,13 +142,15 @@ export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) 
       </div>
       <ul className="type-grid">
         {DIAGRAM_TYPES.map((t) => {
+          const featured = t.preset != null && FEATURED_PRESET_KEYS.includes(t.preset)
           const body = (
             <>
               <span className="type-name">{t.name}</span>
               <span className={`type-badge type-badge-${t.support}`}>{SUPPORT_LABEL[t.support]}</span>
+              {t.detail ? <span className="type-detail">{t.detail}</span> : null}
               {t.preset ? (
                 <span className="type-try">
-                  Try it <span aria-hidden>↑</span>
+                  Try it <span aria-hidden>{featured ? '↑' : '→'}</span>
                 </span>
               ) : null}
             </>
@@ -149,7 +158,15 @@ export function DiagramTypes({ onTry }: { onTry: (preset: PresetKey) => void }) 
           const preset = t.preset
           return (
             <li key={t.name}>
-              {preset ? (
+              {preset && !featured ? (
+                <a
+                  className="type-tile type-tile-live"
+                  href={playgroundUrl(PRESETS[preset])}
+                  onClick={() => track('diagram_type_tried', { preset }, true)}
+                >
+                  {body}
+                </a>
+              ) : preset ? (
                 <button
                   type="button"
                   className="type-tile type-tile-live"
@@ -455,7 +472,7 @@ const PACKAGES: Array<{ name: string; body: string }> = [
 
 export function StatStrip() {
   const stats: Array<{ value: string; label: string }> = [
-    { value: `${EDITABLE_TYPES} of ${TOTAL_TYPES}`, label: 'Mermaid types you can edit' },
+    { value: `${EDITABLE_TYPES} types`, label: 'With editing support' },
     { value: 'Clean diffs', label: 'Only touches what you change' },
     { value: `${PACKAGES.length} packages`, label: 'React, Tiptap, CodeMirror, Monaco, JS' },
     { value: HERO_LICENSE, label: 'Free to fork, embed, and ship' },
