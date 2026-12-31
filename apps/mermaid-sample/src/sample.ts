@@ -65,8 +65,9 @@ export function sample(mount: Mount, version?: HTMLSelectElement) {
       undo.disabled = !editor.canUndo
       redo.disabled = !editor.canRedo
       const { flowchart, state, classGraph, er, sequence, lineItems } = editor.result
-      const usecase = lineItems?.typeId === 'usecase' && !!version && Number(version.value.split('.')[0]) >= 12
-      connect.disabled = !(flowchart || state || classGraph || er || usecase)
+      const major = Number(version?.value.split('.')[0])
+      const lineConnect = (lineItems?.typeId === 'usecase' && major >= 12) || (lineItems?.typeId === 'c4beta' && major >= 13)
+      connect.disabled = !(flowchart || state || classGraph || er || lineConnect)
       if (connect.disabled && connect.getAttribute('aria-pressed') === 'true') setConnect(false)
       hint.textContent = 'Click to select · Double-click to rename · Drag the background to pan'
       if (!connect.disabled) hint.append(' · Alt-drag to connect')

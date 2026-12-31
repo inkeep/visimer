@@ -33,6 +33,7 @@ describe('generic CST', () => {
       requirement: 'requirementDiagram',
       gitgraph: 'gitGraph',
       c4: 'C4Context',
+      c4beta: 'c4-beta context',
       mindmap: 'mindmap',
       timeline: 'timeline',
       zenuml: 'zenuml',

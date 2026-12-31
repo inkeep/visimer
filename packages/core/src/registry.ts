@@ -24,6 +24,7 @@ export const DIAGRAM_TYPES: DiagramTypeInfo[] = [
   { id: 'requirement', name: 'Requirement Diagram', match: /^requirement(Diagram)?\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/requirementDiagram.html` },
   { id: 'gitgraph', name: 'Gitgraph', match: /^gitGraph\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/gitgraph.html` },
   { id: 'c4', name: 'C4 Diagram', match: /^C4(Context|Container|Component|Dynamic|Deployment)\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/c4.html` },
+  { id: 'c4beta', name: 'C4 beta', match: /^c4-beta(?=\s|%%|$)/, capability: 'edit', docsUrl: 'https://github.com/mermaid-js/mermaid/blob/mermaid@13.0.0/packages/diagram-c4/grammar/c4beta.ebnf' },
   { id: 'mindmap', name: 'Mindmap', match: /^mindmap\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/mindmap.html` },
   { id: 'timeline', name: 'Timeline', match: /^timeline\b/, capability: 'edit', docsUrl: `${DOCS}/syntax/timeline.html` },
   { id: 'zenuml', name: 'ZenUML', match: /^zenuml\b/, capability: 'render', docsUrl: `${DOCS}/syntax/zenuml.html`, requiresPlugin: '@mermaid-js/mermaid-zenuml' },

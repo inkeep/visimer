@@ -21,6 +21,12 @@ describe('MermaidCodeMirror against real CodeMirror 6', () => {
       cm.destroy()
     }
   })
+
+  it('highlights the C4 beta header', () => {
+    const { host, cm } = mount('c4-beta context\n')
+    expect(host.querySelector('.tok-heading')?.textContent).toBe('c4-beta')
+    cm.destroy()
+  })
   it('mirrors engine ops into the view', () => {
     const { editor, cm } = mount()
     editor.dispatch({ type: 'renameNode', id: 'A', label: 'Begin' })

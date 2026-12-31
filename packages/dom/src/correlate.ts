@@ -1024,7 +1024,12 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
         continue
       }
     }
-    if (graph.typeId === 'usecase') {
+    if (graph.typeId === 'c4beta') {
+      const id = /^(?:person|softwareSystem|container|component|group|deploymentNode|infrastructureNode)\s+([\w-]+)/.exec(item.text)?.[1]
+      const owners = [...svg.querySelectorAll('g.c4-boundary[data-id], g.c4-shape[data-id]')].filter(owner => owner.getAttribute('data-id') === id)
+      const matches = owners.length === 1 ? candidates.filter(candidate => owners[0].contains(candidate) && candidate.matches('.c4-name, .c4-boundary-label') && drawnAs.get(candidate) === target) : []
+      el = items.get(target) === item && matches.length === 1 ? matches[0] : null
+    } else if (graph.typeId === 'usecase') {
       const decl = /^(?:(actor|systemBoundary)\s+)?([A-Za-z0-9_]+)/.exec(item.text)
       const kind = decl?.[1] === 'actor' ? 'actor' : decl?.[1] === 'systemBoundary' ? 'boundary' : 'usecase'
       const owners = [...svg.querySelectorAll(modern ? '[data-ast][data-id]' : '[data-usecase-id][data-usecase-kind]')].filter(owner => modern
@@ -1089,6 +1094,7 @@ export function correlateLineItems(svg: SVGSVGElement, graph: LineItemsGraph): C
       anchor = parent
     }
     if (graph.typeId === 'kanban') anchor = el.closest('.items > g.node') ?? anchor
+    if (graph.typeId === 'c4beta') anchor = el.closest('g.c4-shape, g.c4-boundary') ?? anchor
     if (graph.typeId === 'c4') {
       const shape = el.closest('g.c4-boundary, g.person-man, g.c4-shape, g[data-ast^="element:"]')
       const link = el.closest('g.edgeLabel')

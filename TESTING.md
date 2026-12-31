@@ -63,7 +63,7 @@ What the current suite cannot catch:
   in the source pane), Yjs collaboration and its undo commands, and Tiptap
   with Pele are unproven.
 
-The playground doubles as a manual harness for its bundled samples. Other diagrams can be pasted when the selected renderer supports them, and the toolbar and popovers exercise the gesture surface. Version-gated JSON, YAML and Use Case fixtures live in `tests/browser/json.spec.ts`, `tests/browser/yaml.spec.ts` and `tests/browser/usecase.spec.ts`.
+The playground doubles as a manual harness for its bundled samples. Other diagrams can be pasted when the selected renderer supports them, and the toolbar and popovers exercise the gesture surface. Version-gated JSON, YAML, Use Case and C4 beta fixtures live in `tests/browser/json.spec.ts`, `tests/browser/yaml.spec.ts` and `tests/browser/usecase.spec.ts` and `tests/browser/c4-beta.spec.ts`.
 
 ## Running
 

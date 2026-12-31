@@ -3,7 +3,7 @@ import { DIAGRAM_TYPES } from '@visimer/core'
 import { cases } from '../../../tests/browser/samples'
 import { createEditor } from '../src'
 import { createEditor as all } from '../src/all'
-import { createEditor as slim, flowchart, ishikawa, json, mindmap, treeview, usecase } from '../src/slim'
+import { createEditor as slim, c4beta, flowchart, ishikawa, json, mindmap, treeview, usecase } from '../src/slim'
 import { loadDiagram } from '../src/load'
 
 const code = 'flowchart LR\n  A[Before] --> B'
@@ -47,6 +47,17 @@ it('preserves Use Case edits in lazy, slim and all builds', async () => {
     expect(await editor.prepare()).toBe(true)
     expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'Customer' })).not.toBeNull()
     expect(editor.code).toBe(code.replace('Buyer', 'Customer'))
+    expect(editor.undo()).toBe(true)
+    expect(editor.code).toBe(code)
+  }
+})
+
+it('preserves C4 beta edits in lazy, slim and all builds', async () => {
+  const code = 'c4-beta context\nperson user "User"\nsoftwareSystem app "App"\nuser --> app\n'
+  for (const editor of [createEditor({ code }), slim({ code, diagrams: [c4beta] }), all({ code })]) {
+    expect(await editor.prepare()).toBe(true)
+    expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'Customer' })).not.toBeNull()
+    expect(editor.code).toBe(code.replace('"User"', '"Customer"'))
     expect(editor.undo()).toBe(true)
     expect(editor.code).toBe(code)
   }

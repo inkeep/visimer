@@ -107,7 +107,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
   if ('itemId' in op) {
     const itemId = ids.get(op.itemId)
     if (!itemId) return null
-    if (op.type === 'li.setLine' || before.lineItems?.typeId === 'usecase') {
+    if (op.type === 'li.setLine' || ['usecase', 'c4beta'].includes(before.lineItems?.typeId ?? '')) {
       if (!sameItem(op.itemId, itemId)) return null
     }
     return { ...op, itemId }
@@ -118,7 +118,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     if (!id) return op
     const next = ids.get(id)
     if (!next) return null
-    if (before.lineItems?.typeId === 'usecase' && !sameItem(id, next)) return null
+    if (['usecase', 'c4beta'].includes(before.lineItems?.typeId ?? '') && !sameItem(id, next)) return null
     return { ...op, [place]: next }
   }
   if (op.type === 'li.connect') {
