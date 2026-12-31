@@ -1,6 +1,7 @@
 import { certainIds, mapOffset } from '@visimer/core/base'
 import type { ChangeEvent, EditorOp, IdRemap, MermaidWysiwygEditor, ParseResult } from '@visimer/core'
 import type { LabelPreview } from './drawn-label'
+import { keepZenUmlFormatting, sameZenUmlTarget } from './zenuml-target'
 
 export type CanvasEdit =
   | { op: EditorOp; label?: Omit<LabelPreview, 'op' | 'parsed'> }
@@ -48,7 +49,8 @@ export function remapSelection(ids: readonly string[], mapping: IdRemap): string
 
 export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: ChangeEvent): CanvasEdit | null {
   if (change.sourceReplaced) return null
-  const certain = change.origin === 'external' ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
+  const base = change.origin === 'external' ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
+  const certain = keepZenUmlFormatting(before, change.result, change.idRemap, base)
   if ('ids' in edit) {
     const ids = remapSelection(edit.ids, certain)
     return ids && { ids }
@@ -68,8 +70,11 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
   if (op.type === 'railroad.setTerminal' || op.type === 'railroad.addAlternative') return change.origin === 'external' ? null : ids.get(op.id) === op.id ? op : null
-  const sameItem = (oldId: string, newId: string) =>
-    before.lineItems?.items.find(item => item.entityId === oldId)?.text === change.result.lineItems?.items.find(item => item.entityId === newId)?.text
+  const sameItem = (oldId: string, newId: string) => {
+    const prior = before.lineItems?.items.find(item => item.entityId === oldId)?.text
+    const next = change.result.lineItems?.items.find(item => item.entityId === newId)?.text
+    return before.lineItems?.typeId === 'zenuml' ? sameZenUmlTarget(prior, next) : prior === next
+  }
   if (op.type === 'json.setScalar' || op.type === 'json.addProperty' || op.type === 'yaml.setScalar' || op.type === 'yaml.addProperty' || op.type === 'yaml.addItem') {
     return change.origin === 'external' ? null : ids.get(`json:${op.path}`) === `json:${op.path}` ? op : null
   }
@@ -113,7 +118,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
   if ('itemId' in op) {
     const itemId = ids.get(op.itemId)
     if (!itemId) return null
-    if (op.type === 'li.setLine' || ['usecase', 'c4beta'].includes(before.lineItems?.typeId ?? '')) {
+    if (op.type === 'li.setLine' || ['usecase', 'c4beta', 'zenuml'].includes(before.lineItems?.typeId ?? '')) {
       if (!sameItem(op.itemId, itemId)) return null
     }
     return { ...op, itemId }
@@ -124,7 +129,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     if (!id) return op
     const next = ids.get(id)
     if (!next) return null
-    if (['usecase', 'c4beta'].includes(before.lineItems?.typeId ?? '') && !sameItem(id, next)) return null
+    if (['usecase', 'c4beta', 'zenuml'].includes(before.lineItems?.typeId ?? '') && !sameItem(id, next)) return null
     return { ...op, [place]: next }
   }
   if (op.type === 'li.connect') {

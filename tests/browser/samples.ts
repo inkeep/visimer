@@ -170,6 +170,7 @@ export const cases = Object.entries(scenarios).map(([name, scenario]) => {
   const typeId = name === 'subgraphs' ? 'flowchart' : name
   const sample = SAMPLES.filter((s) => s.typeId === typeId)[name === 'subgraphs' ? 1 : 0]
   let code = sample.code
+  if (name === 'zenuml') code = 'zenuml\n  title Order Service\n  @Actor Client\n  @Boundary OrderController\n  Client->OrderController.post(payload) {\n    return ok\n  }\n'
   if (name === 'sequence') code = code.replace('participant Alice', 'participant Alice as Alice Smith')
   if (name === 'architecture') code = code.split('  db:L')[0]
   if (name === 'gitgraph') code = code.replace('  commit\n', '  commit id: "Init"\n')

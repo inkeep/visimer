@@ -2,7 +2,10 @@ import type { Diagram } from '../editor'
 import { buildLineItemsGraph, compileLineItemOp, lineItemAt, lineItemSpans, type LineItemOp } from '../lineitems/index'
 
 const lineItems: Omit<Diagram, 'id'> = {
-  project(result, id) { result.lineItems = buildLineItemsGraph(result.lines, result.headerIndex, id) },
+  project(result, id) {
+    result.lineItems = buildLineItemsGraph(result.lines, result.headerIndex, id)
+    if (id === 'zenuml' && !result.lineItems?.items.length && result.typeInfo) result.typeInfo = { ...result.typeInfo, capability: 'render' }
+  },
   compile({ code, lines, lineItems: graph }, op) {
     if (!graph || !op.type.startsWith('li.')) return null
     return compileLineItemOp({ code, lines, graph }, op as LineItemOp)
@@ -27,6 +30,7 @@ export const requirement: Diagram = { id: 'requirement', ...lineItems }
 export const gitgraph: Diagram = { id: 'gitgraph', ...lineItems }
 export const c4: Diagram = { id: 'c4', ...lineItems }
 export const c4beta: Diagram = { id: 'c4beta', ...lineItems }
+export const zenuml: Diagram = { id: 'zenuml', ...lineItems }
 export const mindmap: Diagram = { id: 'mindmap', ...lineItems }
 export const timeline: Diagram = { id: 'timeline', ...lineItems }
 export const sankey: Diagram = { id: 'sankey', ...lineItems }

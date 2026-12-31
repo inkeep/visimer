@@ -24,4 +24,4 @@ MERMAID_PATH="$probe/node_modules/mermaid" corepack pnpm --filter compare-sample
 
 Replace `dev` with `build` to bundle the sample. Set the variable when starting Vite or building, not when serving a finished build.
 
-The picker uses the [playground examples](../js-playground/src/samples.ts) for all editable diagram types. See [Testing](../../TESTING.md) for renderer-specific limitations.
+The picker uses the [playground examples](../js-playground/src/samples.ts) for editable diagram types, except ZenUML: these samples do not register its Mermaid 11/12 plugin, and Pele does not support it. See [Testing](../../TESTING.md) for renderer-specific limitations.

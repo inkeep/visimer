@@ -14,7 +14,7 @@ export function sample(mount: Mount, version?: HTMLSelectElement) {
   const diagram = document.createElement('select')
   diagram.setAttribute('aria-label', 'Diagram')
   const examples = SAMPLES.filter(sample =>
-    DIAGRAM_TYPES.some(type => type.id === sample.typeId && type.capability === 'edit'),
+    sample.typeId !== 'zenuml' && DIAGRAM_TYPES.some(type => type.id === sample.typeId && type.capability === 'edit'),
   )
   const editors = examples.map(({ title, code }) => {
     diagram.add(new Option(title))

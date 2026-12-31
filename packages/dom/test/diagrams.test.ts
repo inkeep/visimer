@@ -3,7 +3,7 @@ import { DIAGRAM_TYPES } from '@visimer/core'
 import { cases } from '../../../tests/browser/samples'
 import { createEditor } from '../src'
 import { createEditor as all } from '../src/all'
-import { createEditor as slim, c4beta, flowchart, ishikawa, json, mindmap, treeview, usecase, venn } from '../src/slim'
+import { createEditor as slim, c4beta, flowchart, ishikawa, json, mindmap, treeview, usecase, venn, zenuml } from '../src/slim'
 import { loadDiagram } from '../src/load'
 
 const code = 'flowchart LR\n  A[Before] --> B'
@@ -71,6 +71,18 @@ it('preserves C4 beta edits in lazy, slim and all builds', async () => {
     expect(await editor.prepare()).toBe(true)
     expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:1', label: 'Customer' })).not.toBeNull()
     expect(editor.code).toBe(code.replace('"User"', '"Customer"'))
+    expect(editor.undo()).toBe(true)
+    expect(editor.code).toBe(code)
+  }
+})
+
+it('loads ZenUML only when its editor is selected or available', async () => {
+  const code = 'zenuml\nAlice\nBob\nAlice->Bob: Hi\n'
+  expect(await slim({ code, diagrams: [flowchart] }).prepare()).toBe(false)
+  for (const editor of [createEditor({ code }), slim({ code, diagrams: [zenuml] }), all({ code })]) {
+    expect(await editor.prepare()).toBe(true)
+    expect(editor.dispatch({ type: 'li.setLabel', itemId: 'item:3', label: 'Hello' })).not.toBeNull()
+    expect(editor.code).toBe(code.replace('Hi', 'Hello'))
     expect(editor.undo()).toBe(true)
     expect(editor.code).toBe(code)
   }

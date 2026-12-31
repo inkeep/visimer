@@ -137,7 +137,7 @@ edit as a gap.
   The architecture sample maps all five items on every pin.
 - Gitgraph (3/5, repeated branch names) and block (5/7, missing labels)
   remain partial on all three majors.
-- ZenUML is view-only. 11 and 12 draw it with the plugin, 13 by itself.
+- ZenUML's flat explicit-participant subset is editable; other forms remain view-only. `tests/browser/zenuml.spec.ts` checks 11 and 12 with the plugin and 13 by itself, including ordered insertion, undo, read-only, nested-source refusal and a stale-target interruption.
 
 ## Pele
 

@@ -71,10 +71,11 @@ function buildToolbar() {
     'tool',
   )
   connectBtn.dataset.tool = 'connect'
-  connectBtn.disabled = editor.result.typeInfo?.id === 'agentflow'
-  if (connectBtn.disabled) connectBtn.title = 'Connecting Agentflow nodes is not supported'
-
   const typeId = editor.result.typeInfo?.id
+  connectBtn.disabled = typeId === 'zenuml' || typeId === 'agentflow'
+  if (typeId === 'agentflow') connectBtn.title = 'Connecting Agentflow nodes is not supported'
+  if (typeId === 'zenuml') connectBtn.title = 'Connecting ZenUML participants is not supported'
+  if (connectBtn.disabled && view.currentTool === 'connect') view.setTool('select')
   const isSequence = typeId === 'sequence'
 
   if (editor.result.lineItems?.addTemplate) {
@@ -358,7 +359,7 @@ function buildSidebar(activeIndex: number) {
     const b = document.createElement('button')
     b.className = 'side-item' + (i === activeIndex ? ' active' : '')
     b.innerHTML = `<i class="dot ${t?.capability ?? 'render'}"></i>${sample.title}`
-    b.title = t?.capability === 'edit' ? 'Full WYSIWYG editing' : 'Rendered via mermaid; code editing with live preview'
+    b.title = t?.capability === 'edit' ? 'Canvas editing available' : 'Rendered via mermaid; code editing with live preview'
     b.addEventListener('click', () => loadSample(i))
     sidebarEl.appendChild(b)
   })
