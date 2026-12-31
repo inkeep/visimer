@@ -1,4 +1,4 @@
-import { labelDisplayText, parseSankeyRow } from '@visimer/core'
+import { labelDisplayText, parseSankeyRow } from '@visimer/core/base'
 import type { LineItem, LineItemsGraph, ParseResult, SequenceGraph } from '@visimer/core'
 import { isMarkdown, matchesLines, matchingCaption, svgLines, shownText, withoutEmphasis } from './label-content'
 import { markdownRuns } from './markdown-label'

@@ -8862,31 +8862,30 @@ test('trailing spaces and arrow edits keep the rendered line count', async ({ pa
     }
     const measure = (el: Element) => {
       const range = new Range()
-      range.selectNodeContents(el)
-      const runs = [...range.getClientRects()].filter(r => r.width > 0)
-      return new Set(runs.map(r => Math.round(r.y))).size
-    }
-    await page.evaluate(() => window.canvas.endFrames())
-    const firstGlyph = (el: Element) => {
-      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode()
-      if (!text) throw Error('Missing text')
-      const range = new Range()
-      range.setStart(text, 0)
-      range.setEnd(text, 1)
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      const runs: DOMRect[] = []
+      for (let node = text.nextNode(); node; node = text.nextNode()) {
+        range.selectNodeContents(node)
+        for (const rect of range.getClientRects()) if (rect.width > 0) runs.push(rect)
+      }
+      if (!runs.length) throw Error('Missing label text')
       const svg = document.querySelector<SVGSVGElement>('main .mw-svg-host > svg')
       const matrix = svg?.getScreenCTM()
       if (!matrix) throw Error('Missing canvas matrix')
-      return (range.getBoundingClientRect().left - matrix.e) / matrix.a
+      return {
+        lines: new Set(runs.map(run => Math.round(run.y))).size,
+        left: (runs[0].left - matrix.e) / matrix.a,
+      }
     }
-    const left = await input.evaluate(firstGlyph)
-    const lines = await input.evaluate(measure)
+    await page.evaluate(() => window.canvas.endFrames())
+    const { left, lines } = await input.evaluate(measure)
     const count = await page.evaluate(() => window.canvas.renders.length)
     await page.keyboard.press('Enter')
     await page.waitForFunction(n => window.canvas.renders.length > n, count)
     const rendered = node.locator('p, .html-label, text').first()
     const actual = await rendered.evaluate(measure)
-    expect(lines, id).toBe(actual)
-    if (id === 'A') expect(Math.abs(left - await rendered.evaluate(firstGlyph))).toBeLessThanOrEqual(1)
+    expect(lines, id).toBe(actual.lines)
+    if (id === 'A') expect(Math.abs(left - actual.left)).toBeLessThanOrEqual(1)
     if (id === 'A') expect(await settledCode(page)).toBe(code.replace('Customer order', 'Customer order    x'))
   }
 })
@@ -12837,6 +12836,26 @@ test('tiptap: undoing past a refused label taken back ends at the original docum
     while (editor.commands.undo()) continue
   })
   expect(await page.evaluate(() => window.tiptap.text())).toBe(before)
+})
+
+test('a redraw at the first SVG insertion keeps the first double-click on its label', async ({ page }, { project }) => {
+  await page.evaluate(async args => {
+    const redraw = new Promise<void>(resolve => {
+      const main = document.querySelector('main')!
+      const observer = new MutationObserver(() => {
+        if (!main.querySelector('.mw-svg-host > svg')) return
+        observer.disconnect()
+        resolve(window.canvas.view.render())
+      })
+      observer.observe(main, { childList: true, subtree: true })
+    })
+    await window.mount(args)
+    await redraw
+  }, { code: leaveChart, plugin: false, usePele: project.name === 'pele', panZoom: true })
+  const p = await point(page, 'Do it')
+  await page.mouse.dblclick(p.x, p.y)
+  await expect(page.locator('main [contenteditable=true]')).toBeFocused()
+  expect(await page.evaluate(() => window.canvas.editor.selection)).toEqual(['node:C'])
 })
 
 for (const close of ['while typing', 'after Escape', 'after Enter']) {

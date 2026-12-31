@@ -12,6 +12,8 @@ npm i @visimer/tiptap @tiptap/core@3 @tiptap/pm@3 @tiptap/starter-kit@3 mermaid
 
 ## Quick start
 
+The extension now loads editing support on demand. Use ESM code splitting and deploy the generated chunks, including older ones used by open tabs. If a chunk fails to load, the block still displays the diagram and reports that editing is unavailable. Reload the page to pick up a fresh deployment.
+
 ```ts
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'

@@ -2,6 +2,8 @@
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { MermaidWysiwygEditor } from '@visimer/core'
 import { MermaidCanvasView, type MermaidLike } from '../src'
+import { CanvasEditor } from '../src/diagram'
+import { flowchart } from '../src/slim'
 import { CanvasWrites } from '../src/canvas-writes'
 import { LIVE_COMMIT_MS } from '../src/live-commit'
 
@@ -61,6 +63,152 @@ it('forgets a removed view in the flush list', async () => {
   expect(writes.flushes.has(view)).toBe(true)
   view.destroy()
   expect(writes.flushes.has(view)).toBe(false)
+})
+
+it('checks a rename against a second canvas before its first drawing has arrived', async () => {
+  const editor = new MermaidWysiwygEditor({ code: CODE })
+  const { view } = mount(editor)
+  await view.render()
+  const slow = fakeMermaid()
+  const checks = vi.spyOn(slow, 'parse')
+  slow.hold(true)
+  mount(editor, slow)
+  slow.hold(false)
+  onTestFinished(() => slow.release())
+  view.editEntityLabel('node:A')
+  const input = document.querySelector('[contenteditable=true]')!
+  input.textContent = 'Begin'
+  input.dispatchEvent(new Event('input'))
+  expect(await view.commitEdit()).toBe(true)
+  expect(editor.code).toBe(CODE.replace('Start', 'Begin'))
+  expect(checks).toHaveBeenCalledWith(editor.code)
+})
+
+it('checks an edit on the original canvas after a second canvas drew a different diagram and closed', async () => {
+  const editor = new MermaidWysiwygEditor({ code: CODE })
+  const { view } = mount(editor)
+  const other = mount(editor)
+  await Promise.all([view.render(), other.view.render()])
+  editor.setCode('sequenceDiagram\n  A->>B: Hello', 'api')
+  await other.view.render()
+  other.view.destroy()
+  expect(editor.undo()).toBe(true)
+  await view.render()
+  view.editEntityLabel('node:A')
+  const input = document.querySelector('[contenteditable=true]')!
+  input.textContent = 'Restored'
+  input.dispatchEvent(new Event('input'))
+  expect(await view.commitEdit()).toBe(true)
+  expect(editor.code).toBe(CODE.replace('Start', 'Restored'))
+})
+
+it('replays a cancelled rename into a replacement canvas before its first drawing', async () => {
+  const editor = new MermaidWysiwygEditor({ code: CODE })
+  const { view, mermaid } = mount(editor)
+  await view.render()
+  const started = Promise.withResolvers<void>()
+  const check = Promise.withResolvers<void>()
+  mermaid.parse = async () => {
+    started.resolve()
+    await check.promise
+  }
+  const write = CanvasWrites.for(editor).write(view, {
+    op: { type: 'renameNode', id: 'A', label: 'Begin' },
+    label: { original: 'Start', display: 'Begin' },
+  }, 'Start')
+  await started.promise
+  expect(editor.undo()).toBe(true)
+  check.resolve()
+  await write
+  view.destroy()
+  const slow = fakeMermaid()
+  slow.hold(true)
+  const replacement = mount(editor, slow)
+  slow.hold(false)
+  onTestFinished(() => slow.release())
+  expect(editor.redo()).toBe(true)
+  expect(await replacement.view.whenWritesSettle()).toBe(true)
+  expect(editor.code).toBe(CODE.replace('Start', 'Begin'))
+})
+
+it.each([true, false])('keeps a working SVG and retries a failed editor import (readOnly: %s)', async readOnly => {
+  let unavailable = true
+  const editor = new CanvasEditor({ code: CODE }, [], async () => {
+    if (unavailable) throw new Error('unavailable chunk')
+    return flowchart
+  })
+  const container = document.createElement('div')
+  document.body.append(container)
+  const view = new MermaidCanvasView({ editor, container, mermaid: fakeMermaid(), readOnly })
+  views.push(view)
+  await view.render()
+  expect(container.querySelector('.mw-svg-host svg')?.textContent).toContain('Start')
+  expect(container.querySelector('[data-mw-entity]')).toBeNull()
+  expect(editor.diagnostics).toMatchObject([{ severity: 'warning', source: 'core' }])
+  expect(editor.diagnostics[0].message).toContain('unavailable chunk')
+  const status = container.querySelector('[role=status]')!
+  if (readOnly) expect(status.textContent).toBe('')
+  else {
+    document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    expect(status.textContent).toContain('Editing is unavailable')
+    view.setReadOnly(true)
+    expect(status.textContent).toBe('')
+  }
+  unavailable = false
+  await view.render()
+  expect(container.querySelector('[data-mw-entity="node:A"]')).not.toBeNull()
+  expect(container.querySelector('[role=status]')?.textContent).toBe('')
+  expect(editor.diagnostics).toEqual([])
+  view.setReadOnly(false)
+  view.editEntityLabel('node:A')
+  const input = container.querySelector('[contenteditable=true]')!
+  input.textContent = 'Recovered'
+  input.dispatchEvent(new Event('input'))
+  expect(await view.commitEdit()).toBe(true)
+  expect(editor.code).toBe(CODE.replace('Start', 'Recovered'))
+})
+
+it('does not publish a late import failure over a newer diagram', async () => {
+  const old = Promise.withResolvers<typeof flowchart>()
+  const editor = new CanvasEditor({ code: CODE }, [], id => id === 'flowchart' ? old.promise : undefined)
+  const { view } = mount(editor)
+  const pending = view.render()
+  await vi.waitFor(() => expect(document.querySelector('.mw-svg-host svg')).not.toBeNull())
+  const renders: string[] = []
+  view.on('render', () => renders.push(editor.code))
+  editor.setCode('sequenceDiagram\n  A->>B: Hello')
+  await view.render()
+  old.reject(new Error('obsolete'))
+  await pending
+  expect(renders).toEqual([editor.code])
+  expect(editor.diagnostics).toEqual([])
+  expect(document.querySelector('[role=status]')?.textContent).toBe('')
+})
+
+it('keeps Mermaid source warnings alongside a failed editor import and clears only the recovered warning', async () => {
+  let unavailable = true
+  const editor = new CanvasEditor({ code: CODE }, [], async () => {
+    if (unavailable) throw new Error('unavailable chunk')
+    return flowchart
+  })
+  const mermaid = fakeMermaid()
+  const render = mermaid.render
+  const start = CODE.indexOf('Start')
+  const range = { start, end: start + 'Start'.length }
+  mermaid.render = async (...args) => ({
+    ...await render(...args),
+    warnings: [{ code: 'LABEL', message: 'Check label', range }],
+  })
+  const { view } = mount(editor, mermaid)
+  await view.render()
+  const label = { source: 'mermaid', severity: 'warning', code: 'LABEL', span: range, line: 2, column: 5 }
+  expect(view.renderError).toBeNull()
+  expect(editor.diagnostics).toMatchObject([label, { severity: 'warning', source: 'core' }])
+  expect(await view.validate()).toBe(true)
+  expect(editor.diagnostics).toMatchObject([label, { severity: 'warning', source: 'core' }])
+  unavailable = false
+  await view.render()
+  expect(editor.diagnostics).toMatchObject([label])
 })
 
 it('refuses an edit while the renderer throws and takes the same edit once it draws again', async () => {

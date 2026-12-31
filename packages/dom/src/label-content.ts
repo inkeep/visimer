@@ -1,4 +1,4 @@
-import { editLabelSource, labelDisplayText } from '@visimer/core'
+import { editLabelSource, labelDisplayText } from '@visimer/core/base'
 import { hasInlineCaption } from './inline-caption'
 import { decodeEntities, markdownRuns, sameRuns, writeMarkdown, type MarkdownChar } from './markdown-label'
 

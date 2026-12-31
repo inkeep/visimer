@@ -8,14 +8,23 @@ and keyboard editing, every gesture compiled to a minimal source edit by
 
 ```ts
 import mermaid from 'mermaid'
-import { MermaidWysiwygEditor } from '@visimer/core'
-import { MermaidCanvasView } from '@visimer/dom'
+import { createEditor, MermaidCanvasView } from '@visimer/dom'
 
-const editor = new MermaidWysiwygEditor({ code: 'flowchart TD\n  A --> B' })
+const editor = createEditor({ code: 'flowchart TD\n  A --> B' })
 new MermaidCanvasView({ editor, container: el, mermaid })
 ```
 
 Supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13.
+
+### Choose the editing code to ship
+
+- `@visimer/dom` loads the current diagram's editing code on demand, including when you pass an existing headless editor. Use ESM code splitting and deploy the chunks alongside your app.
+- `@visimer/dom/all` provides the same imports with all editors ready immediately. Use it for a single-file build.
+- `@visimer/dom/slim` lets you choose editors. For example, import `createEditor`, `MermaidCanvasView`, `flowchart` and `sequence` from that entry and call `createEditor({ code, diagrams: [flowchart, sequence] })`. Other types can still render without editing.
+
+The canvas loads its editor automatically. For direct edits, check `await editor.prepare()` first. It returns `false` if the type changed during loading or has no editor. A failed import rejects that call. In a canvas, a failed import leaves the SVG visible, with a warning in `editor.diagnostics`. Reload the page if the old chunks are no longer available.
+
+### Use Pele
 
 For Pele, install `pele` and pass the module through `peleAdapter`:
 

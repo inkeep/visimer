@@ -30,6 +30,14 @@ export function DiagramEditor() {
 
 Visimer supports Mermaid 11.13 and later 11.x releases, Mermaid 12 and Mermaid 13.
 
+The React example loads all editing support up front. Check the installed package exports before using these newer options (not available in 2.1.2):
+
+- React: import `MermaidWysiwyg` from `@visimer/react/canvas` for on-demand loading.
+- Vanilla JS: import `createEditor` and `MermaidCanvasView` from `@visimer/dom` (on demand) or `@visimer/dom/all` (all editors up front).
+- For a slim flowchart editor, import `flowchart`, `createEditor` and `MermaidCanvasView` from `@visimer/dom/slim` and call `createEditor({ code, diagrams: [flowchart] })`.
+
+Deploy generated chunks for on-demand builds. Mermaid renderer selection is separate.
+
 Pass `readOnly` to use it as a viewer, and `panZoom` for fit-to-canvas, drag-pan and zoom.
 
 ## Docs

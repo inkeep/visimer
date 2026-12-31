@@ -1,4 +1,5 @@
-import { certainIds, mapOffset, type ChangeEvent, type EditorOp, type IdRemap, type MermaidWysiwygEditor, type ParseResult } from '@visimer/core'
+import { certainIds, mapOffset } from '@visimer/core/base'
+import type { ChangeEvent, EditorOp, IdRemap, MermaidWysiwygEditor, ParseResult } from '@visimer/core'
 import type { LabelPreview } from './drawn-label'
 
 export type CanvasEdit =
@@ -6,10 +7,13 @@ export type CanvasEdit =
   | { batch: readonly EditorOp[] }
   | { ids: readonly string[] }
 
-export type CanvasPreview = string | LabelPreview | null
+export type CanvasPreview = string | LabelPreview | { parsed: ParseResult; ids: readonly string[] } | null
 
 export function previewEdit(editor: MermaidWysiwygEditor, edit: CanvasEdit): CanvasPreview {
-  if ('ids' in edit) return editor.previewDelete(edit.ids)
+  if ('ids' in edit) {
+    const parsed = editor.previewDeleteResult(edit.ids)
+    return parsed && { parsed, ids: edit.ids }
+  }
   if ('batch' in edit) return editor.previewBatch(edit.batch)
   const { op, label } = edit
   if (!label || op.type === 'pie.setValue') return editor.preview(op)

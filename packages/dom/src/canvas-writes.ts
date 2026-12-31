@@ -1,4 +1,5 @@
-import { MermaidWysiwygEditor, parse, type ChangeEvent, type OpResult, type ParseResult, type TextEdit } from '@visimer/core'
+import type { CanvasDiagram } from './diagram'
+import { type MermaidWysiwygEditor, type ChangeEvent, type OpResult, type ParseResult, type TextEdit } from '@visimer/core'
 import { alreadyApplied, applyEdit, previewEdit, rebaseEdit, type CanvasEdit, type CanvasPreview } from './canvas-edit'
 import type { RendererAdapter } from './renderer'
 import { correlateDiagram, correlateEvents, drewLabel, entityFor, matchesDrawing } from './drawn-label'
@@ -27,24 +28,25 @@ function failedDrawing(svg: SVGSVGElement) {
   return svg.getAttribute('aria-roledescription') === 'error' || !!svg.querySelector('.error-icon, .error-text')
 }
 
-async function accepts(renderer: RendererAdapter, candidate: Exclude<CanvasPreview, null>, live: () => boolean,
+async function accepts(renderer: RendererAdapter, diagram: CanvasDiagram | undefined,
+  candidate: Exclude<CanvasPreview, null>, live: () => boolean,
   baseline: { texts: TaggedTexts; editing: boolean; opening: ParseResult } | null, remember: (code: string, texts: TaggedTexts) => void,
   removal: { before: TaggedTexts; deleted: readonly string[]; opening: ParseResult } | null) {
   const code = typeof candidate === 'string' ? candidate : candidate.parsed.code
   if (renderer.validate && await renderer.validate(code)) return false
   if (!live()) return 'skipped'
-  if (typeof candidate === 'string') {
+  if (typeof candidate === 'string' || 'ids' in candidate) {
     return await drawn(renderer, code, svg => {
       if (failedDrawing(svg)) return false
-      if (!removal) return true
-      const parsed = parse(code)
-      correlateDiagram(svg, parsed, renderer)
-      if (parsed.sequence) correlateEvents(svg, parsed.sequence, renderer)
+      if (typeof candidate === 'string' || !removal) return true
+      const { parsed } = candidate
+      correlateDiagram(svg, parsed, renderer, diagram)
+      if (parsed.sequence) correlateEvents(svg, parsed.sequence, renderer, diagram)
       return keepsOthersAfterDelete(removal.before, taggedTexts(svg, renderer[matching]?.ignoresText).texts, removal.deleted, parsed, removal.opening)
     }) ?? false
   }
   const verdict = await drawn(renderer, code, svg => {
-    const matched = matchesDrawing(svg, candidate, renderer)
+    const matched = matchesDrawing(svg, candidate, renderer, diagram)
     if (!baseline) return matched
     const { texts } = taggedTexts(svg, renderer[matching]?.ignoresText)
     const edited = { before: entityFor({ op: candidate.op, parsed: baseline.opening }), after: entityFor(candidate) }
@@ -134,6 +136,7 @@ function otherDiagram({ origin, sourceReplaced, idRemap }: ChangeEvent) {
 const groups = new WeakMap<MermaidWysiwygEditor, CanvasWrites>()
 
 export class CanvasWrites {
+  private readonly diagrams = new Map<string, CanvasDiagram>()
   private readonly renderers = new Map<object, CanvasOwner>()
   private readonly rebases = new Set<(before: ParseResult, change: ChangeEvent) => void>()
   private version = 0
@@ -354,7 +357,7 @@ export class CanvasWrites {
           this.epoch++
           if (!detached) options.cancel?.()
         } else if (detached && ('batch' in intent.edit || ('op' in intent.edit && intent.edit.label)) &&
-          !alreadyApplied(new MermaidWysiwygEditor({ code: reason.external }), intent.edit)) {
+          !alreadyApplied(this.editor.fork(reason.external), intent.edit)) {
           this.renderers.get(owner)?.lost(name)
         }
       },
@@ -394,7 +397,7 @@ export class CanvasWrites {
         let wakeCheck = () => {}
         const interrupted = new Promise<null>(resolve => { wakeCheck = () => resolve(null) })
         this.wakes.add(wakeCheck)
-        const checks = await Promise.race([interrupted, this.validate(owner, candidate, opening, written, 'ids' in edit ? edit.ids : null)])
+        const checks = await Promise.race([interrupted, this.validate(owner, candidate, opening, written)])
         this.wakes.delete(wakeCheck)
         return checks ?? recheck()
       }
@@ -443,7 +446,7 @@ export class CanvasWrites {
             const interrupted = new Promise<null>(resolve => { wake = () => resolve(null) })
             this.wakes.add(wake!)
             const live = () => current() && opening === this.editor.result
-            const checks = await Promise.race([interrupted, this.validate(owner, candidate, opening, live, 'ids' in edit ? edit.ids : null)])
+            const checks = await Promise.race([interrupted, this.validate(owner, candidate, opening, live)])
             if (!current()) return
             if (!checks || checks.includes('skipped') || opening !== this.editor.result || version !== this.version) continue
             if (checks.includes('error')) return refuse()
@@ -474,19 +477,21 @@ export class CanvasWrites {
     })
   }
 
-  private validate(owner: object, candidate: Exclude<CanvasPreview, null>, opening: ParseResult, live: () => boolean,
-    ids: readonly string[] | null = null) {
-    const deleted = typeof candidate === 'string' ? ids?.filter(id => this.editor.canDeleteEntities([id])) : undefined
+  private validate(owner: object, candidate: Exclude<CanvasPreview, null>, opening: ParseResult, live: () => boolean) {
+    const preview = typeof candidate === 'string' ? null : candidate
+    const deleted = preview && 'ids' in preview ? preview.ids.filter(id => this.editor.canDeleteEntities([id])) : null
+    const label = preview && 'op' in preview ? preview : null
+    const diagram = opening.typeInfo ? this.diagrams.get(opening.typeInfo.id) : undefined
     return Promise.all([...this.renderers].map(async ([view, { renderer, drawing, shown }]) => {
       try {
-        const prior = view !== owner && typeof candidate !== 'string' ? drawing(opening.code) : null
-        const omitted = prior && typeof candidate !== 'string' && !drewLabel(prior, opening, candidate)
-        const checked = omitted ? candidate.parsed.code : candidate
-        const labelled = typeof checked !== 'string' && checked.op.type !== 'li.setLine'
-        const opened = labelled || deleted ? this.textsOf(view, opening, shown) ?? await this.drawOpening(view, renderer, opening) : null
+        const prior = view !== owner && label ? drawing(opening.code) : null
+        const omitted = prior && label && !drewLabel(prior, opening, label)
+        const checked = omitted ? label.parsed.code : candidate
+        const labelled = !omitted && label && label.op.type !== 'li.setLine'
+        const opened = labelled || deleted ? this.textsOf(view, opening, shown) ?? await this.drawOpening(view, renderer, diagram, opening) : null
         const baseline = labelled ? opened : null
         const removal = deleted && opened ? { before: opened.texts, deleted, opening } : null
-        return await accepts(renderer, checked, live, baseline && { ...baseline, opening },
+        return await accepts(renderer, diagram, checked, live, baseline && { ...baseline, opening },
           (code, drawnTexts) => this.keepTexts(view, code, drawnTexts), removal)
       } catch (error) {
         console.debug(error)
@@ -497,7 +502,8 @@ export class CanvasWrites {
 
   private readonly drawnTexts = new WeakMap<object, Map<string, TaggedTexts>>()
 
-  drew(view: object, code: string, svg: SVGSVGElement) {
+  drew(view: object, code: string, svg: SVGSVGElement, diagram?: CanvasDiagram) {
+    if (diagram) this.diagrams.set(diagram.engine.id, diagram)
     const { texts, editing } = taggedTexts(svg, this.renderers.get(view)?.renderer[matching]?.ignoresText)
     if (!editing) this.keepTexts(view, code, texts)
   }
@@ -510,10 +516,10 @@ export class CanvasWrites {
     this.drawnTexts.set(view, kept)
   }
 
-  private async drawOpening(view: object, renderer: RendererAdapter, opening: ParseResult) {
+  private async drawOpening(view: object, renderer: RendererAdapter, diagram: CanvasDiagram | undefined, opening: ParseResult) {
     const texts = await drawn(renderer, opening.code, svg => {
-      correlateDiagram(svg, opening, renderer)
-      if (opening.sequence) correlateEvents(svg, opening.sequence, renderer)
+      correlateDiagram(svg, opening, renderer, diagram)
+      if (opening.sequence) correlateEvents(svg, opening.sequence, renderer, diagram)
       return taggedTexts(svg, renderer[matching]?.ignoresText).texts
     })
     if (!texts) return null

@@ -1,6 +1,6 @@
 import mermaid from 'mermaid'
 import { MermaidWysiwygEditor, type EditorOp } from '@visimer/core'
-import { MermaidCanvasView, peleAdapter, type RendererOptions } from '@visimer/dom'
+import { createEditor, MermaidCanvasView, peleAdapter, type RendererOptions } from '@visimer/dom'
 import { PRESS_INTENT_MS } from '../../packages/dom/src/press-history'
 import { LIVE_COMMIT_MS } from '../../packages/dom/src/live-commit'
 import { previewPace } from '../../packages/dom/src/preview-pace'
@@ -81,7 +81,7 @@ async function mount({ code, plugin, usePele, panZoom }: { code: string; plugin:
     const { default: zenuml } = await import('@mermaid-js/mermaid-zenuml')
     await mermaid.registerExternalDiagrams([zenuml])
   }
-  const editor = new MermaidWysiwygEditor({ code })
+  const editor = createEditor({ code })
   const container = document.querySelector('main')
   if (!container) throw new Error('Missing canvas')
   const sources = new Map<string, string>()

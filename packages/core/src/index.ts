@@ -94,9 +94,12 @@ export {
   type PieSlice,
   type PieOp,
 } from './pie/index'
+export { MermaidWysiwygEditor, parse } from './all'
+export * from './diagrams'
 export {
-  MermaidWysiwygEditor,
-  parse,
+  DiagramEditor,
+  type Diagram,
+  type DiagramLoader,
   type ParseResult,
   type ChangeEvent,
   type SelectionEvent,
@@ -106,7 +109,7 @@ export {
   type EditorOp,
   type OpResult,
 } from './editor'
-export { certainIds } from './identity'
+export { certainIds, identity } from './identity'
 export {
   buildGanttGraph,
   compileGanttOp,

@@ -1,28 +1,23 @@
 import { changedIds, compose, extendChanges, identity, invert, matchLines, remap, remapIds, rows, sourceReplaced, type IdRemap } from './identity'
 import type { Diagnostic, DiagramTypeInfo, LineInfo, Origin, Span, TextEdit } from './types'
 import { applyEdits, classifyLines, composeEdits, touchesWord, diffText, moveEdits, scanLines, slideClear } from './text'
-import { matchesLabel } from './label-match'
 import { writesEntityInFormula } from './flowchart/label'
 import { detectDiagramType } from './registry'
-import { addJsonProperty, editJsonScalar, jsonKeyPath, parseJsonDiagram, type JsonDocument } from './json'
-import { buildFlowGraph, entityAtOffset, entitySpans, type FlowGraph } from './flowchart/graph'
-import { compileFlowchartOp, type FlowchartOp, type CompiledOp } from './flowchart/ops'
-import {
-  buildSequenceGraph,
-  sequenceEntityAt,
-  sequenceEntitySpans,
-  type SequenceGraph,
-} from './sequence/graph'
-import { compileSequenceOp, type SequenceOp } from './sequence/ops'
-import { buildStateGraph, stateEntityAt, stateEntitySpans, type StateGraph } from './state/graph'
-import { compileStateOp, type StateOp } from './state/ops'
-import { buildClassGraph, classEntityAt, classEntitySpans, type ClassGraph } from './class/graph'
-import { compileClassOp, type ClassOp } from './class/ops'
-import { buildErGraph, erEntityAt, erEntitySpans, type ErGraph } from './er/graph'
-import { compileErOp, type ErOp } from './er/ops'
-import { buildPieGraph, compilePieOp, pieEntityAt, pieEntitySpans, type PieGraph, type PieOp } from './pie/index'
-import { buildGanttGraph, compileGanttOp, ganttEntityAt, ganttEntitySpans, type GanttGraph, type GanttOp } from './gantt/index'
-import { buildLineItemsGraph, compileLineItemOp, lineItemAt, lineItemSpans, LINE_ITEM_CONFIGS, type LineItemsGraph, type LineItemOp } from './lineitems/index'
+import type { CompiledOp } from './flowchart/ops'
+import type { FlowGraph } from './flowchart/graph'
+import type { FlowchartOp } from './flowchart/ops'
+import type { SequenceGraph } from './sequence/graph'
+import type { SequenceOp } from './sequence/ops'
+import type { StateGraph } from './state/graph'
+import type { StateOp } from './state/ops'
+import type { ClassGraph } from './class/graph'
+import type { ClassOp } from './class/ops'
+import type { ErGraph } from './er/graph'
+import type { ErOp } from './er/ops'
+import type { PieGraph, PieOp } from './pie/index'
+import type { GanttGraph, GanttOp } from './gantt/index'
+import type { LineItemsGraph, LineItemOp } from './lineitems/index'
+import type { JsonDocument } from './json'
 
 export type EditorOp = FlowchartOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp
   | { type: 'json.setScalar'; path: string; value: string }
@@ -33,52 +28,50 @@ export interface ParseResult {
   lines: LineInfo[]
   headerIndex: number
   typeInfo: DiagramTypeInfo | null
-  /** present when typeInfo.id === 'flowchart' */
+  /** Graphs are null until the matching editor is loaded, or if that type was omitted. */
   flowchart: FlowGraph | null
-  /** present when typeInfo.id === 'sequence' */
   sequence: SequenceGraph | null
-  /** present when typeInfo.id === 'state' */
   state: StateGraph | null
-  /** present when typeInfo.id === 'class' */
   classGraph: ClassGraph | null
-  /** present when typeInfo.id === 'er' */
   er: ErGraph | null
-  /** present when typeInfo.id === 'pie' */
   pie: PieGraph | null
-  /** present when typeInfo.id === 'gantt' */
   gantt: GanttGraph | null
-  /** present for line-item chart types (journey, timeline, kanban, …) */
   lineItems: LineItemsGraph | null
   json: JsonDocument | null
 }
 
-export function parse(code: string): ParseResult {
+export interface Diagram {
+  readonly id: string
+  project(result: ParseResult, id: string): void
+  matchesLabel(op: EditorOp, result: ParseResult, compiled: CompiledOp): boolean
+  compile(result: ParseResult, op: EditorOp): CompiledOp | null
+  spans(result: ParseResult, id: string): Span[]
+  at(result: ParseResult, offset: number): string | null
+}
+
+export type DiagramLoader = (id: string) => Promise<Diagram> | undefined
+
+function project(result: ParseResult, diagrams: ReadonlyMap<string, Diagram>) {
+  const { lines, headerIndex } = result
+  const detected = headerIndex >= 0 ? detectDiagramType(lines[headerIndex].text) : null
+  const diagram = detected && diagrams.get(detected.id)
+  result.typeInfo = detected && !diagram ? { ...detected, capability: 'render' } : detected
+  try {
+    if (diagram) diagram.project(result, diagram.id)
+  } catch {
+    if (detected) result.typeInfo = { ...detected, capability: 'render' }
+  }
+}
+
+export function parseWith(code: string, diagrams: ReadonlyMap<string, Diagram>): ParseResult {
   const lines = scanLines(code)
   const { headerIndex } = classifyLines(lines)
-  const typeInfo = headerIndex >= 0 ? detectDiagramType(lines[headerIndex].text) : null
-  let flowchart: FlowGraph | null = null
-  let sequence: SequenceGraph | null = null
-  let state: StateGraph | null = null
-  let classGraph: ClassGraph | null = null
-  let er: ErGraph | null = null
-  let pie: PieGraph | null = null
-  let gantt: GanttGraph | null = null
-  let lineItems: LineItemsGraph | null = null
-  let json: JsonDocument | null = null
-  try {
-    if (typeInfo?.id === 'json') json = parseJsonDiagram(code, lines[headerIndex].end + 1, lines[headerIndex].text)
-    else if (typeInfo?.id === 'flowchart') flowchart = buildFlowGraph(lines, headerIndex)
-    else if (typeInfo?.id === 'sequence') sequence = buildSequenceGraph(lines, headerIndex)
-    else if (typeInfo?.id === 'state') state = buildStateGraph(lines, headerIndex)
-    else if (typeInfo?.id === 'class') classGraph = buildClassGraph(lines, headerIndex)
-    else if (typeInfo?.id === 'er') er = buildErGraph(lines, headerIndex)
-    else if (typeInfo?.id === 'pie') pie = buildPieGraph(lines, headerIndex)
-    else if (typeInfo?.id === 'gantt') gantt = buildGanttGraph(lines, headerIndex)
-    else if (typeInfo && LINE_ITEM_CONFIGS[typeInfo.id]) lineItems = buildLineItemsGraph(lines, headerIndex, typeInfo.id)
-  } catch {
-    // a failed projection degrades that diagram to render-only
+  const result: ParseResult = {
+    code, lines, headerIndex, typeInfo: null,
+    flowchart: null, sequence: null, state: null, classGraph: null, er: null, pie: null, gantt: null, lineItems: null, json: null,
   }
-  return { code, lines, headerIndex, typeInfo, flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, json }
+  project(result, diagrams)
+  return result
 }
 
 export interface OpResult extends CompiledOp {
@@ -90,7 +83,9 @@ function rowIds(result: ParseResult) {
 }
 
 function restoreRows(result: ParseResult, ids: string[]) {
-  rows(result).forEach((row, i) => { row.entityId = ids[i] })
+  rows(result).forEach((row, i) => {
+    if (ids[i] !== undefined) row.entityId = ids[i]
+  })
 }
 
 export interface Transaction {
@@ -105,6 +100,7 @@ export interface Transaction {
   selectionAfter: string[]
   time: number
   moved?: boolean
+  unprojectedType?: string
 }
 
 export interface ChangeEvent {
@@ -124,6 +120,7 @@ export interface SelectionEvent {
 
 type EventMap = {
   external: string
+  prepared: ParseResult
   historyChange: { canUndo: boolean; canRedo: boolean }
   change: ChangeEvent
   selectionChange: SelectionEvent
@@ -168,7 +165,7 @@ export interface EditorOptions {
  * Headless bidirectional Mermaid editor.
  * Text is the single source of truth; every mutation funnels through text edits.
  */
-export class MermaidWysiwygEditor {
+export class DiagramEditor {
   private editVersion = 0
   private drafting = false
   private nextRow: number
@@ -187,6 +184,7 @@ export class MermaidWysiwygEditor {
   private readonly isolated: unknown[] = []
   private listeners: { [K in keyof EventMap]: Set<Listener<EventMap[K]>> } = {
     external: new Set(),
+    prepared: new Set(),
     historyChange: new Set(),
     change: new Set(),
     selectionChange: new Set(),
@@ -195,11 +193,43 @@ export class MermaidWysiwygEditor {
   private coalesceMs: number
   private _diagnostics: Diagnostic[] = []
 
-  constructor(options: EditorOptions = {}) {
+  private readonly diagrams = new Map<string, Diagram>()
+
+  constructor(options: EditorOptions, diagrams: Iterable<Diagram>, private readonly loadDiagram?: DiagramLoader) {
+    for (const diagram of diagrams) this.diagrams.set(diagram.id, diagram)
     this._code = options.code ?? 'flowchart TD\n  A[Start] --> B[End]'
     this.coalesceMs = options.coalesceMs ?? 750
-    this._result = parse(this._code)
+    this._result = this.parse(this._code)
     this.nextRow = this._result.lines.length
+  }
+
+  get diagram() {
+    const type = this._result.typeInfo
+    return type ? this.diagrams.get(type.id) : undefined
+  }
+
+  async prepare(): Promise<boolean> {
+    const type = this._result.typeInfo
+    if (!type) return false
+    if (this.diagrams.has(type.id)) return type.capability === 'edit'
+    const pending = this.loadDiagram?.(type.id)
+    if (!pending) return false
+    const diagram = await pending
+    if (type.id !== this._result.typeInfo?.id) return false
+    if (!this.diagrams.has(type.id)) {
+      this.diagrams.set(type.id, diagram)
+      project(this._result, this.diagrams)
+      this.isolateListeners(() => this.emit('prepared', this._result))
+    }
+    return this._result.typeInfo?.id === type.id && this._result.typeInfo.capability === 'edit'
+  }
+
+  private parse(code: string): ParseResult {
+    return parseWith(code, this.diagrams)
+  }
+
+  fork(code: string) {
+    return new DiagramEditor({ code }, this.diagrams.values())
   }
 
   get code(): string {
@@ -313,8 +343,14 @@ export class MermaidWysiwygEditor {
     }
   }
 
+  private needsRemap(step: Transaction) {
+    return step.moved || (step.unprojectedType !== undefined && step.unprojectedType === this.diagram?.id)
+  }
+
   private travel(step: Transaction, back: boolean) {
-    for (const other of [...this.undoStack, ...this.redoStack]) if (!('order' in other)) other.moved = true
+    if (step.moved) {
+      for (const other of [...this.undoStack, ...this.redoStack]) if (!('order' in other)) other.moved = true
+    }
     const edits = back ? step.inverse : step.edits
     const { text } = applyEdits(this._code, edits)
     const before = this._result
@@ -407,12 +443,12 @@ export class MermaidWysiwygEditor {
     const { text, inverse } = applyEdits(this._code, edits)
     const before = this._result
     if (text === this._code) {
-      return !op || matchesLabel(op, before, { edits, created }) ? identity(before) : null
+      return !op || this.diagram?.matchesLabel(op, before, { edits, created }) ? identity(before) : null
     }
     if (op && writesEntityInFormula(this._code, text)) return null
     const nextRow = this.nextRow
     const { result, idRemap } = options.prepared ?? this.reparse(text, edits, created, op)
-    if (op && !matchesLabel(op, result, { edits, created })) {
+    if (op && !this.diagram?.matchesLabel(op, result, { edits, created })) {
       this.nextRow = nextRow
       return null
     }
@@ -428,6 +464,7 @@ export class MermaidWysiwygEditor {
     if (outside) this.moveHistory(before.code, edits)
     else this.undoStack.push({
       idChanges: changedIds(idRemap),
+      unprojectedType: before.typeInfo && !this.diagrams.has(before.typeInfo.id) ? before.typeInfo.id : undefined,
       sourceReplaced: replaced,
       rowsBefore: rowIds(before),
       rowsAfter: rowIds(result),
@@ -514,8 +551,8 @@ export class MermaidWysiwygEditor {
 
   private reparse(text: string, edits: TextEdit[], created?: string[], op?: EditorOp) {
     const before = this._result
-    const result = parse(text)
-    if (result.typeInfo?.id !== before.typeInfo?.id) {
+    const result = this.parse(text)
+    if (!this.diagram || result.typeInfo?.id !== before.typeInfo?.id) {
       this.nextRow = Math.max(this.nextRow, result.lines.length)
       return { result, idRemap: remap(before, result, edits, op, created) }
     }
@@ -570,18 +607,18 @@ export class MermaidWysiwygEditor {
   }
 
   private revert(txn: Transaction, then?: Transaction) {
-    if (txn.moved) return this.travel(txn, true)
+    if (this.needsRemap(txn)) return this.travel(txn, true)
     this.editVersion++
     // txn.inverse maps after→before; txn.edits stays valid for redo once we're back at "before"
     const after = this._result
     const { text: opening } = applyEdits(this._code, txn.inverse)
     const text = then ? applyEdits(opening, then.edits).text : opening
     const edits = then ? composeEdits(this._code, text, [txn.inverse, then.edits]) : txn.inverse
-    const openingResult = parse(opening)
+    const openingResult = this.parse(opening)
     restoreRows(openingResult, txn.rowsBefore)
     const back = invert(after, compose(identity(openingResult), txn.idChanges))
     this._code = text
-    this._result = then ? parse(text) : openingResult
+    this._result = then ? this.parse(text) : openingResult
     if (then) restoreRows(this._result, then.rowsAfter)
     const idRemap = then ? compose(back, then.idChanges) : back
     this._selection = (then ? then.selectionAfter : txn.selectionBefore).filter((id) => this.entityExists(id))
@@ -604,7 +641,7 @@ export class MermaidWysiwygEditor {
         this.notifyHistory()
       }
     }
-    if (txn.moved) {
+    if (this.needsRemap(txn)) {
       txn.inverse = applyEdits(this._code, txn.edits).inverse
       this.undoStack.push(txn)
       this.travel(txn, false)
@@ -615,7 +652,7 @@ export class MermaidWysiwygEditor {
     const { text } = applyEdits(this._code, txn.edits)
     this.undoStack.push(txn)
     this._code = text
-    this._result = parse(text)
+    this._result = this.parse(text)
     restoreRows(this._result, txn.rowsAfter)
     this._selection = txn.selectionAfter.filter((id) => this.entityExists(id))
     this.emit('change', { code: text, edits: txn.edits, origin: 'history', result: this._result, idRemap, sourceReplaced: txn.sourceReplaced })
@@ -625,38 +662,7 @@ export class MermaidWysiwygEditor {
 
   /** Dispatch a semantic op (flowchart, sequence, or state). Returns created entity ids. */
   dispatch(op: EditorOp, origin: Origin = 'canvas'): OpResult | null {
-    const { flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, lines } = this._result
-    let compiled: CompiledOp | null = null
-    if (op.type === 'json.setScalar' || op.type === 'json.addProperty') {
-      const node = this._result.json?.nodes.find(node => node.path === op.path)
-      const edits = node && (op.type === 'json.setScalar' ? editJsonScalar(this._code, node, op.value) : addJsonProperty(this._code, node, op.key, op.value))
-      const part = op.type === 'json.addProperty' ? jsonKeyPath(op.path, op.key) : ''
-      compiled = edits ? { edits, ...(part ? { created: [`json:${part}`] } : {}) } : null
-    } else if (op.type.startsWith('seq.')) {
-      if (!sequence) return null
-      compiled = compileSequenceOp({ code: this._code, lines, graph: sequence }, op as SequenceOp)
-    } else if (op.type.startsWith('st.')) {
-      if (!state) return null
-      compiled = compileStateOp({ code: this._code, lines, graph: state }, op as StateOp)
-    } else if (op.type.startsWith('cl.')) {
-      if (!classGraph) return null
-      compiled = compileClassOp({ code: this._code, lines, graph: classGraph }, op as ClassOp)
-    } else if (op.type.startsWith('er.')) {
-      if (!er) return null
-      compiled = compileErOp({ code: this._code, lines, graph: er }, op as ErOp)
-    } else if (op.type.startsWith('pie.')) {
-      if (!pie) return null
-      compiled = compilePieOp({ code: this._code, lines, graph: pie }, op as PieOp)
-    } else if (op.type.startsWith('gantt.')) {
-      if (!gantt) return null
-      compiled = compileGanttOp({ code: this._code, lines, graph: gantt }, op as GanttOp)
-    } else if (op.type.startsWith('li.')) {
-      if (!lineItems) return null
-      compiled = compileLineItemOp({ code: this._code, lines, graph: lineItems }, op as LineItemOp)
-    } else {
-      if (!flowchart) return null
-      compiled = compileFlowchartOp({ code: this._code, lines, graph: flowchart }, op as FlowchartOp)
-    }
+    const compiled = this.diagram?.compile(this._result, op)
     if (!compiled) return null
     const edits = compiled.edits.flatMap(({ start, end, text }) => {
       const change = diffText(this._code.slice(start, end), text)
@@ -723,7 +729,7 @@ export class MermaidWysiwygEditor {
   }
 
   private draft() {
-    const ed = new MermaidWysiwygEditor({ code: this.code })
+    const ed = this.fork(this.code)
     restoreRows(ed.result, rowIds(this.result))
     ed.nextRow = this.nextRow
     ed._selection = [...this.selection]
@@ -731,7 +737,7 @@ export class MermaidWysiwygEditor {
     return ed
   }
 
-  private publish(ed: MermaidWysiwygEditor, origin: Origin, created?: string[]): OpResult {
+  private publish(ed: DiagramEditor, origin: Origin, created?: string[]): OpResult {
     if (this.code === ed.code) return { edits: [], idRemap: identity(this.result) }
     const edits = composeEdits(this.code, ed.code, ed.undoStack.map(txn => txn.edits))
     this.nextRow = ed.nextRow
@@ -809,7 +815,11 @@ export class MermaidWysiwygEditor {
   }
 
   previewDelete(entityIds: readonly string[]): string | null {
-    return this.previewDeletion(entityIds)?.code ?? null
+    return this.previewDeleteResult(entityIds)?.code ?? null
+  }
+
+  previewDeleteResult(entityIds: readonly string[]): ParseResult | null {
+    return this.previewDeletion(entityIds)?.result ?? null
   }
 
   canDeleteEntities(entityIds: readonly string[]): boolean {
@@ -876,35 +886,11 @@ export class MermaidWysiwygEditor {
   }
 
   entityRanges(id: string): Span[] {
-    if (id.startsWith('json:')) {
-      const node = this._result.json?.nodes.find(node => node.path === id.slice(5))
-      return node ? [{ start: node.start, end: node.end }] : []
-    }
-    const { flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, lines } = this._result
-    if (flowchart) return entitySpans(flowchart, lines, id)
-    if (sequence) return sequenceEntitySpans(sequence, lines, id)
-    if (state) return stateEntitySpans(state, lines, id)
-    if (classGraph) return classEntitySpans(classGraph, lines, id)
-    if (er) return erEntitySpans(er, lines, id)
-    if (pie) return pieEntitySpans(pie, lines, id)
-    if (gantt) return ganttEntitySpans(gantt, lines, id)
-    if (lineItems) return lineItemSpans(lineItems, lines, id)
-    return []
+    return this.diagram?.spans(this._result, id) ?? []
   }
 
   /** Entity at a text offset (for code-cursor → canvas selection sync). */
   entityAt(offset: number): string | null {
-    const node = this._result.json?.nodes.filter(node => offset >= node.start && offset < node.end).at(-1)
-    if (node) return `json:${node.path}`
-    const { flowchart, sequence, state, classGraph, er, pie, gantt, lineItems, lines } = this._result
-    if (flowchart) return entityAtOffset(flowchart, offset)
-    if (sequence) return sequenceEntityAt(sequence, lines, offset)
-    if (state) return stateEntityAt(state, lines, offset)
-    if (classGraph) return classEntityAt(classGraph, lines, offset)
-    if (er) return erEntityAt(er, lines, offset)
-    if (pie) return pieEntityAt(pie, lines, offset)
-    if (gantt) return ganttEntityAt(gantt, lines, offset)
-    if (lineItems) return lineItemAt(lineItems, lines, offset)
-    return null
+    return this.diagram?.at(this._result, offset) ?? null
   }
 }

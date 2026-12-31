@@ -46,6 +46,7 @@ async function mount(content: string, { extensions = [StarterKit], contentType, 
     content,
     ...(contentType ? { contentType } : {}),
   })
+  await vi.dynamicImportSettled()
   await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
   return { editor, element }
 }
@@ -181,6 +182,7 @@ describe('Mermaid extension for Tiptap', () => {
     const { editor, element } = await mount(`<pre><code class="language-text">${CHART}</code></pre>`)
     expect(element.querySelector('.visimer-mermaid')).toBeNull()
     editor.commands.updateAttributes('codeBlock', { language: 'mermaid' })
+    await vi.dynamicImportSettled()
     await vi.advanceTimersByTimeAsync(RENDER_SETTLE_MS)
     expect(canvasLabel(element, 'node:A').textContent).toBe('Start')
     editor.commands.updateAttributes('codeBlock', { language: 'text' })

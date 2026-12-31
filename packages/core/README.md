@@ -14,6 +14,18 @@ editor.code // 'flowchart TD\n  A[Start] --> B'
 editor.undo()
 ```
 
+The root import includes all editing engines. To include just the engines you need, import `DiagramEditor` from `@visimer/core/base` and select modules under `@visimer/core/diagrams/*`:
+
+```ts
+import { DiagramEditor } from '@visimer/core/base'
+import { flowchart } from '@visimer/core/diagrams/flowchart'
+import { sequence } from '@visimer/core/diagrams/sequence'
+
+const editor = new DiagramEditor({ code: 'flowchart LR\n  A --> B' }, [flowchart, sequence])
+```
+
+Other modules are `class` (exports `classDiagram`), `er`, `gantt`, `json`, `pie`, `state` and `lineItems` (named exports such as `mindmap` and `timeline`). Unselected types have no graph. For a browser canvas, use `createEditor` from `@visimer/dom` for automatic loading or `@visimer/dom/slim` for explicit selection.
+
 The headless editor is synchronous. With a canvas attached, use the same
 `undo()` and `redo()` methods. Undo can cancel a submitted edit before it
 changes the source. The optional `historyChange` event reports
@@ -32,8 +44,10 @@ The canvas also publishes with `{ unchecked: true }` when it must write before
 its check finishes, then calls `confirm`; until then, Undo treats the write as
 pending and Redo resubmits it for validation. A listener that throws no longer
 keeps the other listeners from hearing an event; a call from your own code
-still throws its error. The canvas runs its writes in `isolateListeners`, where
-the error is thrown again from a microtask instead, so the canvas carries on.
+still throws its error. Canvas writes and the asynchronous `prepared` event
+use `isolateListeners`, which rethrows listener errors from a microtask. A
+`prepared` listener's error is not a failed module import and does not reject
+`prepare()`. The event fires once per newly loaded type, not on every type switch.
 Hosts using `@visimer/dom` do not register writes themselves.
 
 ## Bring your own code editor

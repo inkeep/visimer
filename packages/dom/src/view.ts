@@ -1,29 +1,20 @@
+import { CanvasEditor, type CanvasDiagram } from './diagram'
 import { DiagramOverview } from './overview'
-import { requestJsonProperty } from './json-property'
-import {
-  certainIds,
-  edgeAnimationFor,
-  type MermaidWysiwygEditor,
-  MESSAGE_OPS,
-  PARTICIPANT_TYPES,
-  type Diagnostic,
-  type EdgeAnimation,
-  type EdgeArrow,
-  type EdgeLine,
-  type EditSession,
-  type EditorOp,
-  type ErAttributeCell,
-  type FlowCurve,
-  type IdRemap,
-  type MessageOp,
-  type OpResult,
-  type ParseResult,
-  type ParticipantType,
-  type SequenceGraph,
-  type ShapeId,
-  type TextEdit,
-  applyEdits,
-  mapOffset,
+import { certainIds, applyEdits, mapOffset } from '@visimer/core/base'
+import type {
+  MermaidWysiwygEditor,
+  Diagnostic,
+  EdgeArrow,
+  EdgeLine,
+  EditSession,
+  EditorOp,
+  ErAttributeCell,
+  IdRemap,
+  OpResult,
+  ParseResult,
+  SequenceGraph,
+  ShapeId,
+  TextEdit,
 } from '@visimer/core'
 import { markHatching, type Correlation, type SequenceCorrelation } from './correlate'
 import {
@@ -34,8 +25,6 @@ import {
   Popover,
   POPOVER_CSS,
   type PopoverAction,
-  type PopoverPanelItem,
-  type PopoverPanelSection,
 } from './popover'
 import { ICONS } from './icons'
 import { mermaidAdapter, validateSource, type RendererAdapter } from './renderer'
@@ -61,88 +50,6 @@ import { alreadyApplied, applyEdit, remapSelection, type CanvasEdit } from './ca
 interface RowTarget {
   line: number
   read(result: ParseResult, line: number): string | null
-}
-
-/** default swatches offered in the color panels (works on light and dark themes) */
-export const COLOR_PALETTE = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#6366f1', '#d946ef', '#64748b']
-
-// ---------- edge popover previews + read-back helpers ----------
-
-/** SVG preview of the arrow-head combination for the Arrow picker cells. */
-function arrowHeadSvg(line: EdgeLine, start: EdgeArrow, end: EdgeArrow): string {
-  const dash = line === 'dotted' ? 'stroke-dasharray="2 2"' : line === 'invisible' ? 'stroke-dasharray="1 3" opacity="0.5"' : ''
-  const w = line === 'thick' ? '2.5' : '1.5'
-  const x1 = start === 'open' ? 4 : 8
-  const x2 = end === 'open' ? 28 : 24
-  const headStart = arrowHeadMark(start, 'start')
-  const headEnd = arrowHeadMark(end, 'end')
-  return `<svg viewBox="0 0 32 16" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">
-    <line x1="${x1}" x2="${x2}" y1="8" y2="8" ${dash} />
-    ${headStart}${headEnd}
-  </svg>`
-}
-
-/** Inline mark for one end of an arrow preview. `side` selects orientation. */
-function arrowHeadMark(kind: EdgeArrow, side: 'start' | 'end'): string {
-  if (kind === 'open') return ''
-  if (kind === 'circle') {
-    const cx = side === 'start' ? 4 : 28
-    return `<circle cx="${cx}" cy="8" r="2" fill="currentColor" stroke="none" />`
-  }
-  if (kind === 'cross') {
-    const cx = side === 'start' ? 4 : 28
-    return `<path d="M${cx - 2},6 L${cx + 2},10 M${cx - 2},10 L${cx + 2},6" />`
-  }
-  // filled triangle for `arrow`
-  if (side === 'start') return `<path d="M8,4 L2,8 L8,12 Z" fill="currentColor" stroke="none" />`
-  return `<path d="M24,4 L30,8 L24,12 Z" fill="currentColor" stroke="none" />`
-}
-
-/** SVG preview of a stroke style — no arrow heads, wide enough to see dash. */
-function strokeSvg(line: EdgeLine): string {
-  const dash = line === 'dotted' ? 'stroke-dasharray="3 3"' : line === 'invisible' ? 'stroke-dasharray="1 3" opacity="0.35"' : ''
-  const w = line === 'thick' ? '3' : '1.5'
-  return `<svg viewBox="0 0 32 16" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round">
-    <line x1="4" x2="28" y1="8" y2="8" ${dash} />
-  </svg>`
-}
-
-function curveSvg(curve: FlowCurve): string {
-  const path = {
-    linear: 'M3,16 L29,4',
-    rounded: 'M3,16 H12 Q16,16 16,12 V8 Q16,4 20,4 H29',
-    step: 'M3,16 H16 V4 H29',
-    natural: 'M3,16 Q16,-7 29,16',
-    basis: 'M3,16 C16,16 16,4 29,4',
-  }[curve]
-  return `<svg viewBox="0 0 32 20" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
-    <path d="${path}" />
-  </svg>`
-}
-
-/** SVG preview for the animation-speed picker; `none` gets a slashed circle. */
-function animSvg(v: EdgeAnimation): string {
-  if (v === 'none') {
-    return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-      <circle cx="12" cy="12" r="9" /><line x1="6" x2="18" y1="18" y2="6" />
-    </svg>`
-  }
-  // filled arc suggesting motion; `fast` fills more of the circle
-  const arc = v === 'fast' ? 'M12,3 A9,9 0 0,1 12,21 A9,9 0 0,1 6,5' : 'M12,3 A9,9 0 0,1 20,17'
-  return `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-    <circle cx="12" cy="12" r="9" opacity="0.35" /><path d="${arc}" />
-  </svg>`
-}
-
-function readFlowCurve(value: unknown, modern: boolean): FlowCurve | null {
-  if (value === 'linear' || value === 'step' || value === 'rounded') return value
-  if (value === 'stepBefore' || value === 'stepAfter') return 'step'
-  if (modern) {
-    if (typeof value !== 'string' || !/^(basis|natural|bumpX|bumpY|cardinal|catmullRom|monotoneX|monotoneY)$/.test(value)) return 'rounded'
-    return 'basis'
-  }
-  if (value === 'natural') return 'natural'
-  return value == null || value === 'basis' ? 'basis' : null
 }
 
 function injectAnimationKeyframes(svg: SVGElement): void {
@@ -215,13 +122,6 @@ type LabelSubmission = {
   since?: number
   cancels?: number
   interrupted?: boolean
-}
-
-const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
-  treeview: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
-  mindmap: { childOf: 'Add child (Tab)', after: 'Add sibling (Shift+Enter)' },
-  kanban: { childOf: 'Add card', after: 'Add card below' },
-  timeline: { after: 'Add event' },
 }
 
 const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
@@ -433,6 +333,7 @@ function liveLabelTarget(target: Element, owner?: Element, editedSibling = false
 }
 
 const DRAWN_DIFFERENTLY = 'This label is drawn differently from its source. Edit it in the diagram source instead.'
+const EDITOR_UNAVAILABLE = 'Editing is unavailable. Reload the page to try again.'
 
 function drawnLabel(anchor: Element) {
   if (anchor instanceof HTMLElement || anchor.matches('text')) return wholeLabel(anchor)
@@ -895,7 +796,8 @@ function placeCaretAt(root: Element, offset: number, extend = false) {
  * Renders through mermaid itself (full fidelity) and overlays interaction:
  * click-select, drag-to-connect, double-click inline label editing.
  */
-export class MermaidCanvasView {
+export class CanvasView {
+  private activeDiagram?: CanvasDiagram
   readonly editor: MermaidWysiwygEditor
   readonly container: HTMLElement
   private readonly mermaid?: MermaidLike
@@ -1038,6 +940,7 @@ export class MermaidCanvasView {
   private waiting: WaitingLabel | null = null
   private codeSeen = ''
   private lastError: { code: string; diagnostics: Diagnostic[] } | null = null
+  private editingUnavailable = false
   /** a render was requested while an in-place edit was typing; applied on finish */
   private renderHeldByEdit = false
   private overlayLive: { history: EditSession | null; stop: () => void; write: () => void } | null = null
@@ -1069,7 +972,9 @@ export class MermaidCanvasView {
   private awaitingFonts = false
   private destroyed = false
 
-  constructor(options: ViewOptions | RendererViewOptions) {
+  constructor(options: ViewOptions | RendererViewOptions,
+    private readonly lookup?: (id: string) => CanvasDiagram | Promise<CanvasDiagram> | undefined,
+  ) {
     if (Boolean(options.mermaid) === Boolean(options.renderer)) {
       throw new Error('MermaidCanvasView: pass exactly one of `mermaid` or `renderer`')
     }
@@ -1139,6 +1044,9 @@ export class MermaidCanvasView {
     this.resultSeen = this.editor.result
     this.disposers.push(
       () => document.removeEventListener('focusin', trackFocus, true),
+      this.editor.on('prepared', () => {
+        if (this.editingUnavailable && !this.rendering) void this.render()
+      }),
       this.editor.on('external', code => {
         if (this.press?.editing) this.cancelPress()
         if (code === this.editor.code) {
@@ -1390,7 +1298,7 @@ export class MermaidCanvasView {
       drawing: this.settledDrawing,
       shown: () => this.svg && this.lastRenderedCode && !this.chartPreviewCode && !this.overlayPreview && !this.drawingReplaced
         ? { code: this.lastRenderedCode, svg: this.svg } : null,
-      writable: () => !this.destroyed && !this.readOnly,
+      writable: () => !this.destroyed && !this.readOnly && !this.editingUnavailable,
       discardDraft: () => this.discardDraft(),
       lost: name => this.announceDiscard(name),
       undrawable: name => this.announce('Kept the edit to ' + name + ', but it cannot be applied safely. Fix it in the diagram source.'),
@@ -1469,6 +1377,7 @@ export class MermaidCanvasView {
     this.closeJsonPrompt?.()
     const lost = readOnly ? this.externalLoss() : null
     this.readOnly = readOnly
+    if (this.editingUnavailable) this.setActionStatus('')
     this.container.classList.toggle('mw-readonly', readOnly)
     if (readOnly) {
       this.cancelPress()
@@ -1480,6 +1389,7 @@ export class MermaidCanvasView {
     this.clearLifelineUi()
     this.updatePopover()
     if (lost) this.announceDiscard(lost)
+    if (!readOnly && this.editingUnavailable) void this.render()
   }
 
   /** Replace the interaction hooks (bindings re-apply this when props change). */
@@ -2168,6 +2078,17 @@ export class MermaidCanvasView {
     this.emit('render', { ok: true })
   }
 
+  private editingSupport() {
+    const editor = this.editor
+    if (editor instanceof CanvasEditor) return editor.drawing ?? editor.prepare().then(() => editor.drawing)
+    const type = editor.result.typeInfo
+    if (!type) return
+    if (this.activeDiagram?.engine.id === type.id) return this.activeDiagram
+    const support = this.lookup?.(type.id)
+    if (!support || editor.diagram) return support
+    return Promise.all([editor.prepare(), support]).then(([prepared, diagram]) => prepared ? diagram : undefined)
+  }
+
   private async draw(): Promise<void> {
     if (this.destroyed || this.tearingDown) return
     if (this.renderTimer) {
@@ -2197,7 +2118,7 @@ export class MermaidCanvasView {
       this.drawnSuccessfully(code, this.chartWarnings)
       return
     }
-    if (code === this.lastRenderedCode && !this.guessedIds.size) {
+    if (code === this.lastRenderedCode && !this.guessedIds.size && !this.editingUnavailable) {
       this.removingEntities = false
       this.pressHistory.unchanged()
       if (this.drawingReplaced || this.changingIds.size) {
@@ -2218,10 +2139,14 @@ export class MermaidCanvasView {
     }
     this.validationSeq++
     try {
+      const support = this.editingSupport()
+      const loading = support instanceof Promise ? support.catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error)
+        return { message: 'Editing support could not be loaded: ' + reason }
+      }) : support
       const [diagram, block] = await longestBlock(() => this.renderer.render(code))
+      if (seq !== this.renderSeq || this.destroyed || code !== this.editor.code) return
       this.previewCost = block
-      if (seq !== this.renderSeq || this.destroyed) return
-      if (code !== this.editor.code) return
       // an in-place edit may have kept typing since the live commit this render
       // came from — snapshot the label's real text and caret before the swap
       // destroys them, then reinject below so no keystroke is lost
@@ -2246,23 +2171,35 @@ export class MermaidCanvasView {
       this.chartPreviewCode = null
       this.removingEntities = false
       this.releaseWaiting()
-      if (!this.drawingReplaced) this.pressHistory.capture(this.svg, code, this.overlayHost, this.popover.activeOwner)
+      const interactive = this.activeDiagram ? this.svg : null
+      if (!this.drawingReplaced) this.pressHistory.capture(interactive, code, this.overlayHost, this.popover.activeOwner)
       const inserted = insertDiagram(this.svgHost, diagram, this.renderer)
       if (!inserted) throw new Error('The renderer returned no SVG')
       this.svg = inserted
+      this.activeDiagram = undefined
+      this.lastError = null
+      this.errorBadge.style.display = 'none'
+      if (!midFlightSession && !this.inlineInput) this.takeBackPan()
+      if (this.panZoomEnabled) this.prepareSvgForPanZoom()
+      else inserted.style.maxWidth = '100%'
+      if (this.renderer.id === 'mermaid') injectAnimationKeyframes(inserted)
+      this.remeasureWhenFontsSettle()
+      const renderedWarnings = this.renderer.id === 'mermaid' ? warnings(code, diagram) : []
+      const reported = this.readOnly && loading instanceof Promise
+      if (loading instanceof Promise) this.lastRenderedCode = ''
+      if (reported) this.drawnSuccessfully(code, renderedWarnings)
+      const loaded = loading instanceof Promise ? await loading : loading
+      if (seq !== this.renderSeq || this.destroyed || code !== this.editor.code) return
+      this.activeDiagram = this.editor instanceof CanvasEditor ? this.editor.drawing : loaded && 'engine' in loaded ? loaded : undefined
+      const warning = !this.activeDiagram && loaded && 'message' in loaded ? loaded.message : undefined
+      this.editingUnavailable = !!warning
       this.lastRenderedCode = code
       this.drawingReplaced = false
       this.changingIds.clear()
       this.guessedIds.clear()
-      this.lastError = null
-      this.errorBadge.style.display = 'none'
       if (this.svg) {
-        if (!midFlightSession && !this.inlineInput) this.takeBackPan()
-        if (this.panZoomEnabled) this.prepareSvgForPanZoom()
-        else this.svg.style.maxWidth = '100%'
-        if (this.renderer.id === 'mermaid') injectAnimationKeyframes(this.svg)
         this.bindSvg()
-        this.writes.drew(this, code, this.svg)
+        this.writes.drew(this, code, this.svg, this.activeDiagram)
         const reveal = this.pendingReveal
         this.pendingReveal = null
         if (reveal && reveal.code === code && reveal.camera === this.cameraRevision && !midFlightSession) {
@@ -2284,8 +2221,13 @@ export class MermaidCanvasView {
           }
         }
       }
-      this.drawnSuccessfully(code, this.renderer.id === 'mermaid' ? warnings(code, diagram) : [])
-      this.remeasureWhenFontsSettle()
+      if (warning) {
+        const diagnostic: Diagnostic = { message: warning, span: null, severity: 'warning', source: 'core' }
+        renderedWarnings.push(diagnostic)
+        if (reported) publishDiagnostics(this.editor, this.published, [...this.published, diagnostic])
+      }
+      if (warning || this.actionStatus.textContent === EDITOR_UNAVAILABLE) this.setActionStatus('')
+      if (!reported) this.drawnSuccessfully(code, renderedWarnings)
       if (this.activeInPlaceSession()) {
         this.resumeInPlaceSession(liveEdit)
       } else if (this.pendingEditEntity) {
@@ -2348,7 +2290,7 @@ export class MermaidCanvasView {
     const svg = this.svg
     if (!svg) return
     const { sequence } = parsed
-    this.correlation = correlateDiagram(svg, parsed, this.renderer)
+    this.correlation = correlateDiagram(svg, parsed, this.renderer, this.activeDiagram)
     markHatching(svg)
     this.seqCorrelation = sequence ? this.correlateSequence(svg, sequence) : null
     this.overview?.invalidate()
@@ -2406,8 +2348,8 @@ export class MermaidCanvasView {
   }
 
   private correlateSequence(svg: SVGSVGElement, sequence: SequenceGraph) {
-    const correlation = correlateEvents(svg, sequence, this.renderer)
-    this.lifelines.set(svg, correlation.lifelines)
+    const correlation = correlateEvents(svg, sequence, this.renderer, this.activeDiagram)
+    if (correlation) this.lifelines.set(svg, correlation.lifelines)
     return correlation
   }
 
@@ -3882,8 +3824,8 @@ export class MermaidCanvasView {
         ? [...fresh.querySelectorAll(`[data-ast="${CSS.escape(identity)}"]`)].find(el => drawnParts(el).length) ?? null
         : null
       if (!owner) {
-        const correlation = correlateDiagram(fresh, parsed, this.renderer)
-        if (parsed.sequence) correlateEvents(fresh, parsed.sequence, this.renderer)
+        const correlation = correlateDiagram(fresh, parsed, this.renderer, this.activeDiagram)
+        if (parsed.sequence) correlateEvents(fresh, parsed.sequence, this.renderer, this.activeDiagram)
         owner = correlation?.edgeLabels.get(entityId) ?? correlation?.nodes.get(entityId) ??
           fresh.querySelector(`[data-mw-entity="${CSS.escape(entityId)}"]`)
       }
@@ -4846,7 +4788,7 @@ export class MermaidCanvasView {
       clearTimeout(this.noticeTimer)
       this.noticeTimer = null
     }
-    this.actionStatus.textContent = message
+    this.actionStatus.textContent = message || (this.editingUnavailable && !this.readOnly ? EDITOR_UNAVAILABLE : '')
   }
 
   private announceQueuedDiscard(typed: string, reason = 'the diagram changed while it was waiting.') {
@@ -5460,19 +5402,7 @@ export class MermaidCanvasView {
     this.popover.show(target, actions, id, obstacles)
   }
 
-  private colorSection(title: string, onPick: (value: string | null) => void): PopoverPanelSection {
-    return {
-      title,
-      columns: 5,
-      items: [
-        ...COLOR_PALETTE.map((c) => ({ swatch: c, title: `${title}: ${c}`, onClick: () => onPick(c) })),
-        { swatch: 'none', title: `${title}: default`, onClick: () => onPick(null) },
-      ],
-    }
-  }
-
   private actionsFor(id: string): PopoverAction[] {
-    const { flowchart, sequence } = this.editor.result
     const del: PopoverAction = {
       icon: ICONS.trash,
       title: 'Delete',
@@ -5482,589 +5412,32 @@ export class MermaidCanvasView {
     }
     const rename: PopoverAction = { icon: ICONS.pencil, title: 'Edit text', onClick: () => this.editEntityLabel(id) }
 
-    if (flowchart && id.startsWith('node:')) {
-      const node = flowchart.nodeById.get(id.slice(5))
-      if (!node) return []
-      const shapes: Array<{ s: ShapeId; g: string; t: string }> = [
-        { s: 'rect', g: '▭', t: 'Rectangle' },
-        { s: 'round', g: '▢', t: 'Rounded' },
-        { s: 'stadium', g: '⬭', t: 'Stadium' },
-        { s: 'diamond', g: '◇', t: 'Diamond' },
-        { s: 'hexagon', g: '⬡', t: 'Hexagon' },
-        { s: 'circle', g: '◯', t: 'Circle' },
-        { s: 'cylinder', g: '⛁', t: 'Cylinder' },
-        { s: 'subroutine', g: '⧉', t: 'Subroutine' },
-      ]
-      return [
-        {
-          icon: ICONS.shapes,
-          title: 'Node shape',
-          panel: {
-            title: 'Node shape',
-            items: shapes.map((sh) => ({
-              glyph: sh.g,
-              title: sh.t,
-              selected: node.shape === sh.s,
-              onClick: () => this.dispatch({ type: 'setNodeShape', id: node.id, shape: sh.s }),
-            })),
-          },
-        },
-        {
-          icon: ICONS.palette,
-          title: 'Colors',
-          panel: {
-            title: 'Colors',
-            sections: (['fill', 'stroke', 'color'] as const).map((prop) =>
-              this.colorSection(prop === 'fill' ? 'Fill' : prop === 'stroke' ? 'Border' : 'Text', (value) =>
-                this.dispatch({ type: 'setNodeColor', id: node.id, prop, value }),
-              ),
-            ),
-          },
-        },
-        ...this.editor.preview({ type: 'addNode', from: node.id }) ? [{
-          icon: ICONS.branchPlus,
-          title: 'Add connected shape',
-          onClick: () => this.addAndType(from => ({ type: 'addNode', from: from.slice('node:'.length), label: 'New node', ...this.defaultEdge })),
-        }] : [],
-        {
-          icon: ICONS.copy,
-          title: 'Duplicate',
-          onClick: () => this.dispatch({ type: 'duplicateNode', id: node.id }),
-        },
-        ...(this.labelTarget(id) ? [rename] : []),
-        del,
-      ]
-    }
-
-    if (flowchart && id.startsWith('subgraph:')) {
-      return [{ icon: ICONS.pencil, title: 'Rename subgraph', onClick: () => this.editEntityLabel(id) }]
-    }
-
-    if (flowchart && id.startsWith('edge:')) {
-      const edge = flowchart.edges.find((e) => e.entityId === id)
-      if (!edge) return []
-      // Mermaid can't render single-headed reverse arrows — its edge parser
-      // requires a `>`/`x`/`o` on the end side whenever the start carries a
-      // head, so `<--` silently becomes `<-->`. Only offer combos mermaid
-      // renders faithfully; `reverseEdge` is the way to flip direction.
-      const arrows: Array<{ start: EdgeArrow; end: EdgeArrow; t: string }> = [
-        { start: 'open', end: 'open', t: 'No arrow' },
-        { start: 'open', end: 'arrow', t: 'Arrow' },
-        { start: 'arrow', end: 'arrow', t: 'Double point' },
-        { start: 'open', end: 'cross', t: 'Cross' },
-        { start: 'cross', end: 'cross', t: 'Double cross' },
-        { start: 'open', end: 'circle', t: 'Dot' },
-        { start: 'circle', end: 'circle', t: 'Double dot' },
-      ]
-      const strokes: Array<{ line: EdgeLine; t: string }> = [
-        { line: 'solid', t: 'Solid' },
-        { line: 'dotted', t: 'Dotted' },
-        { line: 'thick', t: 'Thick' },
-        { line: 'invisible', t: 'Invisible' },
-      ]
-      const modern = this.svg !== null && (renderedMermaidMajor(this.svg) ?? 0) >= 13
-      const pele = this.renderer.id === 'pele'
-      const curves: Array<{ v: FlowCurve; label: string }> = pele
-        ? [{ v: 'basis', label: 'S-curve' }, { v: 'linear', label: 'Linear' }, { v: 'step', label: 'Step' }]
-        : modern
-        ? [{ v: 'rounded', label: 'Rounded' }, { v: 'basis', label: 'S-curve' }, { v: 'linear', label: 'Linear' }, { v: 'step', label: 'Step' }]
-        : [{ v: 'basis', label: 'Basis' }, { v: 'natural', label: 'Natural' }, { v: 'linear', label: 'Linear' }, { v: 'step', label: 'Step' }]
-      const host = this.mermaidConfig.flowchart
-      const hostCurve = host && typeof host === 'object' && 'curve' in host ? host.curve : undefined
-      const configuredCurve = flowchart.curve?.value ?? hostCurve ?? (modern ? this.mermaidConfig.curve : undefined)
-      const currentCurve = pele && configuredCurve === 'natural' ? 'basis' : readFlowCurve(configuredCurve, modern)
-      const curveAction: PopoverAction = {
-        icon: ICONS.spline,
-        title: 'Edge curve (diagram-wide)',
-        panel: {
-          title: 'Edge curve',
-          sections: [{
-            columns: curves.length,
-            items: curves.map(({ v, label }) => ({
-              svg: curveSvg(v),
-              title: label,
-              label,
-              selected: currentCurve === v,
-              onClick: () => this.dispatch({ type: 'setFlowCurve', value: v }),
-            })),
-          }],
-        },
-      }
-      const anims: Array<{ v: EdgeAnimation; t: string; label: string; svg: string }> = [
-        { v: 'none', t: 'No animation', label: 'None', svg: animSvg('none') },
-        { v: 'slow', t: 'Slow flow', label: 'Slow', svg: animSvg('slow') },
-        { v: 'fast', t: 'Fast flow', label: 'Fast', svg: animSvg('fast') },
-      ]
-      const currentAnim = edgeAnimationFor(edge, modern ? 13 : 12)
-      return [
-        {
-          icon: ICONS.arrowRight,
-          title: 'Arrow',
-          panel: {
-            title: 'Arrow',
-            sections: [
-              {
-                columns: 4,
-                items: arrows.map((a) => ({
-                  svg: arrowHeadSvg(edge.seg.line, a.start, a.end),
-                  title: a.t,
-                  selected: edge.seg.arrowStart === a.start && edge.seg.arrowEnd === a.end,
-                  onClick: () =>
-                    this.dispatch({
-                      type: 'setEdgeStyle',
-                      edgeId: id,
-                      arrowStart: a.start,
-                      arrowEnd: a.end,
-                    }),
-                })),
-              },
-            ],
-          },
-        },
-        {
-          icon: ICONS.equal,
-          title: 'Stroke',
-          panel: {
-            title: 'Stroke',
-            sections: [
-              {
-                columns: 4,
-                items: strokes.map((s) => ({
-                  svg: strokeSvg(s.line),
-                  title: s.t,
-                  label: s.t,
-                  selected: edge.seg.line === s.line,
-                  onClick: () => this.dispatch({ type: 'setEdgeStyle', edgeId: id, line: s.line }),
-                })),
-              },
-            ],
-          },
-        },
-        {
-          icon: ICONS.palette,
-          title: 'Edge color',
-          panel: {
-            title: 'Edge color',
-            sections: [this.colorSection('Stroke', (value) => this.dispatch({ type: 'setEdgeColor', edgeId: id, value }))],
-          },
-        },
-        ...(pele ? [] : [{
-          icon: ICONS.circlePlay,
-          title: 'Animate edge',
-          panel: {
-            title: 'Animate edge',
-            sections: [
-              {
-                columns: 3,
-                items: anims.map((a) => ({
-                  svg: a.svg,
-                  title: a.t,
-                  label: a.label,
-                  selected: currentAnim === a.v,
-                  onClick: () => this.dispatch({ type: 'setEdgeAnimation', edgeId: id, value: a.v }),
-                })),
-              },
-            ],
-          },
-        }]),
-        ...(modern || !this.svg?.querySelector('g.edges.edgePaths') ? [curveAction] : []),
-        {
-          icon: ICONS.arrowLeftRight,
-          title: 'Reverse direction',
-          onClick: () => this.dispatch({ type: 'reverseEdge', edgeId: id }),
-        },
-        rename,
-        del,
-      ]
-    }
-
-    if (this.editor.result.state && id.startsWith('note:')) return [rename, del]
-    if (this.editor.result.state && id.startsWith('state:')) {
-      const s = this.editor.result.state.stateById.get(id.slice(6))
-      if (!s) return []
-      if (s.isComposite) return [rename]
-      const types = [
-        { t: 'state', g: '▢' },
-        { t: 'choice', g: '◇' },
-        { t: 'fork', g: '⑃' },
-        { t: 'join', g: '⑂' },
-      ] as const
-      return [
-        {
-          icon: ICONS.square,
-          title: 'State type',
-          panel: {
-            title: 'State type',
-            items: types.map((k) => ({
-              glyph: k.g,
-              title: k.t,
-              selected: (s.stereotype ?? 'state') === k.t,
-              onClick: () => this.dispatch({ type: 'st.setStateType', id: s.id, stype: k.t }),
-            })),
-          },
-        },
-        {
-          icon: ICONS.stickyNote,
-          title: 'Add note',
-          panel: {
-            title: 'Note',
-            items: (['left', 'right'] as const).map((side) => ({
-              glyph: side === 'left' ? '◧' : '◨',
-              title: `Note ${side}`,
-              onClick: () => this.dispatch({ type: 'st.addStateNote', id: s.id, side }),
-            })),
-          },
-        },
-        {
-          icon: ICONS.frame,
-          title: 'Move to composite',
-          onClick: () => this.dispatch({ type: 'st.moveToComposite', id: s.id }),
-        },
-        rename,
-        del,
-      ]
-    }
-    if (this.editor.result.state && id.startsWith('trans:')) {
-      return [
-        {
-          icon: ICONS.arrowLeftRight,
-          title: 'Reverse direction',
-          onClick: () => this.dispatch({ type: 'st.reverseTransition', transId: id }),
-        },
-        rename,
-        del,
-      ]
-    }
-
-    if (this.editor.result.classGraph && id.startsWith('class:')) {
-      const c = this.editor.result.classGraph.classById.get(id.slice(6))
-      if (!c) return []
-      const annotations = ['interface', 'abstract', 'service', 'enumeration'] as const
-      return [
-        {
-          icon: ICONS.listPlus,
-          title: 'Add member',
-          onClick: () => {
-            this.dispatch({ type: 'cl.addMember', id: c.id, text: '+attribute' })
-          },
-        },
-        {
-          icon: ICONS.braces,
-          title: 'Annotation',
-          panel: {
-            title: 'Annotation',
-            items: [
-              ...annotations.map((a) => ({
-                glyph: a,
-                title: `<<${a}>>`,
-                onClick: () => this.dispatch({ type: 'cl.setAnnotation', id: c.id, annotation: a }),
-              })),
-              {
-                glyph: 'none',
-                title: 'Remove annotation',
-                onClick: () => this.dispatch({ type: 'cl.setAnnotation', id: c.id, annotation: null }),
-              },
-            ],
-          },
-        },
-        {
-          icon: ICONS.stickyNote,
-          title: 'Add note',
-          onClick: () => this.dispatch({ type: 'cl.addNoteFor', id: c.id }),
-        },
-        { icon: ICONS.pencil, title: 'Rename class', onClick: () => this.editEntityLabel(id) },
-        del,
-      ]
-    }
-    if (this.editor.result.classGraph && id.startsWith('rel:')) {
-      const r = this.editor.result.classGraph.relations.find((rr) => rr.entityId === id)
-      if (!r) return []
-      const kinds: Array<{ op: string; g: string; t: string }> = [
-        { op: '<|--', g: '◁—', t: 'inheritance' },
-        { op: '*--', g: '◆—', t: 'composition' },
-        { op: 'o--', g: '◇—', t: 'aggregation' },
-        { op: '-->', g: '—▶', t: 'association' },
-        { op: '--', g: '——', t: 'link (solid)' },
-        { op: '..>', g: '⋯▶', t: 'dependency' },
-        { op: '..|>', g: '⋯▷', t: 'realization' },
-        { op: '..', g: '⋯⋯', t: 'link (dashed)' },
-      ]
-      return [
-        {
-          icon: ICONS.arrowRight,
-          title: 'Relation type',
-          panel: {
-            title: 'Relation type',
-            items: kinds.map((k) => ({
-              glyph: k.g,
-              title: k.t,
-              selected: r.stmt.op === k.op,
-              onClick: () =>
-                this.dispatch({ type: 'cl.setRelationType', relId: id, op: k.op as never }),
-            })),
-          },
-        },
-        {
-          icon: ICONS.arrowLeftRight,
-          title: 'Reverse direction',
-          onClick: () => this.dispatch({ type: 'cl.reverseRelation', relId: id }),
-        },
-        {
-          glyph: '1:1',
-          title: 'Cardinality (e.g. 1, 0..1, 1..*, *)',
-          onClick: () => {
-            const anchor = this.entityElement(id)
-            if (!anchor) return
-            this.popover.hide()
-            const current = `${r.stmt.sourceCard ?? ''}:${r.stmt.targetCard ?? ''}`
-            this.openOverlayEditor(anchor, current, (v) => {
-              const [src = '', tgt = '', extra] = v.split(':')
-              if (extra !== undefined) return null
-              return [
-                { type: 'cl.setCardinality', relId: id, side: 'source', value: src.trim() || null },
-                { type: 'cl.setCardinality', relId: id, side: 'target', value: tgt.trim() || null },
-              ]
-            })
-          },
-        },
-        rename,
-        del,
-      ]
-    }
-
-    if (this.editor.result.er && id.startsWith('entity:')) {
-      const e = this.editor.result.er.entityById.get(id.slice(7))
-      if (!e) return []
-      return [
-        {
-          icon: ICONS.listPlus,
-          title: 'Add attribute',
-          onClick: () => this.dispatch({ type: 'er.addAttribute', id: e.id }),
-        },
-        { icon: ICONS.pencil, title: 'Rename entity', onClick: () => this.editEntityLabel(id) },
-        del,
-      ]
-    }
-    if (this.editor.result.er && id.startsWith('erel:')) {
-      const r = this.editor.result.er.relations.find((rr) => rr.entityId === id)
-      if (!r) return []
-      const cards = [
-        { c: 'zero-or-one', g: '0..1' },
-        { c: 'exactly-one', g: '1' },
-        { c: 'zero-or-more', g: '0..*' },
-        { c: 'one-or-more', g: '1..*' },
-      ] as const
-      const endTitle = (side: 'left' | 'right') => side === 'left' ? 'Source cardinality' : 'Target cardinality'
-      const cardPanel = (side: 'left' | 'right'): PopoverAction => ({
-        icon: side === 'left' ? ICONS.arrowLeftToLine : ICONS.arrowRightToLine,
-        title: endTitle(side),
-        panel: {
-          title: r.source === r.target
-            ? endTitle(side)
-            : `${side === 'left' ? r.source : r.target} cardinality`,
-          items: cards.map((k) => ({
-            glyph: k.g,
-            title: k.c,
-            onClick: () => this.dispatch({ type: 'er.setCardinality', relId: id, side, card: k.c }),
-          })),
-        },
-      })
-      return [
-        cardPanel('left'),
-        cardPanel('right'),
-        {
-          icon: r.stmt.line === '--' ? ICONS.minus : ICONS.ellipsis,
-          title: r.stmt.line === '--' ? 'Make non-identifying (dashed)' : 'Make identifying (solid)',
-          onClick: () => this.dispatch({ type: 'er.setIdentifying', relId: id, identifying: r.stmt.line !== '--' }),
-        },
-        rename,
-        del,
-      ]
-    }
-
-    if (this.editor.result.pie && id.startsWith('slice:')) {
-      const s = this.editor.result.pie.slices.find((sl) => sl.entityId === id)
-      if (!s) return []
-      return [
-        { icon: ICONS.hash, title: 'Edit value', onClick: () => this.editEntityLabel(id) },
-        {
-          icon: ICONS.pencil,
-          title: 'Edit label',
-          onClick: () => {
-            const anchor = this.pieLabel(id) ?? this.entityElement(id)
-            if (anchor) {
-              this.popover.hide()
-              const operation = (label: string): EditorOp => ({ type: 'pie.setLabel', sliceId: id, label })
-              this.openOverlayEditor(anchor, s.label, { entityId: id, operation })
-            }
-          },
-        },
-        del,
-      ]
-    }
-
-    if (this.editor.result.gantt && id.startsWith('task:')) {
-      const t = this.editor.result.gantt.tasks.find((tk) => tk.entityId === id)
-      if (!t) return []
-      return [
-        { icon: ICONS.pencil, title: 'Rename task', onClick: () => this.editEntityLabel(id) },
-        ...this.editor.preview({ type: 'gantt.addTask', after: id })
-          ? [{ icon: ICONS.listPlus, title: 'Add task below', onClick: () => this.addAndType(after => ({ type: 'gantt.addTask', after })) }] : [],
-        {
-          icon: ICONS.calendar,
-          title: 'Edit schedule (id, start, duration)',
-          onClick: () => {
-            const anchor = this.entityElement(id)
-            if (anchor) {
-              this.popover.hide()
-              this.openOverlayEditor(anchor, t.meta, (v) =>
-                [{ type: 'gantt.setTaskMeta', taskId: id, meta: v }],
-              )
-            }
-          },
-        },
-        del,
-      ]
-    }
-
-    if (this.editor.result.json && id.startsWith('json:')) {
-      const node = this.editor.result.json.nodes.find(node => `json:${node.path}` === id)
-      if (!node) return []
-      if (node.kind !== 'object') {
-        if (node.kind === 'null' || node.kind === 'array' || (node.kind === 'string' && JSON.parse(this.editor.code.slice(node.start, node.end)) === '')) return []
-        return [rename]
-      }
-      const row = [...this.svg?.querySelectorAll('g.json-row') ?? []].find(element => element.getAttribute('data-ast') === node.path)
-      if (row?.querySelector('.json-collapsed')) return []
-      let probe = 'newProperty'
-      for (let n = 2; node.keys?.includes(probe); n++) probe = `newProperty${n}`
-      return this.editor.preview({ type: 'json.addProperty', path: node.path, key: probe, value: 'New value' })
-        ? [{ icon: ICONS.branchPlus, title: 'Add property', onClick: () => {
-          this.closeJsonPrompt?.()
-          const source = this.editor.code
-          this.popover.hide()
-          this.closeJsonPrompt = requestJsonProperty(
-            this.container,
-            cancel => {
-              const offChange = this.editor.on('change', cancel)
-              const offSelection = this.editor.on('selectionChange', event => {
-                if (event.entityIds.length !== 1 || event.entityIds[0] !== id) cancel()
-              })
-              return () => { offChange(); offSelection() }
-            },
-            key => node.keys?.includes(key) ? 'A property with this name already exists.'
-              : !this.readOnly && this.editor.code === source && !!this.editor.preview({ type: 'json.addProperty', path: node.path, key, value: 'New value' })
-                ? null : 'This property cannot be added safely. Check the name and try again.',
-            key => this.addAndEdit({ type: 'json.addProperty', path: node.path, key, value: 'New value' }),
-            () => { this.closeJsonPrompt = undefined },
-          )
-        } }]
-        : []
-    }
-
-    if (this.editor.result.lineItems && id.startsWith('item:')) {
-      const item = this.editor.result.lineItems.items.find(item => item.entityId === id)
-      if (!item) return [del]
-      const treeview = this.editor.result.lineItems.typeId === 'treeview'
-      const editLine: PopoverAction = { icon: ICONS.code, title: 'Edit line', onClick: () => this.editEntity(id, null, true) }
-      const titles = ADD_TITLES[this.editor.result.lineItems.typeId]
-      const adds: PopoverAction[] = []
-      if (titles?.childOf && this.editor.preview({ type: 'li.addItem', childOf: id })) {
-        adds.push({ icon: ICONS.branchPlus, title: titles.childOf, onClick: () => this.addItem('childOf') })
-      }
-      if (titles?.after && this.editor.preview({ type: 'li.addItem', after: id })) {
-        adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => this.addItem('after') })
-      }
-      return [...item.label === null ? [] : [rename], ...adds, ...treeview ? [] : [editLine, del]]
-    }
-
-    if (sequence && id.startsWith('participant:')) {
-      const p = sequence.participantById.get(id.slice(12))
-      if (!p) return []
-      const glyphs: Record<ParticipantType, string> = {
-        participant: '▭',
-        actor: '웃',
-        boundary: '⊢○',
-        control: '◉',
-        entity: '◯',
-        database: '⛁',
-        collections: '⧉',
-        queue: '▤',
-      }
-      return [
-        {
-          icon: ICONS.user,
-          title: 'Participant type',
-          panel: {
-            title: 'Participant type',
-            items: PARTICIPANT_TYPES.map((pt): PopoverPanelItem => ({
-              glyph: glyphs[pt],
-              title: pt,
-              selected: p.ptype === pt,
-              onClick: () => this.dispatch({ type: 'seq.setParticipantType', id: p.id, ptype: pt }),
-            })),
-          },
-        },
-        { icon: ICONS.pencil, title: 'Rename', onClick: () => this.editEntityLabel(id) },
-        del,
-      ]
-    }
-
-    if (sequence && id.startsWith('event:')) {
-      const ev = sequence.events.find((e) => e.entityId === id)
-      if (!ev) return []
-      if (ev.kind === 'message') {
-        const glyphs: Record<MessageOp, string> = {
-          '->': '——',
-          '->>': '—▶',
-          '-->': '⋯⋯',
-          '-->>': '⋯▶',
-          '-x': '—✕',
-          '--x': '⋯✕',
-          '-)': '—⟩',
-          '--)': '⋯⟩',
-        }
-        return [
-          {
-            icon: ICONS.arrowRight,
-            title: 'Message type',
-            panel: {
-              title: 'Message type',
-              items: MESSAGE_OPS.map((m): PopoverPanelItem => ({
-                glyph: glyphs[m.op],
-                title: m.label,
-                selected: ev.stmt.op === m.op,
-                onClick: () => this.dispatch({ type: 'seq.setMessageOp', eventId: id, op: m.op }),
-              })),
-            },
-          },
-          {
-            icon: ICONS.arrowLeftRight,
-            title: 'Reverse direction',
-            onClick: () => {
-              this.dispatch({ type: 'seq.reverseMessage', eventId: id }, 'reverse this activation message')
-            },
-          },
-          {
-            icon: ICONS.group,
-            title: 'Wrap in fragment',
-            panel: {
-              title: 'Fragment',
-              items: (['loop', 'alt', 'opt', 'par', 'critical', 'break', 'rect'] as const).map((kind) => ({
-                glyph: kind,
-                title: `Wrap in ${kind}`,
-                onClick: () => this.dispatch({ type: 'seq.wrapInFragment', eventId: id, kind }),
-              })),
-            },
-          },
-          rename,
-          del,
-        ]
-      }
-      return [rename, del]
-    }
-
-    return []
+    return this.activeDiagram?.actions({
+      editor: this.editor,
+      defaultEdge: this.defaultEdge,
+      svg: this.svg,
+      renderer: this.renderer,
+      mermaidConfig: this.mermaidConfig,
+      dispatch: (op, reason) => this.dispatch(op, reason),
+      addAndEdit: op => this.addAndEdit(op),
+      isReadOnly: () => this.readOnly,
+      openPrompt: open => {
+        this.closeJsonPrompt?.()
+        this.popover.hide()
+        this.closeJsonPrompt = open(this.container, () => { this.closeJsonPrompt = undefined })
+      },
+      addAndType: make => this.addAndType(make),
+      addItem: place => this.addItem(place),
+      canRename: () => !!this.labelTarget(id),
+      editLabel: () => this.editEntityLabel(id),
+      editLine: () => this.editEntity(id, null, true),
+      editValue: (current, edit) => {
+        const anchor = (id.startsWith('slice:') ? this.pieLabel(id) : null) ?? this.entityElement(id)
+        if (!anchor) return
+        this.popover.hide()
+        this.openOverlayEditor(anchor, current, edit)
+      },
+    }, id, rename, del) ?? []
   }
 
   // ----- sequence message drag-reorder -----
