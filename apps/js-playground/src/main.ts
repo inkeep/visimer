@@ -47,10 +47,22 @@ const SHAPES: Array<{ id: ShapeId; label: string }> = [
 
 // ---------- toolbar ----------
 
+let packetPress: { id: string; valid: boolean } | null = null
+let packetToolbarView: MermaidCanvasView | null = null
+
 function buildToolbar() {
-  toolbarEl.innerHTML = ''
   const editable = editor.result.typeInfo?.capability === 'edit' && !readonlyChk.checked
   toolbarEl.classList.toggle('disabled', !editable)
+  const existingPacket = toolbarEl.querySelector<HTMLButtonElement>('#btn-packet-next')
+  if (editor.result.typeInfo?.id === 'packet' && existingPacket && packetToolbarView === view) {
+    const id = editor.selection.length === 1 ? editor.selection[0] : undefined
+    existingPacket.disabled = !editable || !id || !editor.preview({ type: 'li.addPacketField', itemId: id, width: 32 })
+    updateToolButtons()
+    return
+  }
+  packetPress = null
+  packetToolbarView = null
+  toolbarEl.innerHTML = ''
 
   const btn = (label: string, title: string, onClick: () => void, cls = '') => {
     const b = document.createElement('button')
@@ -80,7 +92,30 @@ function buildToolbar() {
   if (connectBtn.disabled && view.currentTool === 'connect') view.setTool('select')
   const isSequence = typeId === 'sequence'
 
-  if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
+  if (typeId === 'packet') {
+    const addBtn = document.createElement('button')
+    const id = editor.selection.length === 1 ? editor.selection[0] : undefined
+    const op = id ? { type: 'li.addPacketField' as const, itemId: id, width: 32 } : null
+    addBtn.textContent = '+ Next field'
+    addBtn.id = 'btn-packet-next'
+    addBtn.disabled = !editable || !op || !editor.preview(op)
+    view.registerInteractionTarget(addBtn)
+    packetToolbarView = view
+    addBtn.addEventListener('pointerdown', () => {
+      const selected = editor.selection.length === 1 ? editor.selection[0] : undefined
+      packetPress = selected ? { id: selected, valid: true } : null
+    })
+    addBtn.addEventListener('pointercancel', () => { packetPress = null })
+    addBtn.addEventListener('click', event => {
+      const selected = editor.selection.length === 1 ? editor.selection[0] : undefined
+      const pressed = packetPress
+      packetPress = null
+      if (readonlyChk.checked || !selected || (event.detail !== 0 && (!pressed?.valid || pressed.id !== selected))) return
+      if (!editor.preview({ type: 'li.addPacketField', itemId: selected, width: 32 })) return
+      view.addPacketField(selected, 32)
+    })
+    toolbarEl.appendChild(addBtn)
+  } else if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
     const addBtn = document.createElement('button')
     addBtn.textContent = '+ Item'
     addBtn.title = 'Add an item line'
@@ -389,13 +424,15 @@ function loadSample(index: number) {
     readOnly: readonlyChk.checked,
   })
 
-  editor.on('change', () => {
+  editor.on('change', ({ origin, sourceReplaced }) => {
+    if (packetPress && (origin !== 'canvas' || sourceReplaced)) packetPress.valid = false
     buildToolbar()
     buildInspector()
     updateStatus()
   })
 
   editor.on('selectionChange', () => {
+    if (editor.result.typeInfo?.id === 'packet') buildToolbar()
     buildInspector()
     updateToolButtons()
   })

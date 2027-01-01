@@ -59,6 +59,44 @@ test('a panel choice carries its destination to the chooser', () => {
   expect(choose).toHaveBeenCalledWith('node:database', 'Connect to Customer', 'Connect to', 'node:customer')
 })
 
+test('a guarded panel choice carries its guard to the chooser', () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const choose = vi.fn()
+  const popover = new Popover(host, choose)
+  popover.show(anchor, [{ title: 'Next field', panel: { title: 'Bits', items: [
+    { title: '8 bits', guard: 'inventory', onClick: vi.fn() },
+  ] } }], 'item:1')
+  host.querySelector<HTMLButtonElement>('.mw-popover > button')?.click()
+  host.querySelector<HTMLButtonElement>('.mw-popover-panel button')?.click()
+  expect(choose).toHaveBeenCalledWith('item:1', '8 bits', 'Next field', undefined, 'inventory')
+})
+
+test('a panel trigger exposes its expanded state', () => {
+  const { host, popover } = mount()
+  popover.show(anchor, [{ title: 'Next field', panel: { title: 'Bits', items: [{ title: '8 bits', onClick: vi.fn() }] } }])
+  const button = host.querySelector<HTMLButtonElement>('.mw-popover > button')!
+  expect(button.getAttribute('aria-expanded')).toBe('false')
+  button.click()
+  expect(button.getAttribute('aria-expanded')).toBe('true')
+  button.click()
+  expect(button.getAttribute('aria-expanded')).toBe('false')
+})
+
+test('a guarded section closes when its inventory changes', () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const popover = new Popover(host, vi.fn())
+  const actions = (guard: string) => [{ title: 'Options', panel: { title: 'Options', sections: [{ items: [
+    { title: 'A', guard, onClick: vi.fn() },
+  ] }] } }]
+  popover.show(anchor, actions('old'), 'item:1')
+  host.querySelector<HTMLButtonElement>('.mw-popover > button')!.click()
+  expect(host.querySelector('.mw-popover-panel')).not.toBeNull()
+  popover.show(anchor, actions('new'), 'item:1')
+  expect(host.querySelector('.mw-popover-panel')).toBeNull()
+})
+
 test('an unavailable action keeps its name, goes to the chooser and leaves the toolbar open', () => {
   const host = document.createElement('div')
   document.body.append(host)

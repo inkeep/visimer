@@ -40,6 +40,14 @@ const actions: DiagramActions = (view, id, rename, del) => {
         : { childOf: 'Add subcause (Tab)', after: 'Add sibling cause (Shift+Enter)' }
       : typeId === 'zenuml' ? { after: item.text.includes('->') ? 'Add message after' : 'Add participant after' } : ADD_TITLES[typeId]
     const adds: PopoverAction[] = []
+    if (typeId === 'packet' && view.editor.preview({ type: 'li.addPacketField', itemId: id, width: 8 })) {
+      const source = view.editor.code
+      const guard = JSON.stringify(view.editor.result.lineItems.items.map(row => row.text))
+      adds.push({ icon: ICONS.listPlus, title: 'Next field', panel: { title: 'Bits', belowToolbar: true, items: [1, 8, 16, 32].map(width => ({
+        glyph: `${width}`, title: `${width} bit${width === 1 ? '' : 's'}`, guard,
+        onClick: () => { if (!view.isReadOnly() && view.editor.code === source && view.editor.selection.length === 1 && view.editor.selection[0] === id) view.addPacketField(id, width) },
+      })) } })
+    }
     if (typeId === 'wardley') {
       const position = /\[\s*(\d+\.\d+)\s*,\s*(\d+\.\d+)\s*\]/.exec(item.text)
       if (position) {

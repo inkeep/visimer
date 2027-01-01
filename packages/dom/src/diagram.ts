@@ -16,6 +16,7 @@ export interface ActionContext {
   isReadOnly(): boolean
   isChanging(id: string): boolean
   addAndType(make: (id: string) => EditorOp): void
+  addPacketField(itemId: string, width: number): void
   addItem(place: 'childOf' | 'after'): void
   canRename(): boolean
   editLabel(): void

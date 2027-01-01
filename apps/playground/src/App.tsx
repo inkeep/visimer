@@ -242,7 +242,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
         <div className={`toolbar${editable ? '' : ' disabled'}`}>
           <button className={tool === 'select' ? 'primary' : ''} onClick={() => setTool('select')}>Select</button>
           <button disabled={['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') || (typeInfo?.id === 'wardley' && !editor.result.lineItems?.connectable)} className={tool === 'connect' && !['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') && (typeInfo?.id !== 'wardley' || !!editor.result.lineItems?.connectable) ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
-          <TypeTools editor={editor} view={view} />
+          <TypeTools editor={editor} view={view} editable={editable} />
           <span className="spacer" />
           <button disabled={!editable || !editor.canDeleteEntities(editor.selection)} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>
           <button disabled={!editor.canUndo} onClick={() => editor.undo()}>Undo</button>
@@ -305,8 +305,14 @@ function useEditorCode(editor: MermaidWysiwygEditor) {
   return code
 }
 
-function TypeTools({ editor, view }: { editor: MermaidWysiwygEditor; view: MermaidCanvasView | null }) {
+function TypeTools({ editor, view, editable }: { editor: MermaidWysiwygEditor; view: MermaidCanvasView | null; editable: boolean }) {
+  const editableRef = useRef(editable)
+  editableRef.current = editable
+  const packetButton = useRef<HTMLButtonElement>(null)
   const typeId = editor.result.typeInfo?.id
+  useEffect(() => {
+    if (typeId === 'packet' && view && packetButton.current) return view.registerInteractionTarget(packetButton.current)
+  }, [typeId, view])
   const openEditorSoon = (created?: string[]) => {
     const id = created?.[0]
     if (id) setTimeout(() => view?.editEntityLabel(id), 350)
@@ -379,6 +385,15 @@ function TypeTools({ editor, view }: { editor: MermaidWysiwygEditor; view: Merma
   }
   if (typeId === 'gantt') {
     return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'gantt.addTask' })?.created)}>+ Task</button>
+  }
+  if (typeId === 'packet') {
+    const id = editor.selection.length === 1 ? editor.selection[0] : undefined
+    const op = id ? { type: 'li.addPacketField' as const, itemId: id, width: 32 } : null
+    const source = editor.code
+    return <button ref={packetButton} disabled={!editable || !op || !editor.preview(op)} onClick={() => {
+      if (!editableRef.current || !view || !op || editor.code !== source || editor.selection.length !== 1 || editor.selection[0] !== id) return
+      view.addPacketField(id!, 32)
+    }}>+ Next field</button>
   }
   if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
     return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'li.addItem' })?.created)}>+ Item</button>

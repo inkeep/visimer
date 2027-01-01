@@ -6,6 +6,7 @@ export const handledClicks = new WeakSet<Event>()
 
 export interface PopoverAction {
   targetId?: string
+  guard?: string
   /** small text glyph shown on the button (fallback when no icon) */
   glyph?: string
   /** inline svg icon markup (see icons.ts); takes precedence over glyph */
@@ -22,6 +23,7 @@ export interface PopoverAction {
 
 export interface PopoverPanelItem {
   targetId?: string
+  guard?: string
   /** text glyph for the cell */
   glyph?: string
   /** inline svg markup for the cell (takes precedence over glyph) */
@@ -47,6 +49,7 @@ export interface PopoverPanel {
   items?: PopoverPanelItem[]
   sections?: PopoverPanelSection[]
   belowSelection?: boolean
+  belowToolbar?: boolean
 }
 
 interface Obstacle {
@@ -63,13 +66,15 @@ export class Popover {
   private el: HTMLDivElement | null = null
   private panelEl: HTMLDivElement | null = null
   private panelAction: string | null = null
+  private panelGuard?: string
   private panelResize?: ResizeObserver
   private owner?: string
   private selection?: { left: number; top: number; width: number; height?: number }
   private obstacles: readonly Obstacle[] = []
   private panelBelowSelection = false
+  private panelBelowToolbar = false
 
-  constructor(host: HTMLElement, private readonly choose?: (owner: string, title: string, panel: string | null, targetId?: string) => void) {
+  constructor(host: HTMLElement, private readonly choose?: (owner: string, title: string, panel: string | null, targetId?: string, guard?: string) => void) {
     this.host = host
   }
 
@@ -117,6 +122,7 @@ export class Popover {
       }
       if (action.panel) {
         btn.classList.add('has-panel')
+        btn.setAttribute('aria-expanded', String(this.panelAction === action.title))
         const caret = document.createElement('span')
         caret.className = 'mw-caret'
         caret.innerHTML = ICONS.chevronDown
@@ -272,25 +278,38 @@ export class Popover {
       const panel = event.currentTarget.closest('.mw-popover-panel') ? this.panelAction : null
       this.hide()
       if (owner && this.choose) {
-        if (action.targetId === undefined) this.choose(owner, action.title, panel)
-        else this.choose(owner, action.title, panel, action.targetId)
+        if (action.guard !== undefined) this.choose(owner, action.title, panel, action.targetId, action.guard)
+        else if (action.targetId !== undefined) this.choose(owner, action.title, panel, action.targetId)
+        else this.choose(owner, action.title, panel)
       }
       else action.onClick?.()
     }
   }
 
   private setPanel(action?: PopoverAction) {
+    this.el?.querySelectorAll<HTMLButtonElement>(':scope > button.has-panel').forEach(button => {
+      button.setAttribute('aria-expanded', String(button.title === action?.title))
+    })
     if (!action?.panel) {
       this.panelResize?.disconnect()
       this.panelResize = undefined
       this.panelEl?.remove()
       this.panelEl = null
       this.panelAction = null
+      this.panelGuard = undefined
+      return
+    }
+    const panelItems = action.panel.sections?.flatMap(section => section.items) ?? action.panel.items ?? []
+    const guard = panelItems.some(item => item.guard !== undefined) ? JSON.stringify(panelItems.map(item => item.guard ?? null)) : undefined
+    if (this.panelEl && this.panelAction === action.title && this.panelGuard !== guard) {
+      this.setPanel()
       return
     }
     this.panelAction = action.title
+    this.panelGuard = guard
     const panel = action.panel
     this.panelBelowSelection = !!panel.belowSelection
+    this.panelBelowToolbar = !!panel.belowToolbar
     const p = document.createElement('div')
     p.className = 'mw-popover-panel'
     const title = document.createElement('div')
@@ -403,6 +422,18 @@ export class Popover {
         })
       const choice = candidates.find(free)
       if (choice) [x, y] = choice
+    }
+    if (this.panelBelowToolbar && below >= height + 6) {
+      const scale = canvas.offsetWidth ? host.width / canvas.offsetWidth : 1
+      const candidateX = Math.max(left, Math.min(x, right - width))
+      const candidateY = anchor.bottom + 6
+      const obstacles = this.selection ? [...this.obstacles, this.selection] : this.obstacles
+      const blocked = obstacles.some(rect => {
+        const rectLeft = host.left + (canvas.clientLeft + rect.left - canvas.scrollLeft) * scale
+        const rectTop = host.top + (canvas.clientTop + rect.top - canvas.scrollTop) * scale
+        return rectLeft < candidateX + width && rectLeft + rect.width * scale > candidateX && rectTop < candidateY + height && rectTop + (rect.height ?? 0) * scale > candidateY
+      })
+      if (!blocked) y = candidateY
     }
     const dx = Math.max(left, Math.min(x, right - width)) - anchor.left - bar.clientLeft
     const dy = Math.max(top, Math.min(y, bottom - height)) - anchor.top - bar.clientTop
