@@ -100,6 +100,7 @@ const DIAGRAM_TYPES: Array<{ name: string; doc: string; support: Support; preset
   { name: 'ZenUML', doc: 'zenuml', support: 'partial', preset: 'zenuml', detail: 'Edit and insert after participants or messages in simple flat diagrams with explicit participants and unique labels. Inserted messages keep the same endpoints. Nested or unsupported syntax is view-only. No deletion.' },
   { name: 'Cynefin', doc: 'cynefin', support: 'partial', preset: 'cynefin', detail: 'Edit double-quoted decisions; add items in declared domains. Formatted or ambiguous diagrams can be view-only. Accessibility metadata prevents editing. No transition editing or deletion.' },
   { name: 'Event Modeling', doc: 'eventmodeling', support: 'partial', preset: 'eventmodeling', detail: 'Rename unique frames and add independent frames after a unique final frame. Data or unsupported declarations make the diagram view-only. No connection or deletion.' },
+  { name: 'Wardley map', doc: 'wardley', support: 'partial', preset: 'wardley', detail: 'Rename components or anchors; edit coordinates, add nearby or connect distinct items. Flat maps with unique simple names only. Notes, pipelines or accessibility metadata make the map view-only. No deletion or unanchored insertion.' },
   { name: 'Packet', doc: 'packet', support: 'item' },
   { name: 'Sankey', doc: 'sankey', support: 'item' },
   { name: 'Radar', doc: 'radar', support: 'item' },

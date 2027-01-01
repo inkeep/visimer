@@ -9,6 +9,7 @@ const unnamedDiagramNames: Record<string, string> = {
   zenuml: 'ZenUML diagram',
   cynefin: 'Cynefin diagram',
   eventmodeling: 'Event Modeling diagram',
+  wardley: 'Wardley map',
 }
 
 function colorPixels(color: string) {

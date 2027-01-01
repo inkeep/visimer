@@ -49,6 +49,7 @@ body:has(.visimer-playground[data-skin='light']) {
 .visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='ishikawa'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]),
 .visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='c4beta'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]),
 .visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='venn'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]),
+.visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription='wardley'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]),
 .visimer-site .site-demo-canvas.mw-canvas svg[aria-roledescription^='railroad'] .mw-selected:not(.mw-connect-source, [data-mw-hatched]) {
   filter: drop-shadow(0 0 1px var(--demo-action)) !important;
 }
