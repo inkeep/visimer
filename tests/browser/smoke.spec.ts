@@ -363,7 +363,7 @@ test('a kanban card with an assignee and ticket keeps an editable caption', asyn
 for (const { kind, code, label, line, next, only = false, adds = [] } of [
   { kind: 'journey', code: 'journey\n title Day\n section Go\n  Make tea: 5: Me\n  Sit: 3: Me', label: 'Make tea', line: 'Make tea: 5: Me', next: 'Make tea: 2: Me, Bob', adds: ['Add task after'] },
   { kind: 'quadrant', code: 'quadrantChart\n title Reach\n Item A: [0.3, 0.6]\n Item B: [0.8, 0.1]', label: 'Item A', line: 'Item A: [0.3, 0.6]', next: 'Item A: [0.7, 0.2]' },
-  { kind: 'packet', code: 'packet-beta\n 0-15: "Source"\n 16-31: "Dest"', label: 'Dest', line: '16-31: "Dest"', next: '16-23: "Dest"' },
+  { kind: 'packet', code: 'packet-beta\n 0-15: "Source"\n 16-31: "Dest"', label: 'Dest', line: '16-31: "Dest"', next: '16-23: "Dest"', adds: ['Next field'] },
   { kind: 'treemap', code: 'treemap-beta\n"Root"\n    "Leaf A": 10\n    "Leaf B": 20', label: 'Leaf A', line: '"Leaf A": 10', next: '"Leaf A": 15', adds: ['Add sibling'] },
   { kind: 'radar', code: 'radar-beta\n axis m["Math"], s["Sci"], e["Eng"]\n curve a["Alice"]{85, 90, 80}', label: 'Alice', line: 'curve a["Alice"]{85, 90, 80}', next: 'curve a["Alice"]{15, 90, 80}' },
   { kind: 'timeline', code: 'timeline\n 2002 : LinkedIn\n 2004 : Facebook', label: 'LinkedIn', line: '2002 : LinkedIn', next: '2003 : LinkedIn', adds: ['Add event'] },
@@ -1322,6 +1322,35 @@ for (const { kind, code, press, gone } of [
 }
 
 const packetTwins = 'packet-beta\n 0-15: "Port"\n 16-47: "Data"\n 48-55: "Port"\n 56-63: "End"'
+
+test('adds a chosen-width packet field after the last occupied bit', async ({ page }, { project }) => {
+  const code = 'packet-beta\n0-15: "Source"\n16-31: "Destination"\n32-63: "Sequence"\n'
+  await mountDiagram(page, project.name, code, true)
+  const p = await point(page, 'Destination')
+  await page.mouse.click(p.x, p.y)
+  await page.getByTitle('Next field', { exact: true }).click()
+  await page.getByTitle('8 bits', { exact: true }).click()
+  const input = page.locator('main [contenteditable=true]')
+  await expect(input).toBeVisible()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('Flags')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(code + '64-71: "Flags"\n')
+  await page.keyboard.press('ControlOrMeta+z')
+  await page.keyboard.press('ControlOrMeta+z')
+  expect(await settledCode(page)).toBe(code)
+})
+
+test('adds a Packet field using the bare header', async ({ page }, { project }) => {
+  const code = 'packet\n0-7: "First"\n8-15: "Second"\n'
+  await mountDiagram(page, project.name, code, true)
+  const p = await point(page, 'Second')
+  await page.mouse.click(p.x, p.y)
+  await page.getByTitle('Next field', { exact: true }).click()
+  await page.getByTitle('1 bit', { exact: true }).click()
+  await expect(page.locator('main [contenteditable=true]')).toBeVisible()
+  expect(await settledCode(page)).toBe(code + '16: "New Field"\n')
+})
 
 for (const { kind, code, owns } of [
   { kind: 'one-row packet', code: 'packet-beta\n 0-15: "Source"\n 16-31: "Dest"', owns: { Source: 1, 0: 1, 15: 1, Dest: 2, 16: 2, 31: 2 } },

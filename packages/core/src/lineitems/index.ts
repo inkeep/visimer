@@ -1,4 +1,5 @@
 import { addItemAt } from './add'
+import { addPacketField } from './packet'
 import { addDecision, decision, domain, renameDecision, transition, unsafeCynefin } from './cynefin'
 import { addVenn, renameVenn, unsafeVenn, vennRow } from './venn'
 import { eventGraph, eventOp } from './eventmodeling'
@@ -123,7 +124,7 @@ export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
   },
   packet: {
     match: (t) => firstQuoted(t),
-    addTemplate: '96-127: "New Field"',
+    addTemplate: '',
   },
   sankey: {
     match: (t) => t.split(',')[0]?.trim().replace(/^"|"$/g, '') || null,
@@ -213,7 +214,14 @@ export function buildLineItemsGraph(
       lineIndex: line.index,
     })
   }
-  return { typeId, headerLine: headerIndex, items, lastContentLine, addTemplate: config.addTemplate }
+  const graph = { typeId, headerLine: headerIndex, items, lastContentLine, addTemplate: config.addTemplate }
+  if (typeId === 'packet') {
+    const first = items.find(item => /^(?:\d|\+)/.test(item.text))
+    const code = lines.map(line => line.text).join('\n')
+    const preview = addPacketField({ code, lines, graph }, first)
+    graph.addTemplate = preview?.edits[0].text.trim() ?? ''
+  }
+  return graph
 }
 
 export type LineItemOp =
@@ -222,6 +230,7 @@ export type LineItemOp =
   | { type: 'li.setLine'; itemId: string; text: string }
   | { type: 'li.connect'; source: string; target: string }
   | { type: 'li.setPosition'; itemId: string; axis: 'visibility' | 'evolution'; value: string }
+  | { type: 'li.addPacketField'; itemId: string; width: number }
   | ({ type: 'li.addItem'; text?: string } & ({ childOf?: string; after?: never } | { after: string; childOf?: never }))
   | { type: 'li.deleteItem'; itemId: string }
 
@@ -310,9 +319,18 @@ export function compileLineItemOp(
       if (sankey && !keepsSankeyNames(item.text, text)) return null
       return { edits: [{ start: line.start, end: itemEnd(lines, item), text: `${line.indent}${text}` }] }
     }
+    case 'li.addPacketField': {
+      const item = find(op.itemId)
+      return graph.typeId === 'packet' && item ? addPacketField(ctx, item, op.width) : null
+    }
     case 'li.addItem': {
+      if (graph.typeId === 'packet' && (op.after === '' || op.childOf === '')) return null
       const place = op.childOf ? 'childOf' : 'after'
       const id = op[place]
+      if (graph.typeId === 'packet' && op.text === undefined) {
+        const item = id ? find(id) : graph.items.find(row => /^(?:\d|\+)/.test(row.text))
+        return place === 'after' && (!id || item) ? addPacketField(ctx, item ?? undefined) : null
+      }
       if (graph.typeId === 'wardley') {
         const item = id && find(id)
         return item && place === 'after' && op.text === undefined ? addWardley(ctx, item) : null

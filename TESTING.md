@@ -26,6 +26,8 @@ Journey and Treemap insertion is covered by `packages/core/test/contextual-journ
 
 What the current suite cannot catch:
 
+- **Packet insertion:** The browser tests cover representative Mermaid versions and the default Packet renderer; other renderer configurations and escaped or multiline field labels are not exhaustively exercised.
+
 - **JSON diagrams:** `tests/browser/json.spec.ts` covers representative
   Mermaid 13 interactions. It does not exercise every JSON string, object
   layout or host integration. JSON diagrams are unavailable in Mermaid 11,

@@ -71,6 +71,7 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 }
 
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
+  if (op.type === 'li.addPacketField' || op.type === 'li.addItem' && before.lineItems?.typeId === 'packet' && op.text === undefined) return null
   if (before.lineItems?.typeId === 'eventmodeling' && change.origin !== 'canvas') {
     const id = 'itemId' in op ? op.itemId : op.type === 'eventmodeling.addFrame' ? op.after : op.type === 'li.addItem' ? op.after ?? op.childOf : undefined
     const next = id && ids.get(id)

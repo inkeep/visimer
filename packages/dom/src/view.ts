@@ -128,7 +128,7 @@ type LabelSubmission = {
 
 const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
 
-type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean; relatedId?: string }
+type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean; relatedId?: string; packet?: boolean }
 
 interface Tap {
   target?: Element
@@ -283,6 +283,7 @@ html:has(dialog.mw-expanded[open]) { overflow: hidden; }
 
 let styleInjected = false
 const canvasEditors = new WeakMap<EventTarget, MermaidWysiwygEditor>()
+const interactionTargets = new WeakMap<Element, { editor: MermaidWysiwygEditor; count: number }>()
 
 interface OpeningLayout {
   code: string
@@ -846,6 +847,7 @@ export class CanvasView {
   private readonly published = new Set<Diagnostic>()
   private validationSeq = 0
   private disposers: Array<() => void> = []
+  private interactionReleases = new Set<() => void>()
   private listeners = new Map<keyof ViewEventMap, Set<(p: never) => void>>()
   private connectSource: string | null = null
   private readonly connectChanged = new Set<string>()
@@ -1021,7 +1023,7 @@ export class CanvasView {
     this.errorBadge.className = 'mw-error-badge'
     this.errorBadge.style.display = 'none'
     this.container.append(this.svgHost, this.overlayHost, this.errorBadge)
-    this.popover = new Popover(this.overlayHost, (id, title, panel, targetId) => this.chooseAction(id, title, panel, targetId))
+    this.popover = new Popover(this.overlayHost, (id, title, panel, targetId, guard) => this.chooseAction(id, title, panel, targetId, guard))
     this.heldCaret = new HeldCaret(() => this.viewport)
 
     this.renderer = options.renderer ?? mermaidAdapter(options.mermaid, options.mermaidConfig)
@@ -1439,6 +1441,30 @@ export class CanvasView {
     return this.writes.settled()
   }
 
+  registerInteractionTarget(target: Element): () => void {
+    let entry = interactionTargets.get(target)
+    if (!entry || entry.editor !== this.editor) {
+      entry = { editor: this.editor, count: 0 }
+      interactionTargets.set(target, entry)
+    }
+    entry.count++
+    const registration = entry
+    canvasEditors.set(target, this.editor)
+    let active = true
+    const release = () => {
+      if (!active) return
+      active = false
+      this.interactionReleases.delete(release)
+      if (interactionTargets.get(target) !== registration) return
+      if (--registration.count === 0) {
+        interactionTargets.delete(target)
+        if (canvasEditors.get(target) === this.editor) canvasEditors.delete(target)
+      }
+    }
+    this.interactionReleases.add(release)
+    return release
+  }
+
   setReadOnly(readOnly: boolean) {
     this.closeJsonPrompt?.()
     const lost = readOnly ? this.externalLoss() : null
@@ -1499,6 +1525,11 @@ export class CanvasView {
     this.addAndEdit({ type: 'addNode', shape, label })
   }
 
+  addPacketField(itemId: string, width: number) {
+    if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== itemId) return
+    this.addAndType(id => ({ type: 'li.addPacketField', itemId: id, width }), true)
+  }
+
   private addAndEdit(op: EditorOp) {
     this.discardDraft()
     this.dispatch(op, 'add this item', result => {
@@ -1507,12 +1538,12 @@ export class CanvasView {
     })
   }
 
-  private addAndType(make: (id: string, adding: Adding) => EditorOp | null) {
+  private addAndType(make: (id: string, adding: Adding) => EditorOp | null, packet = false) {
     const adding: Adding = {}
     let declined = false
-    this.discardDraft()
+    if (!packet) this.discardDraft()
     this.gesture(([id]) => {
-      if (this.readOnly) return
+      if (this.readOnly) { this.writes.refused(); return }
       const op = id ? make(id, adding) : null
       if (!id) this.announceInterruption()
       if (op) this.dispatch(op, 'add this item', result => adding.follow?.(result.created?.[0] ?? null), () => { adding.reason = 'this item cannot be added safely. Edit the diagram source instead.' })
@@ -1520,8 +1551,8 @@ export class CanvasView {
         declined = true
         this.writes.refused()
       }
-    }, undefined, 'toolbar')
-    if (!declined) this.startEdit(id => this.editEntityLabel(id), undefined, false, adding)
+    }, packet && this.editor.selection[0] ? { entityId: this.editor.selection[0], index: 0, packet: true } : undefined, 'toolbar')
+    if (!declined) this.startEdit(id => packet ? this.editEntity(id, null, false, true) : this.editEntityLabel(id), undefined, false, adding)
   }
 
   private addItem(place: 'childOf' | 'after') {
@@ -3185,7 +3216,7 @@ export class CanvasView {
     this.editEntity(entityId, anchorHint, false)
   }
 
-  private editEntity(entityId: string, anchorHint: Element | null | undefined, line: boolean) {
+  private editEntity(entityId: string, anchorHint: Element | null | undefined, line: boolean, packetLive = false) {
     if (this.readOnly || this.stalePeleDiagram) return
     if (this.submission?.refused && entityId !== this.draftOwner()) this.discardDraft()
     if (this.inlineInput || (this.inPlaceSession && this.inPlaceSession.entityId !== entityId)) {
@@ -3196,7 +3227,7 @@ export class CanvasView {
           if (this.stalePeleDiagram) {
             this.pendingEditEntity = entityId
             this.pendingEditLine = line
-          } else this.editEntity(entityId, anchorHint?.isConnected ? anchorHint : null, line)
+          } else this.editEntity(entityId, anchorHint?.isConnected ? anchorHint : null, line, packetLive)
         })
         return
       }
@@ -3214,7 +3245,7 @@ export class CanvasView {
     this.selectEdited(entityId)
     const { anchor, current, operation, selector } = target
     if (selector && !hasInlineCaption(current) && this.editInPlace(entityId, anchor, selector, current, operation, { mode: target.mode })) return
-    this.openOverlayEditor(anchor, current, { entityId, operation, line: target.line, mode: target.mode })
+    this.openOverlayEditor(anchor, current, { entityId, operation, line: target.line, mode: target.mode, packetLive })
   }
 
   private drawsSource() {
@@ -4191,7 +4222,7 @@ export class CanvasView {
   private openOverlayEditor(
     anchor: Element,
     current: string,
-    edit: { entityId?: string; operation: (value: string) => EditorOp; line?: boolean; mode?: LabelMode; row?: RowTarget; structural?: boolean } | ((value: string) => EditorOp[] | null),
+    edit: { entityId?: string; operation: (value: string) => EditorOp; line?: boolean; mode?: LabelMode; row?: RowTarget; structural?: boolean; packetLive?: boolean } | ((value: string) => EditorOp[] | null),
     accessibleName = 'Edit label',
   ) {
     const { entityId, operation, line, row: follow = null } = typeof edit === 'function' ? { entityId: undefined, operation: undefined } : edit
@@ -4238,7 +4269,7 @@ export class CanvasView {
     const cell = field?.type === 'er.setAttributeCell' ? field.cell : null
     const allowEmpty = line || cell === 'key' || cell === 'comment'
     const clearable = !!field && this.canClear(field)
-    const live = !!operation && !sourceEditor && this.renderer.id === 'mermaid' && LIVE_OVERLAY_OPS.has(field?.type ?? '')
+    const live = !!operation && !sourceEditor && this.renderer.id === 'mermaid' && (LIVE_OVERLAY_OPS.has(field?.type ?? '') || (typeof edit !== 'function' && edit.packetLive && field?.type === 'li.setLabel'))
     let owned = source
     let liveTimer: ReturnType<typeof setTimeout> | null = null
     const initialValue = literalOriginal ?? current
@@ -5032,14 +5063,26 @@ export class CanvasView {
     ...request: [kind?: 'action' | 'toolbar' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
     const [kind, fixed] = request
     const acts = kind === 'delete' || kind === 'toolbar' || (kind === 'action' && this.editor.result.typeInfo?.id === 'wardley')
+    let packetItems = target?.packet && this.editor.result.lineItems?.typeId === 'packet' ? this.editor.result.lineItems.items.map(item => item.text) : undefined
+    const packetIndex = packetItems ? this.editor.result.lineItems!.items.findIndex(item => item.entityId === target?.entityId) : -1
     let selection = this.editor.selection.filter(id => !acts || !this.guessedIds.has(id))
     let valid = !acts || ![...fixed?.ids ?? [], ...target ? [target.entityId, ...target.relatedId ? [target.relatedId] : []] : []].some(id => this.guessedIds.has(id))
     if (kind === 'pick' && fixed) this.writes.planPick(fixed)
     const offSelection = !fixed && this.editor.on('selectionChange', ({ entityIds, origin }) => {
       if (origin === 'canvas' || origin === 'history') selection = entityIds
     })
-    const offChange = this.editor.on('change', ({ idRemap, sourceReplaced, origin }) => {
+    const offChange = this.editor.on('change', ({ idRemap, sourceReplaced, origin, result }) => {
       if (sourceReplaced) valid = false
+      if (packetItems !== undefined) {
+        const next = result.lineItems?.typeId === 'packet' ? result.lineItems.items.map(item => item.text) : []
+        if (JSON.stringify(next) !== JSON.stringify(packetItems)) {
+          const prefix = (text: string) => /^([^:]+:\s*)"[^"\\]*"(\s*(?:%%.*)?)$/.exec(text)?.slice(1).join('\0')
+          const ownRename = this.writes.causedBy(this) && packetIndex >= 0 && next.length === packetItems.length &&
+            packetItems.every((text, index) => index === packetIndex ? !!prefix(text) && prefix(text) === prefix(next[index]) : text === next[index])
+          if (ownRename) packetItems = next
+          else valid = false
+        }
+      }
       if (origin === 'external' && kind === 'toolbar' && target?.entityId.startsWith('subgraph:') && ['swimlane', 'agentflow'].includes(this.editor.result.typeInfo?.id ?? '')) valid = false
       const ids = acts ? this.certainIds : idRemap
       if (fixed?.ids) fixed.ids = remapSelection(fixed.ids, ids)
@@ -5062,28 +5105,35 @@ export class CanvasView {
         this.writes.finishPick(fixed)
         if (this.pendingPick === target) this.pendingPick = null
       }
-      if (!current || this.destroyed) return
+      if (!current || this.destroyed) { if (target?.packet) this.writes.refused(); return }
       if (kind === 'camera') return action(selection)
-      if ((this.inlineInput || this.inPlaceSession) && kind !== 'reopen') return
+      if ((this.inlineInput || this.inPlaceSession) && kind !== 'reopen') { if (target?.packet) this.writes.refused(); return }
       if (!valid || fixed?.ids === null) {
         if (kind === 'history') return
         if (kind === 'pick') return this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
         if (kind === 'delete') return this.explainRefusal('delete this selection')
-        if (target) this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+        if (target && (!target.packet || this.editor.selection.includes(target.entityId))) this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
         return this.explainRefusal('use a replaced selection')
       }
       action(fixed ? fixed.ids : selection)
-    }, !!target || kind === 'history')
+    }, (!!target && !target.packet) || kind === 'history')
   }
 
-  private chooseAction(entityId: string, title: string, panel: string | null, targetId?: string) {
-    const pick: AnchorPick = { entityId, index: 0, relatedId: targetId }
+  private chooseAction(entityId: string, title: string, panel: string | null, targetId?: string, guard?: string) {
+    if (guard !== undefined) {
+      const actions = this.actionsFor(entityId)
+      const group = panel ? actions.find(action => action.title === panel)?.panel : null
+      const items = panel ? group?.sections?.flatMap(section => section.items) ?? group?.items : actions
+      if (items?.find(action => action.title === title)?.guard !== guard) return this.explainRefusal('use a replaced selection')
+    }
+    const pick: AnchorPick = { entityId, index: 0, relatedId: targetId, packet: guard !== undefined && this.editor.result.lineItems?.typeId === 'packet' }
     this.gesture(() => {
-      if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== pick.entityId) return
+      if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== pick.entityId) { if (pick.packet) this.writes.refused(); return }
       const actions = this.actionsFor(pick.entityId)
       const group = panel ? actions.find(action => action.title === panel)?.panel : null
-      const items = panel ? group?.items ?? group?.sections?.flatMap(section => section.items) : actions
+      const items = panel ? group?.sections?.flatMap(section => section.items) ?? group?.items : actions
       const item = items?.find(action => action.title === title)
+      if (guard !== undefined && !pick.packet && item?.guard !== guard) return this.explainRefusal('use a replaced selection')
       if (targetId && item?.targetId !== pick.relatedId) return this.explainRefusal('connect to a replaced item')
       if (item && 'disabledReason' in item && item.disabledReason) return this.announce(item.disabledReason)
       if (!item?.onClick) return this.explainRefusal('apply this action')
@@ -5188,7 +5238,10 @@ export class CanvasView {
       placeCaretAt(label, edit.start)
       if (edit.start !== edit.end) placeCaretAt(label, edit.end, true)
       if (edit.conflict) return this.keepDraft(label)
-      if (edit.changed) label.dispatchEvent(new InputEvent('input'))
+      if (edit.changed) {
+        label.dispatchEvent(new InputEvent('input'))
+        if (adding && this.editor.result.typeInfo?.id === 'packet') this.overlayLive?.write()
+      }
       if (edit.submitted) {
         if (focused instanceof HTMLElement && focused.isConnected) focused.focus({ preventScroll: true })
         this.commitEdit()
@@ -5593,6 +5646,7 @@ export class CanvasView {
         this.closeJsonPrompt = open(this.container, () => { this.closeJsonPrompt = undefined })
       },
       addAndType: make => this.addAndType(make),
+      addPacketField: (id, width) => this.addPacketField(id, width),
       addItem: place => this.addItem(place),
       canRename: () => !!this.labelTarget(id),
       editLabel: () => this.editEntityLabel(id),
@@ -5955,6 +6009,7 @@ export class CanvasView {
       this.svgTransformObserver = null
       this.visibilityRetryObserver?.disconnect()
       this.visibilityRetryObserver = null
+      for (const release of this.interactionReleases) release()
       this.disposers.forEach((d) => d())
       this.plusDragCleanup?.()
       this.closeInlineEditor(false)

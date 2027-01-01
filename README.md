@@ -359,7 +359,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [JSON](https://mermaid.js.org/syntax/json.html) | `json`, `json-beta` | Supported scalar values | Named object property |
 | [YAML](https://mermaid.js.org/syntax/json.html) | `yaml`, `yaml-beta` | Supported scalar values | Block-map property or nested-sequence item |
 | [Railroad](https://mermaid.js.org/syntax/railroad.html) | `railroad`, `railroad-ebnf`, `railroad-abnf`, `railroad-peg`; each also has `-beta` | Unique terminals in literal-only rules | Literal alternative |
-| [Packet](https://mermaid.js.org/syntax/packet.html) | `packet`, `packet-beta` | Supported field labels; line edit and deletion | — |
+| [Packet](https://mermaid.js.org/syntax/packet.html) | `packet`, `packet-beta` | Supported field labels; line edit and deletion | Next field with a chosen width |
 | [Sankey](https://mermaid.js.org/syntax/sankey.html) | `sankey`, `sankey-beta` | Supported source labels; line edit and deletion | — |
 | [Radar](https://mermaid.js.org/syntax/radar.html) | `radar`, `radar-beta` | Supported axis and curve labels; line edit and deletion | — |
 | [Gitgraph](https://mermaid.js.org/syntax/gitgraph.html) | `gitGraph` | Supported branch, commit and tag labels; line edit and deletion | — |
@@ -372,6 +372,8 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [ZenUML](https://mermaid.js.org/syntax/zenuml.html) | `zenuml` | Supported participant and message labels | Participant or message after selection |
 
 Controls can be unavailable for ambiguous, unsupported or read-only source. Supported edits retain untouched source text and sync selection with the code pane. In Mermaid 12, ZenUML requires the registered external plugin; Mermaid 13 includes it. JSON, YAML and `c4-beta` require Mermaid 13. For Mermaid 12, the `-beta` spellings shown for architecture, block, packet, radar, sankey, treemap and XY chart are a compatible starting point; Mermaid 13 accepts their bare and beta spellings. For the newer families' version-specific aliases and narrower operations, see the notes below.
+
+Packet's **Next field** action appends after the last occupied bit, with a choice of 1, 8, 16 or 32 bits and a name ready to edit. Explicit bit ranges and relative `+width` fields can be mixed when they are contiguous from bit 0; titles and accessibility metadata are preserved. Gaps, overlapping, invalid or unrecognized fields, inline header content and Mermaid directives refuse insertion; existing fields are not shifted. The playground's selected-field button uses 32 bits.
 
 Journey task insertion starts with score 3 and no invented actor; it is available on recognized tasks and sections. Change scores or add actors with Edit line. Treemap insertion starts with value 10, uses the selected subtree's indentation, and never turns a valued leaf into a parent. Directives and accessibility description blocks, Treemap rows with `%%`, trailing spaces or whitespace-only lines, styled or otherwise unrecognized rows, tab-indented Treemaps, and diagrams with duplicate labels are source-only for contextual insertion. The headless `li.addItem` with an omitted anchor remains a legacy document-end append; supply a nonempty `childOf` or `after` to select a location. An explicitly empty anchor is refused.
 
