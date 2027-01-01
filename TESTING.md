@@ -5,6 +5,8 @@ substrate can prove. Grades: **A** real component over its real interface,
 **B** narrow integration against a realistic fake, **uncovered** no automated
 test exercises the seam.
 
+Journey and Treemap insertion is covered by `packages/core/test/contextual-journey-treemap.test.ts`, `packages/dom/test/journey-treemap-rebase.test.ts` and `tests/browser/journey-treemap.spec.ts`.
+
 ## Seams
 
 | Seam | What crosses it | Substrate | Grade |

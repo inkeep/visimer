@@ -1,4 +1,4 @@
-import { certainIds, mapOffset } from '@visimer/core/base'
+import { certainIds, mapOffset, sameContextualLabel } from '@visimer/core/base'
 import type { ChangeEvent, EditorOp, IdRemap, MermaidWysiwygEditor, ParseResult } from '@visimer/core'
 import type { LabelPreview } from './drawn-label'
 import { sameEventFrame } from './eventmodeling-identity'
@@ -50,7 +50,7 @@ export function remapSelection(ids: readonly string[], mapping: IdRemap): string
 
 export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: ChangeEvent): CanvasEdit | null {
   if (change.sourceReplaced) return null
-  const outsidePrecise = (before.typeInfo?.id === 'cynefin' && (change.origin === 'code' || change.origin === 'api')) || before.typeInfo?.id === 'wardley'
+  const outsidePrecise = (before.typeInfo?.id === 'cynefin' && (change.origin === 'code' || change.origin === 'api')) || ['wardley', 'journey', 'treemap'].includes(before.typeInfo?.id ?? '')
   const base = change.origin === 'external' || outsidePrecise ? certainIds(before, change.result, change.idRemap, change.edits) : change.idRemap
   const certain = keepZenUmlFormatting(before, change.result, change.idRemap, base)
   if ('ids' in edit) {
@@ -128,7 +128,9 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     return noteId ? { ...op, noteId } : null
   }
   if ('itemId' in op) {
-    const itemId = ids.get(op.itemId)
+    const candidate = change.idRemap.get(op.itemId)
+    const labelEdit = op.type === 'li.setLabel' || op.type === 'li.setJourneyLabel'
+    const itemId = ids.get(op.itemId) ?? (labelEdit && candidate && sameContextualLabel(before, change.result, op.itemId, candidate) ? candidate : null)
     if (!itemId) return null
     if (op.type === 'li.setLine' || ['usecase', 'c4beta', 'zenuml'].includes(before.lineItems?.typeId ?? '')) {
       if (!sameItem(op.itemId, itemId)) return null
@@ -141,7 +143,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     if (!id) return op
     const next = ids.get(id)
     if (!next) return null
-    if (['usecase', 'c4beta', 'zenuml'].includes(before.lineItems?.typeId ?? '') && !sameItem(id, next)) return null
+    if (['usecase', 'c4beta', 'zenuml', 'journey', 'treemap'].includes(before.lineItems?.typeId ?? '') && !sameItem(id, next)) return null
     return { ...op, [place]: next }
   }
   if (op.type === 'li.connect') {

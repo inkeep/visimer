@@ -1,5 +1,7 @@
 import type { LineInfo } from '../types'
 import type { LineItem, LiOpContext } from './index'
+import { contextualSlot } from './contextual'
+import { labelField } from './label'
 
 export type Place = 'childOf' | 'after'
 
@@ -90,6 +92,7 @@ function timelineSlot({ graph, lines }: LiOpContext, item: LineItem): Slot | nul
 
 function slotOf(ctx: LiOpContext, place: Place, item: LineItem) {
   const { typeId } = ctx.graph
+  if (typeId === 'journey' || typeId === 'treemap') return contextualSlot(ctx, place, item)
   if (typeId === 'timeline') return place === 'after' ? timelineSlot(ctx, item) : null
   if (typeId !== 'mindmap' && typeId !== 'kanban') return null
   const nodes = nodesOf(ctx)
@@ -100,6 +103,12 @@ function slotOf(ctx: LiOpContext, place: Place, item: LineItem) {
 
 function firstName({ items, typeId }: LiOpContext['graph'], name: string) {
   const taken = new Set(items.map(item => item.label))
+  if (typeId === 'journey' || typeId === 'treemap') {
+    const base = typeId === 'journey' ? 'New task' : 'New item'
+    let label = base
+    for (let i = 2; taken.has(label); i++) label = `${base} ${i}`
+    return typeId === 'journey' ? `${label}: 3` : `"${label}": 10`
+  }
   let unused = name
   for (let i = 2; taken.has(unused); i++) unused = `${name} ${i}`
   return typeId === 'kanban' ? `[${unused}]` : unused
@@ -110,11 +119,28 @@ export function addItemAt(ctx: LiOpContext, place: Place, id: string, text?: str
   const item = graph.items.find(row => row.entityId === id)
   const slot = item && slotOf(ctx, place, item)
   if (!slot) return null
-  const { end } = lines[slot.above]
+  const lineEnd = lines[slot.above].end
+  const scoped = graph.typeId === 'journey' || graph.typeId === 'treemap'
+  const trailingCR = scoped && ctx.code[lineEnd - 1] === '\r'
+  const crlf = trailingCR || (scoped && lineEnd === ctx.code.length && ctx.code.lastIndexOf('\r\n') === ctx.code.lastIndexOf('\n') - 1 && ctx.code.includes('\n'))
+  const end = trailingCR ? lineEnd - 1 : lineEnd
   const written = (text ?? firstName(graph, slot.name)).replace(/\n/g, ' ').trim()
   if (!written || written.startsWith('%%')) return null
+  if (scoped && written.includes('%%{')) return null
+  if (graph.typeId === 'treemap' && written.includes('%%')) return null
+  if (scoped && /[\r\n]/.test(text ?? '')) return null
+  if (graph.typeId === 'journey' && !/^(?!journey\b|title\b|section\b|accTitle\b|accDescr\b)[^:;#<>\r\n]+:[ \t]*[1-5](?:[ \t]*:[^:;#<>\r\n]+)?$/i.test(written)) return null
+  if (graph.typeId === 'treemap' && !/^"[^"\r\n]+"[ \t]*[:,][ \t]*\d+(?:\.\d+)?$/.test(written)) return null
+  if (graph.typeId === 'treemap') {
+    const value = Number(/[:,]\s*(\d+(?:\.\d+)?)$/.exec(written)?.[1])
+    if (!Number.isFinite(value) || value <= 0) return null
+  }
+  if (scoped) {
+    const label = labelField(graph.typeId, written)?.label
+    if (!label || graph.items.some(row => row.label === label)) return null
+  }
   return {
-    edits: [{ start: end, end, text: `\n${slot.indent}${graph.typeId === 'timeline' ? ': ' + written.replace(/^:\s+/, '') : written}` }],
+    edits: [{ start: end, end, text: `${crlf ? '\r\n' : '\n'}${slot.indent}${graph.typeId === 'timeline' ? ': ' + written.replace(/^:\s+/, '') : written}` }],
     created: [`item:${slot.above + 1}`],
   }
 }

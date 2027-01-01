@@ -14,6 +14,8 @@ import { correlateZenUml } from '../zenuml'
 import { correlateWardley } from '../wardley'
 
 const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
+  journey: { childOf: 'Add task to section', after: 'Add task after' },
+  treemap: { childOf: 'Add child', after: 'Add sibling' },
   wardley: { after: 'Add component nearby' },
   cynefin: { childOf: 'Add item in domain', after: 'Add item in domain' },
   venn: { childOf: 'Add overlap', after: 'Add set' },

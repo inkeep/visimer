@@ -380,7 +380,7 @@ function TypeTools({ editor, view }: { editor: MermaidWysiwygEditor; view: Merma
   if (typeId === 'gantt') {
     return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'gantt.addTask' })?.created)}>+ Task</button>
   }
-  if (editor.result.lineItems?.addTemplate) {
+  if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
     return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'li.addItem' })?.created)}>+ Item</button>
   }
   return null

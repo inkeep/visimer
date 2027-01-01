@@ -61,9 +61,9 @@ it('refuses a child in a mindmap with a label that never ends', () => {
 })
 
 it('refuses a place in a diagram without one', () => {
-  const code = 'journey\n  Make tea: 5: Me'
-  expect(add(code, 'childOf', 'Make tea').result).toBeNull()
-  expect(add(code, 'after', 'Make tea').result).toBeNull()
+  const code = 'quadrantChart\n  Item: [0.2, 0.3]'
+  expect(add(code, 'childOf', 'Item').result).toBeNull()
+  expect(add(code, 'after', 'Item').result).toBeNull()
 })
 
 const board = 'kanban\n  todo[To do]\n    a[Write docs]\n    b[Test]@{ assigned: "Ann" }\n  done[Done]\n'
