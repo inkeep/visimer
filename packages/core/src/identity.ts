@@ -1,6 +1,7 @@
 import type { EditorOp, ParseResult } from './editor'
 import { mapOffset } from './text'
 import type { TextEdit } from './types'
+import { contextualOwners, hiddenContext } from './lineitems/contextual'
 
 export type IdRemap = ReadonlyMap<string, string | null>
 
@@ -44,7 +45,7 @@ export function remapIds(ids: readonly string[], map: IdRemap) {
 
 export function certainIds(before: ParseResult, after: ParseResult, map: IdRemap, edits: TextEdit[]): IdRemap {
   const [edit, ...others] = edits
-  if (!['cynefin', 'wardley'].includes(before.typeInfo?.id ?? '') && !others.length && edit && !(before.code.slice(edit.start, edit.end) + edit.text).includes('\n')) return map
+  if (!['cynefin', 'wardley', 'journey', 'treemap'].includes(before.typeInfo?.id ?? '') && !others.length && edit && !(before.code.slice(edit.start, edit.end) + edit.text).includes('\n')) return map
   const text = (result: ParseResult, { lineIndex }: { lineIndex: number }) => result.lines[lineIndex]?.text.trim()
   const pair = (edge: Connection) => edge.source + '\n' + edge.target
   const pairs = [before, after].map(result => {
@@ -63,6 +64,14 @@ export function certainIds(before: ParseResult, after: ParseResult, map: IdRemap
   keep<Connection>(connections(before), connections(after), (a, b) =>
     pair(a) === pair(b) && pairs.every(counts => counts.get(pair(a)) === 1))
   keep<ReturnType<typeof rows>[number]>(rows(before), rows(after), () => false)
+  if (['journey', 'treemap'].includes(before.lineItems?.typeId ?? '') && before.lineItems?.typeId === after.lineItems?.typeId) {
+    const old = contextualOwners(before), next = contextualOwners(after)
+    const uncertain = hiddenContext(after.lines)
+    for (const [id, owner] of old) {
+      const mapped = map.get(id)
+      if (mapped && (next.get(mapped) !== owner || uncertain)) certain.set(id, null)
+    }
+  }
   if (before.lineItems?.typeId === 'wardley' && after.lineItems?.typeId === 'wardley') {
     const next = new Map(after.lineItems.items.map(item => [item.entityId, item]))
     for (const item of before.lineItems.items) {

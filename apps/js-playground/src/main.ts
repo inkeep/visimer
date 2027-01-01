@@ -80,7 +80,7 @@ function buildToolbar() {
   if (connectBtn.disabled && view.currentTool === 'connect') view.setTool('select')
   const isSequence = typeId === 'sequence'
 
-  if (editor.result.lineItems?.addTemplate) {
+  if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
     const addBtn = document.createElement('button')
     addBtn.textContent = '+ Item'
     addBtn.title = 'Add an item line'

@@ -244,6 +244,7 @@ export function compileLineItemOp(
   op: LineItemOp,
 ): { edits: TextEdit[]; created?: string[] } | null {
   const { graph, lines } = ctx
+  if (op.type === 'li.addItem' && ['journey', 'treemap'].includes(graph.typeId) && (op.after === '' || op.childOf === '')) return null
   if (graph.typeId === 'eventmodeling') return eventOp(ctx, op)
   if (graph.typeId === 'usecase') return usecaseOp(ctx, op)
   if (graph.typeId === 'c4beta') return c4betaOp(ctx, op)
@@ -289,7 +290,7 @@ export function compileLineItemOp(
       }
       if (op.type === 'li.setJourneyLabel') {
         if (graph.typeId !== 'journey' || /[:;#<>\r\n]|%%/.test(label)) return null
-        if (!/^(title|section)\s+/.test(item.text) && /^(title|section)\b/i.test(label)) return null
+        if (!/^(title|section)\s+/i.test(item.text) && /^(title|section)\b/i.test(label)) return null
       }
       const edits = editItemLabel(ctx, item, label)
       return edits && { edits }

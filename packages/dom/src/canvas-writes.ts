@@ -312,8 +312,10 @@ export class CanvasWrites {
     let reverting = false
     let outsideChanges = 0
     let wake: (() => void) | undefined
+    const contextualLabel = ['journey', 'treemap'].includes(this.editor.result.typeInfo?.id ?? '') && 'op' in initial &&
+      (initial.op.type === 'li.setLabel' || initial.op.type === 'li.setJourneyLabel')
     const current = () => !done && !!this.renderers.get(owner)?.writable() &&
-      (detached || !options.current || options.current())
+      ((detached && !contextualLabel) || !options.current || options.current())
     const finish = () => {
       if (done) return
       done = true
@@ -333,6 +335,8 @@ export class CanvasWrites {
     }
     const rebase = (before: ParseResult, change: ChangeEvent) => {
       if (!current()) return abandon()
+      if (this.causedBy(owner) && ['journey', 'treemap'].includes(before.typeInfo?.id ?? '') && 'op' in intent.edit &&
+        (intent.edit.op.type === 'li.setLabel' || intent.edit.op.type === 'li.setJourneyLabel') && alreadyApplied(this.editor, intent.edit)) return finish()
       const next = rebaseEdit(intent.edit, before, change)
       if (!next) {
         finish()

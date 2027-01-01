@@ -341,12 +341,12 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [ER](https://mermaid.js.org/syntax/entityRelationshipDiagram.html) | `erDiagram` | Entity and relationship labels, cardinality, deletion | Attribute; connect entities |
 | [Pie](https://mermaid.js.org/syntax/pie.html) | `pie` | Slice labels, values and deletion | Slice via playground |
 | [Gantt](https://mermaid.js.org/syntax/gantt.html) | `gantt` | Task names, schedule and deletion | Task below selected task; task via playground |
-| [Journey](https://mermaid.js.org/syntax/userJourney.html) | `journey` | Supported task, section and title labels; line edit and deletion | — |
+| [Journey](https://mermaid.js.org/syntax/userJourney.html) | `journey` | Supported task, section and title labels; line edit and deletion | Add a task in a section or after a task |
 | [Timeline](https://mermaid.js.org/syntax/timeline.html) | `timeline` | Supported event, section and title labels; line edit and deletion | Event after selection |
 | [Quadrant](https://mermaid.js.org/syntax/quadrantChart.html) | `quadrantChart` | Supported point labels; line edit and deletion | — |
 | [Kanban](https://mermaid.js.org/syntax/kanban.html) | `kanban` | Supported card labels; line edit and deletion | Card or card below |
 | [Mindmap](https://mermaid.js.org/syntax/mindmap.html) | `mindmap` | Supported labels; line edit and deletion | Child or sibling |
-| [Treemap](https://mermaid.js.org/syntax/treemap.html) | `treemap`, `treemap-beta` | Supported labels; line edit and deletion | — |
+| [Treemap](https://mermaid.js.org/syntax/treemap.html) | `treemap`, `treemap-beta` | Supported labels; line edit and deletion | Add a child to an unvalued parent or a sibling after a subtree |
 | [TreeView](https://mermaid.js.org/syntax/treeView.html) | `treeView`, `treeView-beta` | Supported names | Child or sibling |
 | [Ishikawa](https://mermaid.js.org/syntax/ishikawa.html) | `ishikawa`, `ishikawa-beta` | Problem and cause labels | Cause, subcause or sibling |
 | [Swimlanes](https://mermaid.js.org/syntax/swimlanes.html) | `swimlane`, `swimlane-beta` | Supported lane, step and handoff labels; step and handoff styles; delete step-to-step handoff | Step in lane; lane with step; connect steps |
@@ -372,6 +372,8 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [ZenUML](https://mermaid.js.org/syntax/zenuml.html) | `zenuml` | Supported participant and message labels | Participant or message after selection |
 
 Controls can be unavailable for ambiguous, unsupported or read-only source. Supported edits retain untouched source text and sync selection with the code pane. In Mermaid 12, ZenUML requires the registered external plugin; Mermaid 13 includes it. JSON, YAML and `c4-beta` require Mermaid 13. For Mermaid 12, the `-beta` spellings shown for architecture, block, packet, radar, sankey, treemap and XY chart are a compatible starting point; Mermaid 13 accepts their bare and beta spellings. For the newer families' version-specific aliases and narrower operations, see the notes below.
+
+Journey task insertion starts with score 3 and no invented actor; it is available on recognized tasks and sections. Change scores or add actors with Edit line. Treemap insertion starts with value 10, uses the selected subtree's indentation, and never turns a valued leaf into a parent. Directives and accessibility description blocks, Treemap rows with `%%`, trailing spaces or whitespace-only lines, styled or otherwise unrecognized rows, tab-indented Treemaps, and diagrams with duplicate labels are source-only for contextual insertion. The headless `li.addItem` with an omitted anchor remains a legacy document-end append; supply a nonempty `childOf` or `after` to select a location. An explicitly empty anchor is refused.
 
 With Mermaid 12's `usecase-beta`, or Mermaid 13's `usecase` and `usecase-beta`, Visimer can edit supported actor, use case and boundary labels, add an actor beside an existing actor or a use case inside a boundary, and connect declared actors and use cases. Deleting elements, editing relationship labels or types, and adding an initial actor remain source-only. Duplicate labels or identifiers, labels repeated on relationship endpoints, anonymous declarations, JSON, Markdown labels and multiline structures are view-only rather than guessed. JSON or a multiline construct makes the whole diagram view-only. Some other label forms, including Mermaid 12 goals with stereotypes, remain source-only; encoded labels can also prevent additions. Mermaid 11 and Pele do not render Use Case diagrams.
 
