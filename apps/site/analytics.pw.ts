@@ -101,7 +101,7 @@ test('analytics omit diagram content while preserving preset events', async ({ p
 
 const exampleGroups = [
   [['Use Case', 'Buyer', 'usecase'], ['Swimlanes', 'Support', 'swimlane'], ['Ishikawa', 'Process', 'ishikawa'], ['YAML', 'Visimer', 'yaml'], ['C4 beta', 'Customer', 'c4beta'], ['Venn', 'Alpha', 'venn']],
-  [['Railroad', 'auto', 'railroad'], ['Agentflow', 'Team', 'agentflow'], ['ZenUML', 'Order', 'zenuml'], ['Cynefin', 'Investigate', 'cynefin'], ['Event Modeling', 'AddItem', 'eventmodeling']],
+  [['Railroad', 'auto', 'railroad'], ['Agentflow', 'Team', 'agentflow'], ['ZenUML', 'Order', 'zenuml'], ['Cynefin', 'Investigate', 'cynefin'], ['Event Modeling', 'AddItem', 'eventmodeling'], ['Wardley map', 'Portal', 'wardley']],
 ]
 
 for (const [index, examples] of exampleGroups.entries()) test(`new example links preserve safe preset events without sending source (${index + 1})`, async ({ page }) => {

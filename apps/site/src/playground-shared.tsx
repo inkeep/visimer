@@ -122,6 +122,12 @@ cynefin
   tf 01 ui CartUI
   tf 02 cmd AddItem
   tf 03 evt ItemAdded`,
+  wardley: `wardley
+  size [320, 240]
+  anchor Customer [0.92, 0.20]
+  component Portal [0.55, 0.55]
+  component Data [0.25, 0.85]
+  Customer -> Portal`,
 }
 
 export const TYPE_LABELS = {
@@ -144,6 +150,7 @@ export const TYPE_LABELS = {
   zenuml: 'ZenUML',
   cynefin: 'Cynefin',
   eventmodeling: 'Event Modeling',
+  wardley: 'Wardley map',
 } as const
 
 export type PresetKey = keyof typeof TYPE_LABELS
@@ -162,7 +169,8 @@ export function useConnectHint(editor: MermaidWysiwygEditor) {
   }, [editor])
   const snapshot = useCallback(() => {
     const type = editor.result.typeInfo
-    return type?.capability === 'edit' && CONNECTABLE_TYPES.has(type.id) &&
+    return type?.capability === 'edit' &&
+      (type.id === 'wardley' ? editor.result.lineItems?.connectable === true : CONNECTABLE_TYPES.has(type.id)) &&
       !editor.diagnostics.some(diagnostic => diagnostic.severity === 'error')
   }, [editor])
   return useSyncExternalStore(subscribe, snapshot, snapshot)
