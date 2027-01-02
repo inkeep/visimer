@@ -1,4 +1,9 @@
 import { addItemAt } from './add'
+import { addArchitectureService } from './architecture-add'
+import { addBlock, addInitialBlock } from './block-add'
+import { addRequirement } from './requirement-add'
+import { addClassicC4 } from './c4-add'
+import { hasHiddenDirectiveStatement } from './classic-directive'
 import { addPacketField } from './packet'
 import { addDecision, decision, domain, renameDecision, transition, unsafeCynefin } from './cynefin'
 import { addVenn, renameVenn, unsafeVenn, vennRow } from './venn'
@@ -34,7 +39,7 @@ export interface LineItemsGraph {
   headerLine: number
   items: LineItem[]
   lastContentLine: number
-  /** template inserted by `li.addItem` */
+  /** Example insertion text; use `preview` for the actual operation and current scope. */
   addTemplate: string
   connectable?: boolean
   wardleyLinks?: readonly { source: string; target: string }[]
@@ -225,6 +230,8 @@ export function buildLineItemsGraph(
 }
 
 export type LineItemOp =
+  | { type: 'li.addC4'; anchor?: string; kind: 'person' | 'system' }
+  | { type: 'li.addRequirement'; after?: string; kind: 'requirement' | 'element' }
   | { type: 'li.setLabel'; itemId: string; label: string }
   | { type: 'li.setJourneyLabel'; itemId: string; label: string }
   | { type: 'li.setLine'; itemId: string; text: string }
@@ -253,6 +260,8 @@ export function compileLineItemOp(
   op: LineItemOp,
 ): { edits: TextEdit[]; created?: string[] } | null {
   const { graph, lines } = ctx
+  if (((op.type === 'li.addItem' && op.text === undefined) || op.type === 'li.addC4' || op.type === 'li.addRequirement') &&
+    ['architecture', 'block', 'c4', 'requirement'].includes(graph.typeId) && hasHiddenDirectiveStatement(lines)) return null
   if (op.type === 'li.addItem' && ['journey', 'treemap'].includes(graph.typeId) && (op.after === '' || op.childOf === '')) return null
   if (graph.typeId === 'eventmodeling') return eventOp(ctx, op)
   if (graph.typeId === 'usecase') return usecaseOp(ctx, op)
@@ -261,6 +270,16 @@ export function compileLineItemOp(
   const find = (id: string) => graph.items.find((i) => i.entityId === id) ?? null
 
   switch (op.type) {
+    case 'li.addC4': {
+      if (graph.typeId !== 'c4' || (op.kind !== 'person' && op.kind !== 'system')) return null
+      const item = op.anchor === undefined ? undefined : find(op.anchor)
+      return op.anchor !== undefined && !item ? null : addClassicC4(ctx, item ?? undefined, op.kind)
+    }
+    case 'li.addRequirement': {
+      if (graph.typeId !== 'requirement' || (op.kind !== 'requirement' && op.kind !== 'element')) return null
+      const item = op.after === undefined ? undefined : find(op.after)
+      return op.after !== undefined && !item ? null : addRequirement(ctx, item ?? undefined, op.kind)
+    }
     case 'li.setPosition': {
       if (graph.typeId !== 'wardley') return null
       const item = find(op.itemId)
@@ -324,9 +343,24 @@ export function compileLineItemOp(
       return graph.typeId === 'packet' && item ? addPacketField(ctx, item, op.width) : null
     }
     case 'li.addItem': {
+      if (['architecture', 'block'].includes(graph.typeId) && (op.after === '' || op.childOf === '')) return null
       if (graph.typeId === 'packet' && (op.after === '' || op.childOf === '')) return null
       const place = op.childOf ? 'childOf' : 'after'
       const id = op[place]
+      if (graph.typeId === 'c4' && !id && op.text === undefined) return addClassicC4(ctx, undefined, 'person')
+      if (graph.typeId === 'requirement' && !id && op.text === undefined) return addRequirement(ctx, undefined, 'element')
+      if (graph.typeId === 'block' && op.text === undefined) {
+        if (place !== 'after') return null
+        if (id) {
+          const item = find(id)
+          return item ? addBlock(ctx, item) : null
+        }
+        return addBlock(ctx) ?? addInitialBlock(ctx)
+      }
+      if (graph.typeId === 'architecture' && op.text === undefined) {
+        const item = id ? find(id) : null
+        return id && !item ? null : addArchitectureService(ctx, item ?? undefined, place)
+      }
       if (graph.typeId === 'packet' && op.text === undefined) {
         const item = id ? find(id) : graph.items.find(row => /^(?:\d|\+)/.test(row.text))
         return place === 'after' && (!id || item) ? addPacketField(ctx, item ?? undefined) : null

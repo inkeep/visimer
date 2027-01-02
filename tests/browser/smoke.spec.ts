@@ -369,8 +369,8 @@ for (const { kind, code, label, line, next, only = false, adds = [] } of [
   { kind: 'timeline', code: 'timeline\n 2002 : LinkedIn\n 2004 : Facebook', label: 'LinkedIn', line: '2002 : LinkedIn', next: '2003 : LinkedIn', adds: ['Add event'] },
   { kind: 'sankey', code: 'sankey-beta\n\nA,B,10\nB,C,5', label: 'A', line: 'A,B,10', next: 'A,B,20' },
   { kind: 'kanban', code: 'kanban\n todo[Todo]\n  t1[Write]\n done[Done]', label: 'Write', line: 't1[Write]', next: 't1[Write]@{ assigned: "Kim" }', adds: ['Add card below'] },
-  { kind: 'C4', code: 'C4Context\n Person(u, "User", "A person")\n System(s, "Shop", "Main")\n Rel(u, s, "Uses")', label: 'User', line: 'Person(u, "User", "A person")', next: 'Person(u, "User", "Someone")' },
-  { kind: 'architecture', code: 'architecture-beta\n service db(database)[Store]\n service web(server)[Web]', label: 'Store', line: 'service db(database)[Store]', next: 'service db(disk)[Store]' },
+  { kind: 'C4', code: 'C4Context\n Person(u, "User", "A person")\n System(s, "Shop", "Main")\n Rel(u, s, "Uses")', label: 'User', line: 'Person(u, "User", "A person")', next: 'Person(u, "User", "Someone")', adds: ['Add person', 'Add system'] },
+  { kind: 'architecture', code: 'architecture-beta\n service db(database)[Store]\n service web(server)[Web]', label: 'Store', line: 'service db(database)[Store]', next: 'service db(disk)[Store]', adds: ['Add service beside'] },
   { kind: 'block row', code: 'block-beta\n columns 2\n a["Alpha"] b["Beta"]\n c["Gamma"]', label: 'Alpha', line: 'a["Alpha"] b["Beta"]', next: 'a["Alpha"] b["Better"]', only: true },
 ]) {
   test(`Edit line changes the whole source line of a ${kind} item`, async ({ page }, { project }) => {

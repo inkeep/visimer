@@ -28,6 +28,8 @@ Other modules are `agentflow`, `swimlane`, `class` (exports `classDiagram`), `er
 
 Agentflow supports `agentflow.addTask` with a `flow` ID for a selected, unambiguous flow. Unsupported or ambiguous operations return `null`.
 
+Classic C4 `C4Context` supports `li.addC4` with `kind: 'person' | 'system'` and an optional `anchor` entity ID, placing inside a boundary or beside an element. Requirement supports `li.addRequirement` with `kind: 'requirement' | 'element'` and an optional `after` entity ID from `editor.result.lineItems.items`. Omitted anchors select a safe default; empty, missing or ambiguous IDs refuse. Multiline quoted declarations and directive-hidden statements remain source-only for these automatic insertions.
+
 Packet fields appear in `editor.result.lineItems.items`. Dispatch `li.addPacketField` with a field's `entityId` as `itemId` and an integer `width` from 1 through 1024 to append the next range. Fields must be contiguous from bit 0; unsupported or ambiguous source, invalid widths and unknown IDs return `null`. `li.addItem` without explicit text appends a 32-bit field, optionally using an `after` field ID; explicit custom text remains available. `lineItems.addTemplate` contains the next safe field when available, or an empty string when insertion is unsafe.
 
 Event Modeling frames appear in `editor.result.lineItems`. `li.setLabel` renames an unambiguous frame identifier; `eventmodeling.addFrame` with the final frame's `after` ID and `kind` set to `cmd`, `evt`, `rmo`, `ui` or `pcr` appends an independent reset frame; omit `kind` to copy the selected frame's kind, or supply an optional `name` identifier. Unsupported source, repeated identifiers and ambiguous edits return `null`.

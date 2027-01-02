@@ -6,6 +6,7 @@ export const handledClicks = new WeakSet<Event>()
 
 export interface PopoverAction {
   targetId?: string
+  scopeSensitiveInsertion?: boolean
   guard?: string
   /** small text glyph shown on the button (fallback when no icon) */
   glyph?: string
@@ -72,14 +73,19 @@ export class Popover {
   private selection?: { left: number; top: number; width: number; height?: number }
   private obstacles: readonly Obstacle[] = []
   private panelBelowSelection = false
+  private scopeSensitive = false
   private panelBelowToolbar = false
 
-  constructor(host: HTMLElement, private readonly choose?: (owner: string, title: string, panel: string | null, targetId?: string, guard?: string) => void) {
+  constructor(host: HTMLElement, private readonly choose?: (owner: string, title: string, panel: string | null, targetId?: string, guard?: string, scopeSensitiveInsertion?: boolean) => void) {
     this.host = host
   }
 
   get activeOwner() {
     return this.isOpen ? this.owner : undefined
+  }
+
+  get hasScopeSensitiveInsertion() {
+    return this.isOpen && this.scopeSensitive
   }
 
   get isOpen(): boolean {
@@ -97,6 +103,7 @@ export class Popover {
     obstacles: readonly Obstacle[] = []) {
     if (!owner || owner !== this.owner) this.hide()
     this.owner = owner
+    this.scopeSensitive = actions.some(action => action.scopeSensitiveInsertion)
     this.selection = anchorRect
     this.obstacles = obstacles
     const el = this.el ?? document.createElement('div')
@@ -278,7 +285,8 @@ export class Popover {
       const panel = event.currentTarget.closest('.mw-popover-panel') ? this.panelAction : null
       this.hide()
       if (owner && this.choose) {
-        if (action.guard !== undefined) this.choose(owner, action.title, panel, action.targetId, action.guard)
+        if (action.scopeSensitiveInsertion) this.choose(owner, action.title, panel, action.targetId, action.guard, true)
+        else if (action.guard !== undefined) this.choose(owner, action.title, panel, action.targetId, action.guard)
         else if (action.targetId !== undefined) this.choose(owner, action.title, panel, action.targetId)
         else this.choose(owner, action.title, panel)
       }

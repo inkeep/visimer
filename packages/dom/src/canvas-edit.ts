@@ -71,6 +71,12 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 }
 
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
+  if (op.type === 'li.addC4') {
+    return null
+  }
+  if (op.type === 'li.addRequirement') {
+    return null
+  }
   if (op.type === 'li.addPacketField' || op.type === 'li.addItem' && before.lineItems?.typeId === 'packet' && op.text === undefined) return null
   if (before.lineItems?.typeId === 'eventmodeling' && change.origin !== 'canvas') {
     const id = 'itemId' in op ? op.itemId : op.type === 'eventmodeling.addFrame' ? op.after : op.type === 'li.addItem' ? op.after ?? op.childOf : undefined
@@ -139,6 +145,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
     return { ...op, itemId }
   }
   if (op.type === 'li.addItem') {
+    if (['architecture', 'block'].includes(before.lineItems?.typeId ?? '')) return null
     const place = op.childOf ? 'childOf' : 'after'
     const id = op[place]
     if (!id) return op

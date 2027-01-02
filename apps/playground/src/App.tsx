@@ -242,7 +242,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
         <div className={`toolbar${editable ? '' : ' disabled'}`}>
           <button className={tool === 'select' ? 'primary' : ''} onClick={() => setTool('select')}>Select</button>
           <button disabled={['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') || (typeInfo?.id === 'wardley' && !editor.result.lineItems?.connectable)} className={tool === 'connect' && !['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') && (typeInfo?.id !== 'wardley' || !!editor.result.lineItems?.connectable) ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
-          <TypeTools editor={editor} view={view} editable={editable} />
+          <TypeTools editor={editor} view={view} readOnly={readOnly} editable={editable} />
           <span className="spacer" />
           <button disabled={!editable || !editor.canDeleteEntities(editor.selection)} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>
           <button disabled={!editor.canUndo} onClick={() => editor.undo()}>Undo</button>
@@ -305,7 +305,7 @@ function useEditorCode(editor: MermaidWysiwygEditor) {
   return code
 }
 
-function TypeTools({ editor, view, editable }: { editor: MermaidWysiwygEditor; view: MermaidCanvasView | null; editable: boolean }) {
+function TypeTools({ editor, view, readOnly, editable }: { editor: MermaidWysiwygEditor; view: MermaidCanvasView | null; readOnly: boolean; editable: boolean }) {
   const editableRef = useRef(editable)
   editableRef.current = editable
   const packetButton = useRef<HTMLButtonElement>(null)
@@ -396,7 +396,7 @@ function TypeTools({ editor, view, editable }: { editor: MermaidWysiwygEditor; v
     }}>+ Next field</button>
   }
   if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
-    return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'li.addItem' })?.created)}>+ Item</button>
+    return <button disabled={readOnly || (['architecture', 'block', 'c4', 'requirement'].includes(typeId ?? '') && !editor.preview({ type: 'li.addItem' }))} onClick={() => { if (!readOnly) openEditorSoon(editor.dispatch({ type: 'li.addItem' })?.created) }}>+ Item</button>
   }
   return null
 }

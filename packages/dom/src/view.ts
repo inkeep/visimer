@@ -48,6 +48,7 @@ import { ownFill, WaitingLabel } from './waiting-label'
 import { alreadyApplied, applyEdit, remapSelection, type CanvasEdit } from './canvas-edit'
 import { certainEventFrames } from './eventmodeling-identity'
 import { keepZenUmlFormatting, sameZenUmlTarget } from './zenuml-target'
+import { sameContextOwner } from './classic-insertion-scope'
 
 interface RowTarget {
   line: number
@@ -1023,7 +1024,7 @@ export class CanvasView {
     this.errorBadge.className = 'mw-error-badge'
     this.errorBadge.style.display = 'none'
     this.container.append(this.svgHost, this.overlayHost, this.errorBadge)
-    this.popover = new Popover(this.overlayHost, (id, title, panel, targetId, guard) => this.chooseAction(id, title, panel, targetId, guard))
+    this.popover = new Popover(this.overlayHost, (id, title, panel, targetId, guard, insertion) => this.chooseAction(id, title, panel, targetId, guard, insertion))
     this.heldCaret = new HeldCaret(() => this.viewport)
 
     this.renderer = options.renderer ?? mermaidAdapter(options.mermaid, options.mermaidConfig)
@@ -1074,6 +1075,11 @@ export class CanvasView {
         const before = this.codeSeen
         this.codeSeen = code
         const previousItems = this.resultSeen.lineItems
+        const scopeOwner = this.popover.activeOwner
+        const scoped = ['architecture', 'block', 'c4', 'requirement'].includes(previousItems?.typeId ?? '')
+        const insertionVisible = this.popover.hasScopeSensitiveInsertion
+        const changedOwner = scoped && scopeOwner && insertionVisible && !this.writes.causedBy(this) &&
+          !sameContextOwner(this.resultSeen, result, scopeOwner, idRemap.get(scopeOwner) ?? '')
         const preciseItems = previousItems && ['c4beta', 'zenuml', 'wardley', 'journey', 'treemap'].includes(previousItems.typeId)
         const nextItems = new Map(preciseItems ? result.lineItems?.items.map(item => [item.entityId, item.text]) ?? [] : [])
         const changedPreciseItems = preciseItems && (origin !== 'canvas' || (['wardley', 'journey', 'treemap'].includes(previousItems.typeId) && !this.writes.causedBy(this)))
@@ -1083,6 +1089,13 @@ export class CanvasView {
                 : previousItems.typeId === 'wardley' ? item.text.split('%%', 1)[0].trimEnd() !== next?.split('%%', 1)[0].trimEnd() : item.text !== next
             })
           : []
+        if (changedOwner) {
+          const item = previousItems?.items.find(row => row.entityId === scopeOwner)
+          if (item && !changedPreciseItems.includes(item)) changedPreciseItems.push(item)
+          const focused = this.overlayHost.querySelector('.mw-popover:focus-within')
+          this.popover.hide()
+          if (focused) { this.deselect(); this.focusCanvas(); this.announceInterruption() }
+        }
         if (this.connectSource) {
           for (const id of [...this.connectChanged]) {
             const next = idRemap.get(id)
@@ -1551,7 +1564,8 @@ export class CanvasView {
         declined = true
         this.writes.refused()
       }
-    }, packet && this.editor.selection[0] ? { entityId: this.editor.selection[0], index: 0, packet: true } : undefined, 'toolbar')
+    }, packet && this.editor.selection[0] ? { entityId: this.editor.selection[0], index: 0, packet: true } : undefined,
+    !packet && ['architecture', 'block', 'c4', 'requirement'].includes(this.editor.result.typeInfo?.id ?? '') ? 'insertion' : 'toolbar')
     if (!declined) this.startEdit(id => packet ? this.editEntity(id, null, false, true) : this.editEntityLabel(id), undefined, false, adding)
   }
 
@@ -5060,9 +5074,9 @@ export class CanvasView {
   }
 
   private gesture(action: (selection: readonly string[]) => void, target?: AnchorPick,
-    ...request: [kind?: 'action' | 'toolbar' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
+    ...request: [kind?: 'action' | 'toolbar' | 'insertion' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
     const [kind, fixed] = request
-    const acts = kind === 'delete' || kind === 'toolbar' || (kind === 'action' && this.editor.result.typeInfo?.id === 'wardley')
+    const acts = kind === 'delete' || kind === 'toolbar' || kind === 'insertion' || (kind === 'action' && this.editor.result.typeInfo?.id === 'wardley')
     let packetItems = target?.packet && this.editor.result.lineItems?.typeId === 'packet' ? this.editor.result.lineItems.items.map(item => item.text) : undefined
     const packetIndex = packetItems ? this.editor.result.lineItems!.items.findIndex(item => item.entityId === target?.entityId) : -1
     let selection = this.editor.selection.filter(id => !acts || !this.guessedIds.has(id))
@@ -5073,6 +5087,7 @@ export class CanvasView {
     })
     const offChange = this.editor.on('change', ({ idRemap, sourceReplaced, origin, result }) => {
       if (sourceReplaced) valid = false
+      if (!this.writes.causedBy(this) && kind === 'insertion' && ['architecture', 'block', 'c4', 'requirement'].includes(this.editor.result.typeInfo?.id ?? '')) valid = false
       if (packetItems !== undefined) {
         const next = result.lineItems?.typeId === 'packet' ? result.lineItems.items.map(item => item.text) : []
         if (JSON.stringify(next) !== JSON.stringify(packetItems)) {
@@ -5119,7 +5134,7 @@ export class CanvasView {
     }, (!!target && !target.packet) || kind === 'history')
   }
 
-  private chooseAction(entityId: string, title: string, panel: string | null, targetId?: string, guard?: string) {
+  private chooseAction(entityId: string, title: string, panel: string | null, targetId?: string, guard?: string, insertion?: boolean) {
     if (guard !== undefined) {
       const actions = this.actionsFor(entityId)
       const group = panel ? actions.find(action => action.title === panel)?.panel : null
@@ -5139,7 +5154,7 @@ export class CanvasView {
       if (!item?.onClick) return this.explainRefusal('apply this action')
       item.onClick()
       this.updatePopover()
-    }, pick, 'toolbar')
+    }, pick, insertion ? 'insertion' : 'toolbar')
   }
 
   private deleteEntities(ids: readonly string[]) {
