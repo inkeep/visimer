@@ -14,6 +14,8 @@ import { correlateZenUml } from '../zenuml'
 import { correlateWardley } from '../wardley'
 
 const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
+  architecture: { childOf: 'Add service in group', after: 'Add service beside' },
+  block: { after: 'Add block beside' },
   journey: { childOf: 'Add task to section', after: 'Add task after' },
   treemap: { childOf: 'Add child', after: 'Add sibling' },
   wardley: { after: 'Add component nearby' },
@@ -40,6 +42,18 @@ const actions: DiagramActions = (view, id, rename, del) => {
         : { childOf: 'Add subcause (Tab)', after: 'Add sibling cause (Shift+Enter)' }
       : typeId === 'zenuml' ? { after: item.text.includes('->') ? 'Add message after' : 'Add participant after' } : ADD_TITLES[typeId]
     const adds: PopoverAction[] = []
+    if (typeId === 'c4') {
+      for (const kind of ['person', 'system'] as const) {
+        const op = { type: 'li.addC4', anchor: id, kind } as const
+        if (view.editor.preview(op)) adds.push({ scopeSensitiveInsertion: true, glyph: kind === 'person' ? '+ Person' : '+ System', title: `Add ${kind}`, onClick: () => view.addAndType(anchor => ({ type: 'li.addC4', anchor, kind })) })
+      }
+    }
+    if (typeId === 'requirement') {
+      for (const kind of ['requirement', 'element'] as const) {
+        const op = { type: 'li.addRequirement', after: id, kind } as const
+        if (view.editor.preview(op)) adds.push({ scopeSensitiveInsertion: true, glyph: kind === 'requirement' ? '+ Requirement' : '+ Element', title: `Add ${kind}`, onClick: () => view.addAndType(after => ({ type: 'li.addRequirement', after, kind })) })
+      }
+    }
     if (typeId === 'packet' && view.editor.preview({ type: 'li.addPacketField', itemId: id, width: 8 })) {
       const source = view.editor.code
       const guard = JSON.stringify(view.editor.result.lineItems.items.map(row => row.text))
@@ -64,10 +78,10 @@ const actions: DiagramActions = (view, id, rename, del) => {
       }
     }
     if (titles?.childOf && view.editor.preview({ type: 'li.addItem', childOf: id })) {
-      adds.push({ icon: ICONS.branchPlus, title: titles.childOf, onClick: () => view.addItem('childOf') })
+      adds.push({ scopeSensitiveInsertion: typeId === 'architecture' || typeId === 'block', icon: ICONS.branchPlus, title: titles.childOf, onClick: () => view.addItem('childOf') })
     }
     if (titles?.after && view.editor.preview({ type: 'li.addItem', after: id })) {
-      adds.push({ icon: ICONS.listPlus, title: titles.after, onClick: () => view.addItem('after') })
+      adds.push({ scopeSensitiveInsertion: typeId === 'architecture' || typeId === 'block', icon: ICONS.listPlus, title: titles.after, onClick: () => view.addItem('after') })
     }
     if (typeId === 'wardley' && item.label) {
       const graph = view.editor.result.lineItems

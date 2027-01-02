@@ -119,7 +119,9 @@ function buildToolbar() {
     const addBtn = document.createElement('button')
     addBtn.textContent = '+ Item'
     addBtn.title = 'Add an item line'
+    addBtn.disabled = readonlyChk.checked || (['architecture', 'block', 'c4', 'requirement'].includes(typeId ?? '') && !editor.preview({ type: 'li.addItem' }))
     addBtn.addEventListener('click', () => {
+      if (readonlyChk.checked) return
       const res = editor.dispatch({ type: 'li.addItem' })
       const created = res?.created?.[0]
       if (created) setTimeout(() => view.editEntityLabel(created), 350)

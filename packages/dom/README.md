@@ -112,6 +112,7 @@ Cynefin also refuses a pending edit if a source, API or external change alters
 its decision text or owning domain, rather than following a potentially different target.
 Wardley similarly refuses a pending edit when its component declaration changes.
 Journey and Treemap also refuse pending insertion or label edits when their selected section or ancestor changes; score or value changes alone preserve an unchanged label draft.
+Architecture, Block, classic C4 and Requirement refuse a pending scope-dependent insertion on an intervening source change; other toolbar actions retain their normal target checks.
 If what it edits is gone, the canvas names the discarded edit.
 A label being typed stays open when the replacement leaves that label's text
 and element unchanged: typing continues on the new source, and text already

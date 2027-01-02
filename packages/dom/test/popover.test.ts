@@ -46,6 +46,16 @@ test('an owned popover with a chooser sends the choice there instead', () => {
   expect(onClick).not.toHaveBeenCalled()
 })
 
+test('a scope-sensitive insertion preserves the pressed action metadata', () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const choose = vi.fn()
+  const popover = new Popover(host, choose)
+  popover.show(anchor, [{ title: 'Add block beside', scopeSensitiveInsertion: true, onClick: vi.fn() }], 'item:2')
+  host.querySelector<HTMLButtonElement>('.mw-popover > button')!.click()
+  expect(choose).toHaveBeenCalledWith('item:2', 'Add block beside', null, undefined, undefined, true)
+})
+
 test('a panel choice carries its destination to the chooser', () => {
   const host = document.createElement('div')
   document.body.append(host)

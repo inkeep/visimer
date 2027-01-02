@@ -253,11 +253,11 @@ async function mount({ code, plugin, usePele, panZoom, editorMode, editorDiagram
       document.body.append(host)
       new MermaidCodeMirror(host, editor)
     },
-    async share(refuse?: string) {
+    async share(refuse?: string, real = false) {
       const peer = document.createElement('aside')
       peer.style.cssText = container.style.cssText
       container.after(peer)
-      const options: RendererOptions = usePele && !refuse ? { mermaid } : {
+      const options: RendererOptions = (real || usePele) && !refuse ? { mermaid } : {
         renderer: peleAdapter((await import('../../packages/dom/test/pele-fixture')).pele),
       }
       if (refuse && options.renderer) {
@@ -459,7 +459,7 @@ declare global {
       holdLiveWrites(): void
       releaseLiveWrites(): Promise<void>
       peerCode?: string
-      share(refuse?: string): Promise<void>
+      share(refuse?: string, real?: boolean): Promise<void>
       addCodePane(): Promise<void>
       changedDrawing(): { lines: number; moved: string[]; added: number; repeatedIds: string[] }
       underToolbar(): string[] | null

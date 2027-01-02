@@ -79,6 +79,8 @@ The playground doubles as a manual harness for its bundled samples. Other diagra
 
 ## Running
 
+Contextual insertion coverage for Architecture, Block, classic C4 and Requirement lives in `tests/browser/architecture-insert.spec.ts`, `tests/browser/block-insert.spec.ts` and `tests/browser/c4-requirement-insert.spec.ts`, with focused core and stale-write tests beside the implementations.
+
 The Event Modeling browser fixture in `tests/browser/eventmodeling.spec.ts` runs on the default Mermaid 11.17.2, 12.4.1 and 13.0.0 projects; use `MERMAID_PATH` to probe a different version.
 
 The Agentflow browser fixture in `tests/browser/agentflow.spec.ts` uses the
