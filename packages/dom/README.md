@@ -108,6 +108,8 @@ insertions are instead refused on any external source change, so a reused
 group ID cannot redirect an insertion. Event Modeling edits and insertions are
 refused when the target frame's number, kind, identifier or reset status changes;
 unrelated frame changes may still be followed.
+Pending Quadrant, Sankey and Gitgraph contextual insertions are refused on any
+intervening source change, including another canvas or a host-dispatched edit.
 Cynefin also refuses a pending edit if a source, API or external change alters
 its decision text or owning domain, rather than following a potentially different target.
 Wardley similarly refuses a pending edit when its component declaration changes.

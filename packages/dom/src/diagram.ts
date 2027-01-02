@@ -10,9 +10,11 @@ export interface ActionContext {
   readonly svg: SVGSVGElement | null
   readonly renderer: RendererAdapter
   readonly mermaidConfig: Record<string, unknown>
-  dispatch(op: EditorOp, reason?: string): void
+  selectedElement(id: string): Element | null
+  dispatch(op: EditorOp, reason?: string, applied?: () => void): void
   addAndEdit(op: EditorOp): void
   openPrompt(open: (host: HTMLElement, close: () => void) => () => void): void
+  discardPrompt(name: string): void
   isReadOnly(): boolean
   isChanging(id: string): boolean
   addAndType(make: (id: string) => EditorOp): void

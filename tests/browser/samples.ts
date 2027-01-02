@@ -105,10 +105,10 @@ const scenarios: Record<string, Sample> = {
   quadrant: { count: 3, edit: line(8, 'Campaign A', 'Campaign Z') },
   requirement: { count: 7, edit: line(7, 'test_entity', 'Test thing') },
   gitgraph: {
-    count: 3,
-    partial: ['item:1', 'item:3', 'item:7'],
+    count: 7,
+    partial: ['item:1', 'item:2', 'item:3', 'item:5', 'item:6', 'item:7', 'item:9'],
     edit: line(1, 'Init', 'Start here'),
-    gap: 'Branch and checkout statements compete for the same branch label (3/5).',
+    gap: 'Branch and checkout statements compete for the same branch label.',
   },
   c4: {
     count: 5,
@@ -139,6 +139,10 @@ const scenarios: Record<string, Sample> = {
 }
 
 export const peleCoverage: Record<string, Coverage> = {
+  gitgraph: {
+    count: 3, partial: ['item:1', 'item:3', 'item:7'],
+    gap: 'Pele does not expose the bare commit identities used for insertion.',
+  },
   block: {
     count: 6, partial: ['item:2', 'item:3', 'item:5', 'item:6', 'item:7', 'item:10'],
     gap: 'The composite block has no editable label.',

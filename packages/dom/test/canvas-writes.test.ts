@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import { MermaidWysiwygEditor } from '@visimer/core'
+import { MermaidWysiwygEditor, type EditorOp } from '@visimer/core'
 import { MermaidCanvasView, type MermaidLike } from '../src'
 import { CanvasEditor } from '../src/diagram'
 import { flowchart } from '../src/slim'
@@ -12,6 +12,40 @@ if (typeof (globalThis as { CSS?: unknown }).CSS === 'undefined') {
 }
 
 const CODE = 'flowchart TD\n  A[Start] --> B[End]\n'
+
+it('refuses a queued contextual write when a host dispatch changes its anchor', async () => {
+  const code = 'gitGraph\n commit\n branch dev\n commit\n checkout main\n commit'
+  const editor = new MermaidWysiwygEditor({ code })
+  const { view, mermaid } = mount(editor)
+  await view.render()
+  mermaid.hold(true)
+  const pending = CanvasWrites.for(editor).write(view, { op: { type: 'gitgraph.addCommit', after: 'item:4' } }, 'add commit')
+  expect(editor.dispatch({ type: 'li.setLine', itemId: 'item:4', text: 'checkout dev' })).not.toBeNull()
+  const replacement = code.replace('checkout main', 'checkout dev')
+  mermaid.hold(false)
+  mermaid.release()
+  await pending
+  expect(editor.code).toBe(replacement)
+})
+
+for (const { code, replacement, op } of [
+    { code: 'quadrantChart\n A: [0.2, 0.2]\n B: [0.8, 0.8]', replacement: 'quadrantChart\n A: [0.3, 0.2]\n B: [0.8, 0.8]', op: { type: 'quadrant.addPoint', after: 'item:1' } },
+    { code: 'sankey-beta\nA,B,1\nB,C,2', replacement: 'sankey-beta\nA,Z,1\nB,C,2', op: { type: 'sankey.addFlow', source: 'A', target: 'D', value: 1 } },
+    { code: 'gitGraph\n commit\n branch dev\n commit', replacement: 'gitGraph\n commit\n branch other\n commit', op: { type: 'gitgraph.addCommit', after: 'item:2' } },
+  ] as { code: string; replacement: string; op: EditorOp }[]) {
+  it.each(['external', 'api', 'code'] as const)(`refuses queued ${op.type} after replacement from %s`, async origin => {
+    const editor = new MermaidWysiwygEditor({ code })
+    const { view, mermaid } = mount(editor)
+    await view.render()
+    mermaid.hold(true)
+    const pending = CanvasWrites.for(editor).write(view, { op }, 'add contextual item')
+    editor.setCode(replacement, origin)
+    mermaid.hold(false)
+    mermaid.release()
+    await pending
+    expect(editor.code).toBe(replacement)
+  })
+}
 
 it.each(['external', 'code', 'api'] as const)('does not open a pending Event Modeling insertion on a replaced target from %s', async origin => {
   const code = 'eventmodeling\n tf 01 evt Stable\n rf 02 evt NewEvent'

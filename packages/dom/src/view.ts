@@ -1,6 +1,6 @@
 import { CanvasEditor, type CanvasDiagram } from './diagram'
 import { DiagramOverview } from './overview'
-import { certainIds, applyEdits, mapOffset, sameContextualLabel } from '@visimer/core/base'
+import { certainIds, applyEdits, mapOffset, parseSankeyRow, sameContextualLabel } from '@visimer/core/base'
 import type {
   MermaidWysiwygEditor,
   Diagnostic,
@@ -129,7 +129,7 @@ type LabelSubmission = {
 
 const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
 
-type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean; relatedId?: string; packet?: boolean }
+type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean; relatedId?: string; packet?: boolean; sankeyName?: string }
 
 interface Tap {
   target?: Element
@@ -1120,6 +1120,17 @@ export class CanvasView {
           this.announceInterruption()
         }
         const outside = !this.writes.causedBy(this)
+        if (outside && previousItems?.typeId === 'sankey' && this.popoverAnchorPick) {
+          const pick = this.popoverAnchorPick
+          const name = pick.entityId.startsWith('sankey-node:') ? pick.entityId.slice('sankey-node:'.length) : null
+          const next = idRemap.get(pick.entityId)
+          const row = next && result.lineItems?.items.find(item => item.entityId === next)
+          const retained = !sourceReplaced && !!name && !!next && (next === pick.entityId || (!!row && parseSankeyRow(row.text)?.target === name))
+          if (!retained) {
+            this.popoverAnchorPick = null
+            this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+          }
+        }
         if (outside && previousItems?.typeId === 'wardley' && changedPreciseItems.length) this.popover.hide()
         const outsidePrecise = (this.resultSeen.typeInfo?.id === 'cynefin' && (origin === 'code' || origin === 'api' || origin === 'external')) || (['wardley', 'journey', 'treemap'].includes(this.resultSeen.typeInfo?.id ?? '') && outside)
         this.certainIds = origin === 'external' || outsidePrecise ? certainIds(this.resultSeen, result, idRemap, edits) : idRemap
@@ -1131,6 +1142,12 @@ export class CanvasView {
         }
         if (outside && this.resultSeen.typeInfo?.id === 'eventmodeling') {
           this.certainIds = certainEventFrames(this.resultSeen, result, this.certainIds)
+        }
+        const contextInsertion = ['quadrant', 'sankey', 'gitgraph'].includes(this.resultSeen.typeInfo?.id ?? '')
+        if (outside && contextInsertion) {
+          const certain = new Map(this.certainIds)
+          for (const item of this.resultSeen.lineItems?.items ?? []) certain.set(item.entityId, null)
+          this.certainIds = certain
         }
         if (changedPreciseItems.length) {
           const certain = new Map(this.certainIds)
@@ -1162,8 +1179,8 @@ export class CanvasView {
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
         if (sourceReplaced) this.drawingReplaced = true
         this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
-        this.followQueuedEdits(eventModeling || outsidePrecise ? labelIds : idRemap, sourceReplaced, origin === 'external' || outsidePrecise || (eventModeling && outside), outside && (origin !== 'history' || previousItems?.typeId === 'wardley'), previousItems?.typeId, labelIds)
-        this.removingEntities = this.remapTargets(eventModeling ? this.certainIds : idRemap, sourceReplaced, kept) && origin === 'canvas'
+        this.followQueuedEdits(eventModeling || outsidePrecise || contextInsertion ? labelIds : idRemap, sourceReplaced, origin === 'external' || outsidePrecise || ((eventModeling || contextInsertion) && outside), outside && (origin !== 'history' || previousItems?.typeId === 'wardley'), previousItems?.typeId, labelIds)
+        this.removingEntities = this.remapTargets(eventModeling || contextInsertion ? this.certainIds : idRemap, sourceReplaced, kept) && origin === 'canvas'
         if (kept) this.rebaseLabel()
         this.checkVisibilityAfterChange = origin === 'code' || origin === 'api' || origin === 'external'
         const [id] = this.editor.selection
@@ -1181,7 +1198,8 @@ export class CanvasView {
           this.announceDiscard(discarded)
         }
       }),
-      this.editor.on('selectionChange', ({ entityIds }) => {
+      this.editor.on('selectionChange', ({ entityIds, origin }) => {
+        if (origin !== 'canvas' && this.popoverAnchorPick && (entityIds.length !== 1 || entityIds[0] !== this.popoverAnchorPick.entityId)) this.popoverAnchorPick = null
         if (entityIds.length && this.submission?.refused && !entityIds.includes(this.draftOwner())) this.discardDraft()
         this.applySelectionStyles()
       }),
@@ -2573,6 +2591,7 @@ export class CanvasView {
 
   private pickAnchor(hit: { id: string; el: Element }, e: MouseEvent, svg = this.svg, target: EventTarget | null = e.target): AnchorPick {
     const pick: AnchorPick = { entityId: hit.id, index: this.lowerWaiting(() => this.entityElementIndex(hit.id, hit.el, svg)) }
+    pick.sankeyName = hit.el.getAttribute('data-mw-sankey-name') ?? undefined
     if (hit.id.startsWith('item:') && target instanceof Element && pressedValue(target, e.clientY)) pick.value = true
     if (hit.el.matches('path, line') && !hit.id.startsWith('slice:') && (e.detail || e.type === 'pointerdown')) {
       const box = hit.el.getBoundingClientRect()
@@ -2887,6 +2906,7 @@ export class CanvasView {
       const select = (ids: readonly string[]) => {
         this.popoverAnchorPick = pick
         this.editor.isolateListeners(() => this.editor.setSelection([...ids], 'canvas'))
+        if (this.editor.result.lineItems?.typeId === 'sankey') this.applySelectionStyles()
         this.updatePopover()
       }
       if (this.writes.pending || this.removingEntities) {
@@ -3092,12 +3112,14 @@ export class CanvasView {
   private pickedElement(entityId: string): Element | null {
     const pick = this.popoverAnchorPick
     if (pick?.entityId !== entityId) return null
-    return this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)[pick.index] ?? null
+    const matches = this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(entityId)}"]`)
+    if (pick.sankeyName) return [...matches ?? []].find(el => el.getAttribute('data-mw-sankey-name') === pick.sankeyName) ?? null
+    return matches?.[pick.index] ?? null
   }
 
   private sourceCaption(text: string) {
     return this.editor.result.lineItems?.typeId === 'sankey'
-      ? this.svg?.querySelector(`[data-mw-source="${CSS.escape(text)}"]`) : null
+      ? this.svg?.querySelector(`:is(.node-labels, .pele-labels) [data-mw-source="${CSS.escape(text)}"]`) : null
   }
 
   private pieLabel(entityId: string): Element | null {
@@ -5034,7 +5056,8 @@ export class CanvasView {
   }
 
   private dispatch(op: EditorOp, reason = 'apply this edit', applied?: (result: OpResult) => void, refused?: () => void) {
-    return this.write({ op }, this.editor.selection.join(', ') || op.type, {
+    const name = op.type === 'quadrant.addPoint' ? 'new point' : op.type === 'sankey.addFlow' ? 'new flow' : op.type === 'gitgraph.addCommit' ? 'new commit' : this.editor.selection.join(', ') || op.type
+    return this.write({ op }, name, {
       applied,
       refused: () => {
         refused?.()
@@ -5121,11 +5144,18 @@ export class CanvasView {
         if (this.pendingPick === target) this.pendingPick = null
       }
       if (!current || this.destroyed) { if (target?.packet) this.writes.refused(); return }
+      if (kind === 'pick' && target?.sankeyName) {
+        const picked = this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(target.entityId)}"]`)[target.index]
+        if (picked?.getAttribute('data-mw-sankey-name') !== target.sankeyName) valid = false
+      }
       if (kind === 'camera') return action(selection)
       if ((this.inlineInput || this.inPlaceSession) && kind !== 'reopen') { if (target?.packet) this.writes.refused(); return }
       if (!valid || fixed?.ids === null) {
         if (kind === 'history') return
-        if (kind === 'pick') return this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+        if (kind === 'pick') {
+          if (this.resultSeen.typeInfo?.id === 'sankey') this.announceInterruption()
+          return this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+        }
         if (kind === 'delete') return this.explainRefusal('delete this selection')
         if (target && (!target.packet || this.editor.selection.includes(target.entityId))) this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
         return this.explainRefusal('use a replaced selection')
@@ -5173,7 +5203,7 @@ export class CanvasView {
 
   private followQueuedEdits(ids: IdRemap, replaced: boolean, external: boolean, foreign: boolean, previousType?: string, labelIds: IdRemap = this.certainIds) {
     for (const edit of this.queuedEdits) {
-      const precise = ['zenuml', 'eventmodeling'].includes(previousType ?? '') || ['zenuml', 'eventmodeling'].includes(this.resultSeen.lineItems?.typeId ?? '')
+      const precise = ['zenuml', 'eventmodeling', 'quadrant', 'sankey', 'gitgraph'].includes(previousType ?? '') || ['zenuml', 'eventmodeling', 'quadrant', 'sankey', 'gitgraph'].includes(this.resultSeen.lineItems?.typeId ?? '')
       const outside = edit.added || precise ? foreign : external
       const mapping = edit.added || (outside && precise) ? labelIds : ids
       edit.id = replaced || !edit.id ? null : mapping.get(edit.id) ?? null
@@ -5304,6 +5334,10 @@ export class CanvasView {
       return
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (this.resultSeen.typeInfo?.id === 'sankey' && this.pendingPick) {
+        e.preventDefault()
+        return this.explainRefusal('delete a pending selection')
+      }
       if (this.readOnly || (!this.editor.selection.length && !this.writes.pending)) {
         if (e.target === this.viewport) e.preventDefault()
         return
@@ -5378,7 +5412,9 @@ export class CanvasView {
     this.svg.querySelectorAll('.mw-selected').forEach((el) => el.classList.remove('mw-selected'))
     for (const id of this.editor.selection) {
       if (this.changingIds.has(id)) continue
+      const sankeyName = this.editor.result.lineItems?.typeId === 'sankey' ? this.pickedElement(id)?.getAttribute('data-mw-sankey-name') : null
       this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`).forEach((el) => {
+        if (sankeyName && el.getAttribute('data-mw-sankey-name') !== sankeyName) return
         el.classList.add('mw-selected')
       })
     }
@@ -5651,7 +5687,8 @@ export class CanvasView {
       svg: this.svg,
       renderer: this.renderer,
       mermaidConfig: this.mermaidConfig,
-      dispatch: (op, reason) => this.dispatch(op, reason),
+      selectedElement: id => this.pickedElement(id),
+      dispatch: (op, reason, applied) => this.dispatch(op, reason, applied),
       addAndEdit: op => this.addAndEdit(op),
       isReadOnly: () => this.readOnly,
       isChanging: entityId => this.changingIds.has(entityId) || this.guessedIds.has(entityId),
@@ -5660,6 +5697,7 @@ export class CanvasView {
         this.popover.hide()
         this.closeJsonPrompt = open(this.container, () => { this.closeJsonPrompt = undefined })
       },
+      discardPrompt: name => this.announce(`Discarded ${name}: the diagram changed.`),
       addAndType: make => this.addAndType(make),
       addPacketField: (id, width) => this.addPacketField(id, width),
       addItem: place => this.addItem(place),

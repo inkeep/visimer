@@ -395,7 +395,7 @@ function TypeTools({ editor, view, readOnly, editable }: { editor: MermaidWysiwy
       view.addPacketField(id!, 32)
     }}>+ Next field</button>
   }
-  if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
+  if (editor.result.lineItems?.addTemplate && !['quadrant', 'sankey', 'gitgraph', 'journey', 'treemap'].includes(editor.result.lineItems.typeId)) {
     return <button disabled={readOnly || (['architecture', 'block', 'c4', 'requirement'].includes(typeId ?? '') && !editor.preview({ type: 'li.addItem' }))} onClick={() => { if (!readOnly) openEditorSoon(editor.dispatch({ type: 'li.addItem' })?.created) }}>+ Item</button>
   }
   return null

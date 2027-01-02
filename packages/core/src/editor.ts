@@ -20,11 +20,15 @@ import type { PieGraph, PieOp } from './pie/index'
 import type { GanttGraph, GanttOp } from './gantt/index'
 import type { LineItemsGraph, LineItemOp } from './lineitems/index'
 import type { EventModelingOp } from './lineitems/eventmodeling'
+import type { QuadrantInsertOp } from './lineitems/quadrant-insert'
+import type { SankeyInsertOp } from './lineitems/sankey-insert'
+import type { GitGraphInsertOp } from './lineitems/gitgraph-insert'
+import { sankeyNodeInventory } from './lineitems/label'
 import type { JsonDocument } from './json'
 import type { YamlDocument } from './yaml'
 import type { RailroadGraph } from './railroad'
 
-export type EditorOp = FlowchartOp | SwimlaneOp | AgentflowOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp | EventModelingOp
+export type EditorOp = FlowchartOp | SwimlaneOp | AgentflowOp | SequenceOp | StateOp | ClassOp | ErOp | PieOp | GanttOp | LineItemOp | EventModelingOp | QuadrantInsertOp | SankeyInsertOp | GitGraphInsertOp
   | { type: 'json.setScalar'; path: string; value: string }
   | { type: 'json.addProperty'; path: string; key: string; value: string }
   | { type: 'yaml.setScalar'; path: string; value: string }
@@ -876,6 +880,10 @@ export class DiagramEditor {
     const gantt = this._result.gantt
     if (gantt && id.startsWith('task:')) return gantt.tasks.some((t) => t.entityId === id)
     const li = this._result.lineItems
+    if (li?.typeId === 'sankey' && id.startsWith('sankey-node:')) {
+      const name = id.slice('sankey-node:'.length)
+      return sankeyNodeInventory(li.items).shared.has(name)
+    }
     if (li && id.startsWith('item:')) return li.items.some((i) => i.entityId === id)
     if (id.startsWith('json:')) return !!(this._result.json ?? this._result.yaml)?.nodes.some(node => node.path === id.slice(5))
     if (id.startsWith('railroad:')) return !!this._result.railroad?.terminals.some(item => item.id === id)

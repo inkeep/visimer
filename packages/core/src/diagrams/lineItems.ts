@@ -1,6 +1,9 @@
 import type { Diagram } from '../editor'
 import { buildLineItemsGraph, compileLineItemOp, lineItemAt, lineItemSpans, type LineItemOp } from '../lineitems/index'
 import { eventOp } from '../lineitems/eventmodeling'
+import { addQuadrantPoint } from '../lineitems/quadrant-insert'
+import { addSankeyFlow } from '../lineitems/sankey-insert'
+import { addGitGraphCommit } from '../lineitems/gitgraph-insert'
 
 const lineItems: Omit<Diagram, 'id'> = {
   project(result, id) {
@@ -9,6 +12,9 @@ const lineItems: Omit<Diagram, 'id'> = {
     if (id === 'wardley' && !result.lineItems && result.typeInfo) result.typeInfo = { ...result.typeInfo, capability: 'render' }
   },
   compile({ code, lines, lineItems: graph }, op) {
+    if (graph?.typeId === 'gitgraph' && op.type === 'gitgraph.addCommit') return addGitGraphCommit({ code, lines, graph }, op)
+    if (graph?.typeId === 'sankey' && op.type === 'sankey.addFlow') return addSankeyFlow({ code, lines, graph }, op)
+    if (graph?.typeId === 'quadrant' && op.type === 'quadrant.addPoint') return addQuadrantPoint({ code, lines, graph }, op)
     if (graph?.typeId === 'eventmodeling' && op.type === 'eventmodeling.addFrame') return eventOp({ code, lines, graph }, op)
     if (!graph || !op.type.startsWith('li.')) return null
     return compileLineItemOp({ code, lines, graph }, op as LineItemOp)

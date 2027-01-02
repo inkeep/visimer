@@ -71,6 +71,7 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
 }
 
 function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: IdRemap): EditorOp | null {
+  if (op.type === 'sankey.addFlow' || op.type === 'quadrant.addPoint' || op.type === 'gitgraph.addCommit') return null
   if (op.type === 'li.addC4') {
     return null
   }

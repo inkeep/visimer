@@ -10,7 +10,8 @@ import { addVenn, renameVenn, unsafeVenn, vennRow } from './venn'
 import { eventGraph, eventOp } from './eventmodeling'
 import { addCause, renameCause } from './ishikawa'
 import { itemLines, removeItem } from './delete'
-import { editItemLabel, labelField, parseSankeyRow } from './label'
+import { editItemLabel, labelField, parseSankeyRow, sankeyNodeInventory, sankeyTargetField } from './label'
+import { addLegacyItem } from './legacy-insert'
 import { usecaseGraph, usecaseOp } from './usecase'
 import { c4betaGraph, c4betaOp } from './c4beta'
 import { zenumlGraph, zenumlOp } from './zenuml'
@@ -347,6 +348,7 @@ export function compileLineItemOp(
       if (graph.typeId === 'packet' && (op.after === '' || op.childOf === '')) return null
       const place = op.childOf ? 'childOf' : 'after'
       const id = op[place]
+      if (['quadrant', 'sankey', 'gitgraph'].includes(graph.typeId) && op.text === undefined) return op.after !== undefined || op.childOf !== undefined ? null : addLegacyItem(ctx)
       if (graph.typeId === 'c4' && !id && op.text === undefined) return addClassicC4(ctx, undefined, 'person')
       if (graph.typeId === 'requirement' && !id && op.text === undefined) return addRequirement(ctx, undefined, 'element')
       if (graph.typeId === 'block' && op.text === undefined) {
@@ -418,6 +420,15 @@ export function compileLineItemOp(
 }
 
 export function lineItemSpans(graph: LineItemsGraph, lines: LineInfo[], entityId: string): Span[] {
+  if (graph.typeId === 'sankey' && entityId.startsWith('sankey-node:')) {
+    const name = entityId.slice('sankey-node:'.length)
+    return graph.items.filter(item => parseSankeyRow(item.text)?.target === name).map(item => {
+      const line = lines[item.lineIndex]
+      const field = sankeyTargetField(item.text)
+      const start = line.start + line.indent.length + (field?.start ?? 0)
+      return { start, end: field ? start + field.raw.length : itemEnd(lines, item) }
+    })
+  }
   const item = graph.items.find((i) => i.entityId === entityId)
   if (!item) return []
   const line = lines[item.lineIndex]
@@ -425,6 +436,17 @@ export function lineItemSpans(graph: LineItemsGraph, lines: LineInfo[], entityId
 }
 
 export function lineItemAt(graph: LineItemsGraph, lines: LineInfo[], offset: number): string | null {
+  if (graph.typeId === 'sankey') {
+    const { shared } = sankeyNodeInventory(graph.items)
+    for (const item of graph.items) {
+      if (item.text.includes('\n')) continue
+      const line = lines[item.lineIndex]
+      const field = sankeyTargetField(item.text)
+      if (!field) continue
+      const start = line.start + line.indent.length + field.start
+      if (offset >= start && offset < start + field.raw.length && shared.has(field.label)) return `sankey-node:${field.label}`
+    }
+  }
   for (const item of graph.items) {
     const line = lines[item.lineIndex]
     if (offset >= line.start && offset <= itemEnd(lines, item)) return item.entityId
