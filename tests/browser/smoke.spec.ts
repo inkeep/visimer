@@ -365,7 +365,7 @@ for (const { kind, code, label, line, next, only = false, adds = [] } of [
   { kind: 'quadrant', code: 'quadrantChart\n title Reach\n Item A: [0.3, 0.6]\n Item B: [0.8, 0.1]', label: 'Item A', line: 'Item A: [0.3, 0.6]', next: 'Item A: [0.7, 0.2]', adds: ['Add point nearby'] },
   { kind: 'packet', code: 'packet-beta\n 0-15: "Source"\n 16-31: "Dest"', label: 'Dest', line: '16-31: "Dest"', next: '16-23: "Dest"', adds: ['Next field'] },
   { kind: 'treemap', code: 'treemap-beta\n"Root"\n    "Leaf A": 10\n    "Leaf B": 20', label: 'Leaf A', line: '"Leaf A": 10', next: '"Leaf A": 15', adds: ['Add sibling'] },
-  { kind: 'radar', code: 'radar-beta\n axis m["Math"], s["Sci"], e["Eng"]\n curve a["Alice"]{85, 90, 80}', label: 'Alice', line: 'curve a["Alice"]{85, 90, 80}', next: 'curve a["Alice"]{15, 90, 80}' },
+  { kind: 'radar', code: 'radar-beta\n axis m["Math"], s["Sci"], e["Eng"]\n curve a["Alice"]{85, 90, 80}', label: 'Alice', line: 'curve a["Alice"]{85, 90, 80}', next: 'curve a["Alice"]{15, 90, 80}', adds: ['Add series'] },
   { kind: 'timeline', code: 'timeline\n 2002 : LinkedIn\n 2004 : Facebook', label: 'LinkedIn', line: '2002 : LinkedIn', next: '2003 : LinkedIn', adds: ['Add event'] },
   { kind: 'sankey', code: 'sankey-beta\n\nA,B,10\nB,C,5', label: 'A', line: 'A,B,10', next: 'A,B,20', adds: ['Add flow from this node'] },
   { kind: 'kanban', code: 'kanban\n todo[Todo]\n  t1[Write]\n done[Done]', label: 'Write', line: 't1[Write]', next: 't1[Write]@{ assigned: "Kim" }', adds: ['Add card below'] },
@@ -622,6 +622,15 @@ test('every radar axis name selects its row, and only the first opens as text', 
   }
   const p = await linePoint(page, 'Sci')
   await page.mouse.dblclick(p.x, p.y)
+  await expect(input).toHaveText(first)
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.press('Enter')
+  expect(await settledCode(page)).toBe(code)
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => window.canvas.settlePresses())
+  await page.mouse.dblclick(p.x, p.y)
+  await expect(input).toHaveText(first)
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.insertText(first.replace('Sci', 'Art'))
   await page.keyboard.press('Enter')

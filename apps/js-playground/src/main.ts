@@ -47,21 +47,30 @@ const SHAPES: Array<{ id: ShapeId; label: string }> = [
 
 // ---------- toolbar ----------
 
-let packetPress: { id: string; valid: boolean } | null = null
-let packetToolbarView: MermaidCanvasView | null = null
+let contextPress: { id: string; valid: boolean; type: 'packet' | 'radar'; rows: string[]; index: number } | null = null
+let contextToolbarView: MermaidCanvasView | null = null
+let releaseDeleteTarget: (() => void) | null = null
+
+function contextOp(typeId: string, itemId: string) {
+  return typeId === 'packet' ? { type: 'li.addPacketField' as const, itemId, width: 32 }
+    : { type: 'li.addRadarSeries' as const, itemId }
+}
 
 function buildToolbar() {
   const editable = editor.result.typeInfo?.capability === 'edit' && !readonlyChk.checked
   toolbarEl.classList.toggle('disabled', !editable)
-  const existingPacket = toolbarEl.querySelector<HTMLButtonElement>('#btn-packet-next')
-  if (editor.result.typeInfo?.id === 'packet' && existingPacket && packetToolbarView === view) {
+  const typeId = editor.result.typeInfo?.id
+  const existingContext = toolbarEl.querySelector<HTMLButtonElement>('#btn-context-add')
+  if ((typeId === 'packet' || typeId === 'radar') && existingContext?.dataset.diagram === typeId && contextToolbarView === view) {
     const id = editor.selection.length === 1 ? editor.selection[0] : undefined
-    existingPacket.disabled = !editable || !id || !editor.preview({ type: 'li.addPacketField', itemId: id, width: 32 })
+    existingContext.disabled = !editable || !id || !editor.preview(contextOp(typeId, id))
     updateToolButtons()
     return
   }
-  packetPress = null
-  packetToolbarView = null
+  contextPress = null
+  contextToolbarView = null
+  releaseDeleteTarget?.()
+  releaseDeleteTarget = null
   toolbarEl.innerHTML = ''
 
   const btn = (label: string, title: string, onClick: () => void, cls = '') => {
@@ -83,7 +92,6 @@ function buildToolbar() {
     'tool',
   )
   connectBtn.dataset.tool = 'connect'
-  const typeId = editor.result.typeInfo?.id
   connectBtn.disabled = typeId === 'zenuml' || typeId === 'agentflow' || typeId === 'eventmodeling' || (typeId === 'wardley' && !editor.result.lineItems?.connectable)
   if (typeId === 'wardley' && connectBtn.disabled) connectBtn.title = 'No new Wardley dependency is available'
   if (typeId === 'agentflow') connectBtn.title = 'Connecting Agentflow nodes is not supported'
@@ -92,27 +100,31 @@ function buildToolbar() {
   if (connectBtn.disabled && view.currentTool === 'connect') view.setTool('select')
   const isSequence = typeId === 'sequence'
 
-  if (typeId === 'packet') {
+  if (typeId === 'packet' || typeId === 'radar') {
     const addBtn = document.createElement('button')
     const id = editor.selection.length === 1 ? editor.selection[0] : undefined
-    const op = id ? { type: 'li.addPacketField' as const, itemId: id, width: 32 } : null
-    addBtn.textContent = '+ Next field'
-    addBtn.id = 'btn-packet-next'
+    const op = id ? contextOp(typeId, id) : null
+    addBtn.textContent = typeId === 'packet' ? '+ Next field' : '+ Series'
+    addBtn.id = 'btn-context-add'
+    addBtn.dataset.diagram = typeId
     addBtn.disabled = !editable || !op || !editor.preview(op)
     view.registerInteractionTarget(addBtn)
-    packetToolbarView = view
+    contextToolbarView = view
     addBtn.addEventListener('pointerdown', () => {
       const selected = editor.selection.length === 1 ? editor.selection[0] : undefined
-      packetPress = selected ? { id: selected, valid: true } : null
+      const items = editor.result.lineItems?.items ?? []
+      const index = items.findIndex(item => item.entityId === selected)
+      contextPress = selected && index >= 0 ? { id: selected, valid: true, type: typeId, rows: items.map(item => item.text), index } : null
     })
-    addBtn.addEventListener('pointercancel', () => { packetPress = null })
+    addBtn.addEventListener('pointercancel', () => { contextPress = null })
     addBtn.addEventListener('click', event => {
       const selected = editor.selection.length === 1 ? editor.selection[0] : undefined
-      const pressed = packetPress
-      packetPress = null
+      const pressed = contextPress
+      contextPress = null
       if (readonlyChk.checked || !selected || (event.detail !== 0 && (!pressed?.valid || pressed.id !== selected))) return
-      if (!editor.preview({ type: 'li.addPacketField', itemId: selected, width: 32 })) return
-      view.addPacketField(selected, 32)
+      if (editor.result.typeInfo?.id !== typeId || !editor.preview(contextOp(typeId, selected))) return
+      if (typeId === 'packet') view.addPacketField(selected, 32)
+      else view.addRadarSeries(selected)
     })
     toolbarEl.appendChild(addBtn)
   } else if (editor.result.lineItems?.addTemplate && !['quadrant', 'sankey', 'gitgraph', 'journey', 'treemap'].includes(editor.result.lineItems.typeId)) {
@@ -240,8 +252,9 @@ function buildToolbar() {
     toolbarEl.appendChild(dirSel)
   }
 
-  const deleteBtn = btn('Delete', 'Delete selection (Del)', () => editor.deleteEntities(editor.selection))
+  const deleteBtn = btn('Delete', 'Delete selection (Del)', () => editor.result.typeInfo?.id === 'radar' ? view.deleteSelection() : editor.deleteEntities(editor.selection))
   deleteBtn.id = 'btn-delete'
+  if (typeId === 'radar') releaseDeleteTarget = view.registerInteractionTarget(deleteBtn)
   const undoBtn = btn('Undo', 'Undo (Cmd/Ctrl+Z)', () => editor.undo())
   const redoBtn = btn('Redo', 'Redo (Cmd/Ctrl+Shift+Z)', () => editor.redo())
   undoBtn.id = 'btn-undo'
@@ -264,7 +277,7 @@ function updateToolButtons() {
   const deleteBtn = toolbarEl.querySelector<HTMLButtonElement>('#btn-delete')
   if (undoBtn) undoBtn.disabled = !editor.canUndo
   if (redoBtn) redoBtn.disabled = !editor.canRedo
-  if (deleteBtn) deleteBtn.disabled = readonlyChk.checked || !editor.canDeleteEntities(editor.selection)
+  if (deleteBtn) deleteBtn.disabled = readonlyChk.checked || (editor.result.typeInfo?.id === 'radar' ? !view.canDeleteSelection() : !editor.canDeleteEntities(editor.selection))
 }
 
 // ---------- inspector ----------
@@ -427,21 +440,32 @@ function loadSample(index: number) {
   })
 
   editor.on('change', ({ origin, sourceReplaced }) => {
-    if (packetPress && (origin !== 'canvas' || sourceReplaced)) packetPress.valid = false
+    if (contextPress) {
+      const next = editor.result.lineItems?.typeId === contextPress.type ? editor.result.lineItems.items.map(item => item.text) : []
+      if (origin !== 'canvas' || sourceReplaced) contextPress.valid = false
+      else if (JSON.stringify(next) !== JSON.stringify(contextPress.rows)) {
+        const prefix = (text: string) => (contextPress?.type === 'packet' ? /^([^:]+:\s*)"[^"\\]*"(\s*(?:%%.*)?)$/ : /^((?:axis|curve)\s+[\w-]+\s*\[)"[^"\\]*"(\][\s\S]*)$/).exec(text)?.slice(1).join('\0')
+        const prior = contextPress.rows
+        const index = contextPress.index
+        if (next.length !== prior.length || !prior.every((text, i) => i === index ? !!prefix(text) && prefix(text) === prefix(next[i]) : text === next[i])) contextPress.valid = false
+        else contextPress.rows = next
+      }
+    }
     buildToolbar()
     buildInspector()
     updateStatus()
   })
 
   editor.on('selectionChange', () => {
-    if (editor.result.typeInfo?.id === 'packet') buildToolbar()
+    if (['packet', 'radar'].includes(editor.result.typeInfo?.id ?? '')) buildToolbar()
     buildInspector()
     updateToolButtons()
   })
 
   editor.on('diagnostics', updateStatus)
-  view.on('render', () => updateStatus())
+  view.on('render', () => { updateStatus(); updateToolButtons() })
   view.on('toolChange', updateToolButtons)
+  view.on('selectionTargetChange', updateToolButtons)
 
   codePane?.destroy()
   const codeHost = $('#codepane')

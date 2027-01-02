@@ -107,6 +107,16 @@ test('a guarded section closes when its inventory changes', () => {
   expect(host.querySelector('.mw-popover-panel')).toBeNull()
 })
 
+test('a guarded direct action closes when its inventory changes', () => {
+  const host = document.createElement('div')
+  document.body.append(host)
+  const popover = new Popover(host, vi.fn())
+  popover.show(anchor, [{ title: 'Add series', guard: 'old', onClick: vi.fn() }], 'item:1')
+  expect(popover.isOpen).toBe(true)
+  popover.show(anchor, [{ title: 'Add series', guard: 'new', onClick: vi.fn() }], 'item:1')
+  expect(popover.isOpen).toBe(false)
+})
+
 test('an unavailable action keeps its name, goes to the chooser and leaves the toolbar open', () => {
   const host = document.createElement('div')
   document.body.append(host)

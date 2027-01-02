@@ -5,6 +5,7 @@ import { addRequirement } from './requirement-add'
 import { addClassicC4 } from './c4-add'
 import { hasHiddenDirectiveStatement } from './classic-directive'
 import { addPacketField } from './packet'
+import { addRadarSeries } from './radar-insert'
 import { addDecision, decision, domain, renameDecision, transition, unsafeCynefin } from './cynefin'
 import { addVenn, renameVenn, unsafeVenn, vennRow } from './venn'
 import { eventGraph, eventOp } from './eventmodeling'
@@ -138,7 +139,7 @@ export const LINE_ITEM_CONFIGS: Record<string, LineTypeConfig> = {
   },
   radar: {
     match: (t) => firstQuoted(t),
-    addTemplate: 'curve new["New"]{50, 50, 50}',
+    addTemplate: '',
   },
   gitgraph: {
     match: (t) =>
@@ -226,6 +227,9 @@ export function buildLineItemsGraph(
     const code = lines.map(line => line.text).join('\n')
     const preview = addPacketField({ code, lines, graph }, first)
     graph.addTemplate = preview?.edits[0].text.trim() ?? ''
+  } else if (typeId === 'radar') {
+    const code = lines.map(line => line.text).join('\n')
+    graph.addTemplate = addRadarSeries({ code, lines, graph })?.edits[0].text.trim() ?? ''
   }
   return graph
 }
@@ -239,6 +243,7 @@ export type LineItemOp =
   | { type: 'li.connect'; source: string; target: string }
   | { type: 'li.setPosition'; itemId: string; axis: 'visibility' | 'evolution'; value: string }
   | { type: 'li.addPacketField'; itemId: string; width: number }
+  | { type: 'li.addRadarSeries'; itemId: string }
   | ({ type: 'li.addItem'; text?: string } & ({ childOf?: string; after?: never } | { after: string; childOf?: never }))
   | { type: 'li.deleteItem'; itemId: string }
 
@@ -343,9 +348,12 @@ export function compileLineItemOp(
       const item = find(op.itemId)
       return graph.typeId === 'packet' && item ? addPacketField(ctx, item, op.width) : null
     }
+    case 'li.addRadarSeries': {
+      const item = find(op.itemId)
+      return graph.typeId === 'radar' && item ? addRadarSeries(ctx, item) : null
+    }
     case 'li.addItem': {
-      if (['architecture', 'block'].includes(graph.typeId) && (op.after === '' || op.childOf === '')) return null
-      if (graph.typeId === 'packet' && (op.after === '' || op.childOf === '')) return null
+      if (['architecture', 'block', 'packet', 'radar'].includes(graph.typeId) && (op.after === '' || op.childOf === '')) return null
       const place = op.childOf ? 'childOf' : 'after'
       const id = op[place]
       if (['quadrant', 'sankey', 'gitgraph'].includes(graph.typeId) && op.text === undefined) return op.after !== undefined || op.childOf !== undefined ? null : addLegacyItem(ctx)
@@ -366,6 +374,10 @@ export function compileLineItemOp(
       if (graph.typeId === 'packet' && op.text === undefined) {
         const item = id ? find(id) : graph.items.find(row => /^(?:\d|\+)/.test(row.text))
         return place === 'after' && (!id || item) ? addPacketField(ctx, item ?? undefined) : null
+      }
+      if (graph.typeId === 'radar' && op.text === undefined) {
+        const item = id ? find(id) : undefined
+        return place === 'after' && (!id || item) ? addRadarSeries(ctx, item ?? undefined) : null
       }
       if (graph.typeId === 'wardley') {
         const item = id && find(id)
