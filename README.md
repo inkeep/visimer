@@ -343,7 +343,7 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [Gantt](https://mermaid.js.org/syntax/gantt.html) | `gantt` | Task names, schedule and deletion | Task below selected task; task via playground |
 | [Journey](https://mermaid.js.org/syntax/userJourney.html) | `journey` | Supported task, section and title labels; line edit and deletion | Add a task in a section or after a task |
 | [Timeline](https://mermaid.js.org/syntax/timeline.html) | `timeline` | Supported event, section and title labels; line edit and deletion | Event after selection |
-| [Quadrant](https://mermaid.js.org/syntax/quadrantChart.html) | `quadrantChart` | Supported point labels; line edit and deletion | — |
+| [Quadrant](https://mermaid.js.org/syntax/quadrantChart.html) | `quadrantChart` | Supported point labels; line edit and deletion | Point near selection |
 | [Kanban](https://mermaid.js.org/syntax/kanban.html) | `kanban` | Supported card labels; line edit and deletion | Card or card below |
 | [Mindmap](https://mermaid.js.org/syntax/mindmap.html) | `mindmap` | Supported labels; line edit and deletion | Child or sibling |
 | [Treemap](https://mermaid.js.org/syntax/treemap.html) | `treemap`, `treemap-beta` | Supported labels; line edit and deletion | Add a child to an unvalued parent or a sibling after a subtree |
@@ -360,9 +360,9 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [YAML](https://mermaid.js.org/syntax/json.html) | `yaml`, `yaml-beta` | Supported scalar values | Block-map property or nested-sequence item |
 | [Railroad](https://mermaid.js.org/syntax/railroad.html) | `railroad`, `railroad-ebnf`, `railroad-abnf`, `railroad-peg`; each also has `-beta` | Unique terminals in literal-only rules | Literal alternative |
 | [Packet](https://mermaid.js.org/syntax/packet.html) | `packet`, `packet-beta` | Supported field labels; line edit and deletion | Next field with a chosen width |
-| [Sankey](https://mermaid.js.org/syntax/sankey.html) | `sankey`, `sankey-beta` | Supported source labels; line edit and deletion | — |
+| [Sankey](https://mermaid.js.org/syntax/sankey.html) | `sankey`, `sankey-beta` | Supported source labels; line edit and deletion | Flow from selected node |
 | [Radar](https://mermaid.js.org/syntax/radar.html) | `radar`, `radar-beta` | Supported axis and curve labels; line edit and deletion | — |
-| [Gitgraph](https://mermaid.js.org/syntax/gitgraph.html) | `gitGraph` | Supported branch, commit and tag labels; line edit and deletion | — |
+| [Gitgraph](https://mermaid.js.org/syntax/gitgraph.html) | `gitGraph` | Supported branch, commit and tag labels; line edit and deletion | Commit on selected branch |
 | [XY chart](https://mermaid.js.org/syntax/xyChart.html) | `xychart`, `xychart-beta` | Supported title; line edit and deletion | — |
 | [Requirement](https://mermaid.js.org/syntax/requirementDiagram.html) | `requirement`, `requirementDiagram` | Supported names; line edit and deletion | Requirement or element after a declaration |
 | [C4](https://mermaid.js.org/syntax/c4.html) | `C4Context`, `C4Container`, `C4Component`, `C4Dynamic`, `C4Deployment` | Supported element and relationship labels; line edit and deletion | Person or system in C4Context |
@@ -372,6 +372,12 @@ We built Visimer for [OpenKnowledge](https://openknowledge.ai/), our desktop mar
 | [ZenUML](https://mermaid.js.org/syntax/zenuml.html) | `zenuml` | Supported participant and message labels | Participant or message after selection |
 
 Controls can be unavailable for ambiguous, unsupported or read-only source. Supported edits retain untouched source text and sync selection with the code pane. In Mermaid 12, ZenUML requires the registered external plugin; Mermaid 13 includes it. JSON, YAML and `c4-beta` require Mermaid 13. For Mermaid 12, the `-beta` spellings shown for architecture, block, packet, radar, sankey, treemap and XY chart are a compatible starting point; Mermaid 13 accepts their bare and beta spellings. For the newer families' version-specific aliases and narrower operations, see the notes below.
+
+Quadrant's **Add point nearby** starts from a unique selected point and offers editable coordinates between 0 and 1. It refuses coordinates too close to another point and unavailable nearby positions; long labels can still overlap. Custom radii, directives, frontmatter, shared statements and unrecognized point syntax prevent insertion.
+
+Sankey's **Add flow from this node** asks for a target and positive value, accepting an existing or new target and quoting CSV names when needed. It refuses duplicate flows, cycles, ambiguous rendered names, multiline CSV, non-ASCII names, literal `&`, `#`, `<` or `>` and unsupported rows rather than guessing a node or producing an invalid diagram. An unsupported existing row disables insertion for the whole diagram. A target-only node with several incoming rows can be selected as a source for a new flow but cannot be deleted as a row; a single incoming row remains editable and deletable.
+
+Gitgraph's **Commit on this branch** appends a commit on a selected branch or unambiguous branch member, restoring the previously checked-out branch. It does not execute Git or rewrite existing commits. Unsupported history syntax, cherry-picks, ambiguous branch state or a branch without a commit prevent contextual insertion; bare commit targeting is available only when the rendered commit inventory can be matched safely. If a host configures a main branch name that differs from the source's setting, the canvas refuses insertion rather than guessing. The playground controls need an existing selectable anchor; an empty diagram can be started in source or through the headless API.
 
 Packet's **Next field** action appends after the last occupied bit, with a choice of 1, 8, 16 or 32 bits and a name ready to edit. Explicit bit ranges and relative `+width` fields can be mixed when they are contiguous from bit 0; titles and accessibility metadata are preserved. Gaps, overlapping, invalid or unrecognized fields, inline header content and Mermaid directives refuse insertion; existing fields are not shifted. The playground's selected-field button uses 32 bits.
 

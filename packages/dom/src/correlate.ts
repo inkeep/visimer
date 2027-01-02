@@ -1,4 +1,4 @@
-import { parseSankeyRow, requirementEnds, requirementName } from '@visimer/core/base'
+import { gitCaptionItems, parseSankeyRow, requirementEnds, requirementName } from '@visimer/core/base'
 import type {
   ClassGraph,
   ErGraph,
@@ -670,15 +670,7 @@ export function correlateGantt(svg: SVGSVGElement, graph: GanttGraph): Correlati
 }
 
 export function captionItems(graph: LineItemsGraph) {
-  if (graph.typeId !== 'gitgraph') return graph.items
-  const branches = new Set(graph.items.filter(item => /^branch\s/.test(item.text)).map(item => item.label))
-  return graph.items.filter(item => {
-    if (item.text.startsWith('cherry-pick')) return false
-    if (!/^(checkout|switch|merge)\s/.test(item.text) || /\b(id|tag)\s*:\s*"/.test(item.text)) return true
-    if (branches.has(item.label)) return false
-    branches.add(item.label)
-    return true
-  })
+  return gitCaptionItems(graph)
 }
 
 export function c4Relation(text: string) {

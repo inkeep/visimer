@@ -79,6 +79,16 @@ The playground doubles as a manual harness for its bundled samples. Other diagra
 
 ## Running
 
+`tests/browser/quadrant-insert.spec.ts`, `sankey-insert.spec.ts` and
+`gitgraph-insert.spec.ts` exercise selection-relative insertion against real
+Mermaid. `context-insert-races.spec.ts` checks stale gestures and read-only
+behavior; `playground-context-insert.spec.ts` covers the React and JS hosts.
+`context-insert-legacy.spec.ts` renders and undoes repeated unanchored defaults.
+The corresponding core tests cover source preservation and refused inputs.
+Run a single fixture with `corepack pnpm exec playwright test --config
+tests/browser/playwright.config.ts tests/browser/quadrant-insert.spec.ts`;
+use `MERMAID_PATH` to select a renderer version.
+
 Contextual insertion coverage for Architecture, Block, classic C4 and Requirement lives in `tests/browser/architecture-insert.spec.ts`, `tests/browser/block-insert.spec.ts` and `tests/browser/c4-requirement-insert.spec.ts`, with focused core and stale-write tests beside the implementations.
 
 The Event Modeling browser fixture in `tests/browser/eventmodeling.spec.ts` runs on the default Mermaid 11.17.2, 12.4.1 and 13.0.0 projects; use `MERMAID_PATH` to probe a different version.
@@ -147,8 +157,9 @@ edit as a gap.
 - On 11 and 12, Sankey maps two shared source captions for five ribbons.
   On 13, all five ribbons must map to distinct links and support selection.
   The architecture sample maps all five items on every pin.
-- Gitgraph (3/5, repeated branch names) and block (5/7, missing labels)
-  remain partial on all three majors.
+- Gitgraph's branch captions remain partial when branch and checkout rows share
+  a name; matched bare commits are selectable. Block remains partial (5/7,
+  missing labels) on all three majors.
 - ZenUML's flat explicit-participant subset is editable; other forms remain view-only. `tests/browser/zenuml.spec.ts` checks 11 and 12 with the plugin and 13 by itself, including ordered insertion, undo, read-only, nested-source refusal and a stale-target interruption.
 
 ## Pele

@@ -115,7 +115,7 @@ function buildToolbar() {
       view.addPacketField(selected, 32)
     })
     toolbarEl.appendChild(addBtn)
-  } else if (editor.result.lineItems?.addTemplate && typeId !== 'journey' && typeId !== 'treemap') {
+  } else if (editor.result.lineItems?.addTemplate && !['quadrant', 'sankey', 'gitgraph', 'journey', 'treemap'].includes(editor.result.lineItems.typeId)) {
     const addBtn = document.createElement('button')
     addBtn.textContent = '+ Item'
     addBtn.title = 'Add an item line'

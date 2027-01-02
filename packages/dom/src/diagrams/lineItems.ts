@@ -1,10 +1,10 @@
 import type { PopoverAction } from '../popover'
 import { ICONS } from '../icons'
-import { parseSankeyRow } from '@visimer/core/base'
+import { gitBranch, gitCaptionItems, mainBranch, parseSankeyRow } from '@visimer/core/base'
 import type { ParseResult } from '@visimer/core'
 import * as engines from '@visimer/core/diagrams/lineItems'
-import { correlateLineItems, type Correlation } from '../correlate'
-import type { CanvasDiagram, DiagramActions } from '../diagram'
+import { astId, correlateLineItems, uniqueBy, type Correlation } from '../correlate'
+import type { ActionContext, CanvasDiagram, DiagramActions } from '../diagram'
 import { matching } from '../matching'
 import { correlatePacket } from '../packet'
 import type { RendererAdapter } from '../renderer'
@@ -12,6 +12,9 @@ import { correlateTreemap } from '../treemap'
 import { correlateCynefin } from '../cynefin'
 import { correlateZenUml } from '../zenuml'
 import { correlateWardley } from '../wardley'
+import { requestSankeyFlow } from '../sankey-prompt'
+import { requestQuadrantPoint } from '../quadrant-prompt'
+import { correlateBareGitCommits } from '../gitgraph-insert'
 
 const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
   architecture: { childOf: 'Add service in group', after: 'Add service beside' },
@@ -29,7 +32,43 @@ const ADD_TITLES: Record<string, { childOf?: string; after?: string }> = {
   c4beta: { childOf: 'Add element inside', after: 'Add similar element' },
 }
 
+function sankeyAddAction(view: ActionContext, id: string): PopoverAction | null {
+  const drawn = view.selectedElement(id)?.getAttribute('data-mw-sankey-name') ?? (id.startsWith('sankey-node:') ? normalize(id.slice('sankey-node:'.length)) : null)
+  const candidates = [...new Set(view.editor.result.lineItems!.items.flatMap(row => {
+    const parsed = parseSankeyRow(row.text)
+    return parsed ? [parsed.source, parsed.target] : []
+  }).filter(name => normalize(name) === drawn))]
+  const source = candidates.length === 1 ? candidates[0] : null
+  if (!source) return null
+  const used = new Set(view.editor.result.lineItems!.items.flatMap(row => {
+    const parsed = parseSankeyRow(row.text)
+    return parsed ? [parsed.source, parsed.target] : []
+  }))
+  const firstWords = new Set([...used].map(name => normalize(name).split(' ')[0]))
+  let probe = 'VisimerTarget'
+  for (let n = 2; firstWords.has(probe); n++) probe = `VisimerTarget${n}`
+  if (!view.editor.preview({ type: 'sankey.addFlow', source, target: probe, value: 1 })) return null
+  return { icon: ICONS.branchPlus, title: 'Add flow from this node', onClick: () => {
+    const original = view.editor.code
+    const targets = [...new Set(view.editor.result.lineItems!.items.flatMap(row => {
+      const parsed = parseSankeyRow(row.text)
+      return parsed ? [parsed.source, parsed.target] : []
+    }))].filter(name => name !== source && !!view.editor.preview({ type: 'sankey.addFlow', source, target: name, value: 1 }))
+    view.openPrompt((host, closed) => requestSankeyFlow(host, source, targets, cancel => {
+      const interrupted = () => { cancel(); view.discardPrompt('flow insertion') }
+      const offChange = view.editor.on('change', interrupted)
+      const offSelection = view.editor.on('selectionChange', event => { if (event.entityIds.length !== 1 || event.entityIds[0] !== id) interrupted() })
+      return () => { offChange(); offSelection() }
+    }, (target, value) => target !== target.trim() ? 'Remove leading or trailing spaces from the target.' : !view.isReadOnly() && original === view.editor.code && view.editor.preview({ type: 'sankey.addFlow', source, target, value }) ? null : 'Enter a valid target and positive value; duplicate flows and flows that create a cycle are not supported.',
+    (target, value) => view.dispatch({ type: 'sankey.addFlow', source, target, value }, 'add this flow', () => view.editor.clearSelection('canvas')), closed))
+  } }
+}
+
 const actions: DiagramActions = (view, id, rename, del) => {
+  if (view.editor.result.lineItems?.typeId === 'sankey' && id.startsWith('sankey-node:')) {
+    const add = sankeyAddAction(view, id)
+    return add ? [add] : []
+  }
   if (view.editor.result.lineItems && id.startsWith('item:')) {
     const item = view.editor.result.lineItems.items.find(item => item.entityId === id)
     if (!item) return [del]
@@ -42,6 +81,34 @@ const actions: DiagramActions = (view, id, rename, del) => {
         : { childOf: 'Add subcause (Tab)', after: 'Add sibling cause (Shift+Enter)' }
       : typeId === 'zenuml' ? { after: item.text.includes('->') ? 'Add message after' : 'Add participant after' } : ADD_TITLES[typeId]
     const adds: PopoverAction[] = []
+    if (typeId === 'sankey') {
+      const add = sankeyAddAction(view, id)
+      if (add) adds.push(add)
+    }
+    if (typeId === 'quadrant') {
+      const op = { type: 'quadrant.addPoint' as const, after: id }
+      const preview = view.editor.preview(op)
+      const coordinate = preview && /\[\s*(\d*\.?\d+)\s*,\s*(\d*\.?\d+)\s*\]/.exec(preview.split('\n')[item.lineIndex + 1] ?? '')
+      if (coordinate) adds.push({ icon: ICONS.listPlus, title: 'Add point nearby', onClick: () => {
+        const original = view.editor.code
+        view.openPrompt((host, closed) => requestQuadrantPoint(host, Number(coordinate[1]), Number(coordinate[2]), cancel => {
+          const interrupted = () => { cancel(); view.discardPrompt('point insertion') }
+          const offChange = view.editor.on('change', interrupted)
+          const offSelection = view.editor.on('selectionChange', event => { if (event.entityIds.length !== 1 || event.entityIds[0] !== id) interrupted() })
+          return () => { offChange(); offSelection() }
+        }, (x, y) => !view.isReadOnly() && original === view.editor.code && view.editor.preview({ ...op, x, y }) ? null : 'Choose coordinates from 0 to 1 that do not overlap an existing point.',
+        (x, y) => view.addAndType(after => ({ ...op, after, x, y })), closed))
+      } })
+    }
+    if (typeId === 'gitgraph') {
+      const captionMerge = /^merge\s/.test(item.text) && !/\b(?:id|tag)\s*:\s*"/.test(item.text) && gitCaptionItems(view.editor.result.lineItems).some(row => row.entityId === id)
+      const branch = captionMerge && view.selectedElement(id) ? gitBranch(item.text)?.label : undefined
+      const op = { type: 'gitgraph.addCommit' as const, after: id, ...(branch ? { branch } : {}) }
+      const config = view.mermaidConfig.gitGraph
+      const configured = config && typeof config === 'object' && 'mainBranchName' in config ? config.mainBranchName : undefined
+      const sourceMain = mainBranch({ code: view.editor.code, lines: view.editor.result.lines, graph: view.editor.result.lineItems })?.name ?? 'main'
+      if ((!captionMerge || branch) && (typeof configured !== 'string' || configured === sourceMain) && view.editor.preview(op)) adds.push({ icon: ICONS.listPlus, title: 'Commit on this branch', onClick: () => view.addAndType(after => ({ ...op, after })) })
+    }
     if (typeId === 'c4') {
       for (const kind of ['person', 'system'] as const) {
         const op = { type: 'li.addC4', anchor: id, kind } as const
@@ -116,6 +183,9 @@ function normalize(value: string) {
 function correlate(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAdapter) {
   const drawing = renderer[matching]
   const { lineItems } = parsed
+  if (lineItems?.typeId === 'gitgraph' && renderer.id === 'mermaid') {
+    return correlateBareGitCommits(svg, lineItems, drawing ? drawing.correlate(svg, parsed) : correlateLineItems(svg, lineItems))
+  }
   if (lineItems?.typeId === 'wardley') return renderer.id === 'mermaid' ? correlateWardley(svg, lineItems) : null
   if (lineItems?.typeId === 'cynefin') return correlateCynefin(svg, lineItems)
   if (lineItems?.typeId === 'zenuml') return renderer.id === 'mermaid' ? correlateZenUml(svg, parsed) : null
@@ -133,21 +203,82 @@ function correlate(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAd
       layer.parentElement?.append(layer)
       const rows = lineItems.items.flatMap(item => {
         const row = parseSankeyRow(item.text)
-        return row ? [{ entityId: item.entityId, source: normalize(row.source), target: normalize(row.target) }] : []
+        return row ? [{ entityId: item.entityId, source: normalize(row.source), target: normalize(row.target), rawSource: row.source, rawTarget: row.target, multiline: item.text.includes('\n') }] : []
       })
+      const rawByName = new Map<string, Set<string>>()
+      const sourcesByName = new Map<string, typeof rows>()
+      const allSources = new Set(rows.map(row => row.source))
+      const targetByName = new Map<string, typeof rows[number]>()
+      const targetCount = new Map<string, number>()
+      const countByName = new Map<string, number>()
+      for (const row of rows) {
+        for (const [name, raw] of [[row.source, row.rawSource], [row.target, row.rawTarget]]) {
+          const values = rawByName.get(name) ?? new Set<string>()
+          values.add(raw); rawByName.set(name, values)
+        }
+        if (result.nodes.has(row.entityId)) {
+          const values = sourcesByName.get(row.source) ?? []
+          values.push(row); sourcesByName.set(row.source, values)
+        }
+        if (!targetByName.has(row.target)) targetByName.set(row.target, row)
+        targetCount.set(row.target, (targetCount.get(row.target) ?? 0) + 1)
+        for (const name of new Set([row.source, row.target])) countByName.set(name, (countByName.get(name) ?? 0) + 1)
+      }
       const names = [...new Set(rows.flatMap(row => [row.source, row.target]))].sort((a, b) => b.length - a.length)
-      for (const el of layer.querySelectorAll<SVGElement | HTMLElement>('text, .html-label')) {
-        const text = normalize(el.textContent ?? '')
-        const name = names.find(name => text === name || (text.startsWith(name + ' ') && /\d/.test(text.slice(name.length))))
-        const sources = rows.filter(row => row.source === name && result.nodes.has(row.entityId))
-        const owner = sources[0] ?? rows.find(row => row.target === name)
-        if (name === undefined || !owner) continue
-        if (!result.nodes.has(owner.entityId)) result.nodes.set(owner.entityId, el)
-        el.setAttribute('data-mw-entity', owner.entityId)
+      const byRenderedId = new Map<string, string>()
+      for (const row of rows) { byRenderedId.set(`node:${row.rawSource}`, row.source); byRenderedId.set(`node:${row.rawTarget}`, row.target) }
+      const labels = [...layer.querySelectorAll<SVGElement | HTMLElement>('text, .html-label')]
+      const entities = new Map<string, string>()
+      for (const el of labels) {
+        const contents = el.textContent ?? ''
+        const text = normalize(contents)
+        const matches = names.filter(name => text === name || (text.startsWith(name + ' ') && /\d/.test(text.slice(name.length))))
+        const identified = byRenderedId.get(el.getAttribute('data-id') ?? '')
+        const lines = contents.split('\n')
+        const legacyName = lines.length === 2 && /\d/.test(lines[1]) ? normalize(lines[0]) : undefined
+        const name = identified && matches.includes(identified) ? identified : legacyName && matches.includes(legacyName) ? legacyName : matches.length === 1 ? matches[0] : undefined
+        const rawNames = name === undefined ? [] : [...rawByName.get(name) ?? []]
+        const sources = name === undefined ? [] : sourcesByName.get(name) ?? []
+        const owner = sources[0] ?? (name === undefined ? undefined : targetByName.get(name))
+        if (name === undefined || !owner || rawNames.length !== 1 || (allSources.has(name) && !sources.length)) { el.removeAttribute('data-mw-entity'); continue }
+        const virtual = !sources.length && !owner.multiline && (targetCount.get(name) ?? 0) > 1
+        const entityId = virtual ? `sankey-node:${rawNames[0]}` : owner.entityId
+        entities.set(name, entityId)
+        if (virtual && result.nodes.get(owner.entityId) === el) result.nodes.delete(owner.entityId)
+        if (!result.nodes.has(entityId)) result.nodes.set(entityId, el)
+        el.setAttribute('data-mw-entity', entityId)
+        el.setAttribute('data-mw-sankey-name', name)
         el.toggleAttribute('data-mw-value', !sources.length)
         if (sources.length) el.setAttribute('data-mw-source', name)
-        el.toggleAttribute('data-mw-shared-name', rows.filter(row => row.source === name || row.target === name).length > 1)
+        el.toggleAttribute('data-mw-shared-name', (countByName.get(name) ?? 0) > 1)
         el.style.pointerEvents = 'auto'
+      }
+      const bodies = [...svg.querySelectorAll<SVGGElement>('g.node')]
+      const rawOrder = [...new Set(rows.flatMap(row => [row.rawSource, row.rawTarget]))]
+      const modern = uniqueBy(bodies, body => body.getAttribute('data-ast'))
+      const named = rawOrder.map(raw => ({ raw, name: normalize(raw) }))
+      const legacy = bodies.length === named.length && labels.length === named.length && new Set(named.map(row => row.name)).size === named.length &&
+        bodies.every((body, index) => {
+          const n = /^node-(\d+)$/.exec(body.id)
+          const first = /^node-(\d+)$/.exec(bodies[0]?.id ?? '')
+          const text = normalize(labels[index].textContent ?? '')
+          return !!n && !!first && Number(n[1]) === Number(first[1]) + index && (text === named[index].name || (text.startsWith(named[index].name + ' ') && /\d/.test(text.slice(named[index].name.length))))
+        })
+      for (const [index, { raw, name }] of named.entries()) {
+        if (rawByName.get(name)?.size !== 1) continue
+        const body = modern.get(`node:${astId(raw)}`) ?? (legacy ? bodies[index] : null)
+        const id = entities.get(name)
+        if (!body) continue
+        if (!id) {
+          body.removeAttribute('data-mw-entity')
+          body.removeAttribute('data-mw-sankey-name')
+          continue
+        }
+        body.setAttribute('data-mw-entity', id)
+        body.setAttribute('data-mw-sankey-name', name)
+        body.toggleAttribute('data-mw-value', !sourcesByName.has(name))
+        if (sourcesByName.has(name)) body.setAttribute('data-mw-source', name)
+        body.toggleAttribute('data-mw-shared-name', (countByName.get(name) ?? 0) > 1)
       }
     }
     return result

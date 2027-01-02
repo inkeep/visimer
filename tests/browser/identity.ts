@@ -21,7 +21,7 @@ const labels: Record<string, Record<string, string>> = {
     ...items(1, 'test_req', 'test_req', 'test_req', 'test_req', 'test_req'),
     ...items(7, 'test_entity', 'test_entity'),
   },
-  gitgraph: { 'item:1': 'Init', 'item:3': 'develop', 'item:7': 'main' },
+  gitgraph: { 'item:1': 'Init', 'item:2': 'c#1', 'item:3': 'develop', 'item:5': 'c#2', 'item:6': 'c#3', 'item:7': 'main', 'item:9': 'c#4' },
   c4: items(2, 'customerA', 'SystemAA', 'SystemE', 'customerA->SystemAA', 'SystemAA->SystemE'),
   mindmap: items(
     1,
@@ -91,7 +91,7 @@ export function correlations(elements: Element[]) {
         ? el.closest('svg')?.querySelector(`[data-ast^="e:"][data-id="${CSS.escape(id)}"]`)
         : null
     const key = edge?.getAttribute('data-ast') ?? ast
-    const identity = key?.startsWith('e:') ? key : (id ?? key)
-    return { entity, identity, source: el.hasAttribute('data-mw-source'), sink: el.closest('.node-labels') !== null && el.hasAttribute('data-mw-value'), exists: window.canvas.editor.entityExists(entity) }
+    const identity = key?.startsWith('e:') || (owner?.classList.contains('commit-bullet') && key?.startsWith('c#')) ? key : (id ?? key)
+    return { entity, identity, source: el.hasAttribute('data-mw-source'), sink: (el.closest('.node-labels') !== null || el.matches('g.node')) && el.hasAttribute('data-mw-value'), exists: window.canvas.editor.entityExists(entity) }
   })
 }

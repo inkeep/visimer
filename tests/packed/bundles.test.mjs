@@ -84,7 +84,7 @@ const slim = `import { createEditor, MermaidCanvasView, flowchart } from '@visim
 export const mount = (container, mermaid, code) =>
   new MermaidCanvasView({ editor: createEditor({ code, diagrams: [flowchart] }), container, mermaid })`
 const eager = "export { createEditor, MermaidCanvasView } from '@visimer/dom/all'"
-const features = ['setEdgeAnimation', 'seq.reverseMessage', 'cl.setCardinality', 'st.setStateType', 'er.setIdentifying', 'pie.addSlice', 'gantt.setTaskMeta', 'Add JSON property', 'New point:', 'Map keys must be unique']
+const features = ['setEdgeAnimation', 'seq.reverseMessage', 'cl.setCardinality', 'st.setStateType', 'er.setIdentifying', 'pie.addSlice', 'gantt.setTaskMeta', 'Add JSON property', 'New point', 'Map keys must be unique']
 const included = code => features.filter(feature => code.includes(feature))
 
 async function splitBundle(name, contents, t) {
@@ -122,6 +122,30 @@ test('the default canvas loads diagram editors only on demand from the packed mo
   assert.equal(editor.result.sequence, null)
   await editor.prepare()
   assert.equal(editor.result.sequence.events.length, 1)
+})
+
+test('packed default, selected and all editors support contextual insertions', async t => {
+  const entry = await splitBundle('context-insert-lazy', "export { createEditor } from '@visimer/dom'", t)
+  const lazy = await import(entry)
+  const slim = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/slim.js')).href)
+  const all = await import(pathToFileURL(join(scratch, 'node_modules/@visimer/dom/dist/all.js')).href)
+  for (const [diagram, code, op, expected, legacy] of [
+    ['quadrant', 'quadrantChart\n A: [0.2, 0.2]', { type: 'quadrant.addPoint', after: 'item:1', x: 0.6, y: 0.2 }, '\n New point: [0.6, 0.2]', '\n New point: [0.5, 0.5]'],
+    ['sankey', 'sankey-beta\nA,B,1', { type: 'sankey.addFlow', source: 'B', target: 'C', value: 2 }, '\nB,C,2', '\nSource,Target,10'],
+    ['gitgraph', 'gitGraph\n commit', { type: 'gitgraph.addCommit', after: 'item:1' }, '\n commit id: "New commit"', '\n commit'],
+  ]) {
+    for (const editor of [lazy.createEditor({ code }), slim.createEditor({ code, diagrams: [slim[diagram]] }), all.createEditor({ code })]) {
+      assert.equal(await editor.prepare(), true)
+      assert.ok(editor.dispatch(op), diagram)
+      assert.equal(editor.code, code + expected)
+      assert.equal(editor.undo(), true)
+      assert.equal(editor.code, code)
+      assert.ok(editor.dispatch({ type: 'li.addItem' }), diagram)
+      assert.equal(editor.code, code + legacy)
+      assert.equal(editor.undo(), true)
+      assert.equal(editor.code, code)
+    }
+  }
 })
 
 test('packed default, slim and all editors load Ishikawa operations', async t => {

@@ -2,7 +2,7 @@ import { eventLabel, itemLabel, labelDisplayText } from '../flowchart/label'
 import { diffText } from '../text'
 import { mainBranch } from './git-main'
 import type { TextEdit } from '../types'
-import type { LiOpContext, LineItem } from './index'
+import type { LiOpContext, LineItem, LineItemsGraph } from './index'
 
 type Format = 'quoted' | 'point' | 'node' | 'bare' | 'mindmap' | 'event' | 'journey' | 'caption'
   | 'c4' | 'architecture' | 'commit' | 'tag' | 'branch' | 'requirement' | 'csv'
@@ -50,6 +50,25 @@ export function parseSankeyRow(text: string) {
   return fields && { source: fields[0].label, target: fields[1].label }
 }
 
+export function sankeyNodeInventory(items: readonly LineItem[]) {
+  const sources = new Set<string>()
+  const targets = new Map<string, LineItem[]>()
+  for (const item of items) {
+    const row = parseSankeyRow(item.text)
+    if (!row) continue
+    sources.add(row.source)
+    const incoming = targets.get(row.target) ?? []
+    incoming.push(item)
+    targets.set(row.target, incoming)
+  }
+  const shared = new Set([...targets].filter(([name, incoming]) => incoming.length > 1 && !sources.has(name)).map(([name]) => name))
+  return { sources, targets, shared }
+}
+
+export function sankeyTargetField(text: string) {
+  return sankeyFields(text)?.[1] ?? null
+}
+
 export function requirementName(text: string) {
   return field(REQUIREMENT_NAME.exec(text), 'requirement')
 }
@@ -76,6 +95,18 @@ export function styledNames(text: string) {
 
 export function gitBranch(text: string) {
   return field(/^(?:branch|checkout|switch|merge)\s+("(?:\\.|[^"\\])+"|[^\s"]+)/d.exec(text), 'branch')
+}
+
+export function gitCaptionItems(graph: LineItemsGraph) {
+  if (graph.typeId !== 'gitgraph') return graph.items
+  const branches = new Set(graph.items.filter(item => /^branch\s/.test(item.text)).map(item => item.label))
+  return graph.items.filter(item => {
+    if (item.text.startsWith('cherry-pick')) return false
+    if (!/^(checkout|switch|merge)\s/.test(item.text) || /\b(id|tag)\s*:\s*"/.test(item.text)) return true
+    if (branches.has(item.label)) return false
+    branches.add(item.label)
+    return true
+  })
 }
 
 function node(text: string) {

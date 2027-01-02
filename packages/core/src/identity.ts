@@ -1,6 +1,7 @@
 import type { EditorOp, ParseResult } from './editor'
 import { mapOffset } from './text'
 import type { TextEdit } from './types'
+import { sankeyNodeInventory } from './lineitems/label'
 import { contextualOwners, hiddenContext } from './lineitems/contextual'
 
 export type IdRemap = ReadonlyMap<string, string | null>
@@ -31,8 +32,9 @@ function named(r: ParseResult) {
 }
 
 function entityIds(r: ParseResult) {
+  const sinks = r.lineItems?.typeId === 'sankey' ? [...sankeyNodeInventory(r.lineItems.items).shared].map(name => `sankey-node:${name}`) : []
   return [...[...named(r), ...(r.flowchart?.subgraphs ?? []), ...connections(r), ...rows(r)].map(e => e.entityId),
-    ...((r.json ?? r.yaml)?.nodes.map(node => `json:${node.path}`) ?? []), ...(r.railroad?.terminals.map(item => item.id) ?? [])]
+    ...sinks, ...((r.json ?? r.yaml)?.nodes.map(node => `json:${node.path}`) ?? []), ...(r.railroad?.terminals.map(item => item.id) ?? [])]
 }
 
 export function identity(result: ParseResult) {
@@ -241,6 +243,18 @@ export function remap(before: ParseResult, after: ParseResult, edits: TextEdit[]
   for (const id of map.keys()) {
     if (!present.has(id)) map.set(id, null)
     if ((id.startsWith('json:') || id.startsWith('railroad:')) && !op) map.set(id, null)
+  }
+  if (before.lineItems?.typeId === 'sankey' && after.lineItems?.typeId === 'sankey' && !sourceReplaced(before, after, edits)) {
+    const matched = matchLines(before, after, edits)
+    const was = sankeyNodeInventory(before.lineItems.items)
+    const now = sankeyNodeInventory(after.lineItems.items)
+    for (const id of map.keys()) {
+      if (!id.startsWith('sankey-node:') || present.has(id)) continue
+      const name = id.slice('sankey-node:'.length)
+      const rows = now.targets.get(name) ?? []
+      if (rows.length !== 1 || now.sources.has(name)) continue
+      if (was.targets.get(name)?.some(item => matched.get(item.lineIndex) === rows[0].lineIndex)) map.set(id, rows[0].entityId)
+    }
   }
   if (!op) {
     if (before.typeInfo?.id === after.typeInfo?.id && connections(before).length) {
