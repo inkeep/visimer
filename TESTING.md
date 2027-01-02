@@ -55,9 +55,9 @@ What the current suite cannot catch:
   that every label is mapped correctly. The suite edits representative
   targets, not every entity. Continuous touch gestures use Chromium's
   emulation, not a physical phone or trackpad. The suite does not cover
-  every drag threshold, popover or renderer. CI runs the whole
-  suite in every engine, one worker per job: Chromium in 9 shards, Firefox
-  in 16 and WebKit in 12. `tests/browser/shard.mjs` deals the listed tests
+  every drag threshold, popover or renderer. Each selected browser runs
+  the whole suite with one worker per job. Chromium uses 9 shards, Firefox
+  16 and WebKit 12. `tests/browser/shard.mjs` deals the listed tests
   out round-robin, so the slower Mermaid 12 cases spread over every shard,
   and refuses a shard whose test list would select anything else. Sized
   from CI's 4-vCPU runners, each job should take about 9 of its 15 minutes.
@@ -130,8 +130,12 @@ use the workspace sources, not published Visimer packages. The default run
 covers Mermaid 11.13.0, 11.17.2, 12.4.1 and 13.0.0, plus Pele. To add a project,
 pin a Mermaid alias in `devDependencies`, add its alias to
 `pins`, then refresh the lockfile. `MERMAID_PATH` replaces the matrix for one
-run. CI runs the pins on Visimer changes and probes a fresh install daily
-under the same release-age policy. The daily watch deliberately includes
+run. CI checks all five projects in Chromium on each pull request update
+that selects Visimer. Each update to the Visimer release pull request
+also runs Firefox and WebKit.
+
+The daily watch probes a fresh Mermaid install in Chromium under the
+same release-age policy. It deliberately includes
 new majors before Visimer declares support. Reproduce the reported version
 with `MERMAID_PATH` and compare it with the pinned projects.
 
