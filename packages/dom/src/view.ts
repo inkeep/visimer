@@ -49,6 +49,7 @@ import { alreadyApplied, applyEdit, remapSelection, type CanvasEdit } from './ca
 import { certainEventFrames } from './eventmodeling-identity'
 import { keepZenUmlFormatting, sameZenUmlTarget } from './zenuml-target'
 import { sameContextOwner } from './classic-insertion-scope'
+import { isSingleRadarRow } from './radar-delete'
 
 interface RowTarget {
   line: number
@@ -129,7 +130,7 @@ type LabelSubmission = {
 
 const RESUBMIT_LIMIT = { cancels: 2, ms: 1000 }
 
-type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean; relatedId?: string; packet?: boolean; sankeyName?: string }
+type AnchorPick = { entityId: string; index: number; point?: { x: number; y: number }; value?: boolean; relatedId?: string; packet?: boolean; radar?: boolean; sankeyName?: string }
 
 interface Tap {
   target?: Element
@@ -184,6 +185,7 @@ interface CanvasPress extends Tap {
 type ViewEventMap = {
   render: { ok: boolean; error?: string }
   toolChange: Tool
+  selectionTargetChange: { entityId: string }
   connectPreview: { source: string | null }
 }
 
@@ -836,6 +838,9 @@ export class CanvasView {
   private applyingOwnTransform = false
   /** which of an entity's twin elements the user clicked (popover anchor) */
   private popoverAnchorPick: AnchorPick | null = null
+  private radarReturn?: { id: string; caption: string; row: string }
+  private radarHistory = new Map<string, { id: string; caption: string; row: string }>()
+  private restoreRadarReturn = false
   private tool: Tool = 'select'
   private readOnly: boolean
   private debounceMs: number
@@ -1177,7 +1182,7 @@ export class CanvasView {
           this.zoomTx >= 0 && this.zoomTy >= 0 &&
           this.zoomTx + size.width * this.zoomScale <= this.viewport.clientWidth &&
           this.zoomTy + size.height * this.zoomScale <= this.viewport.clientHeight ? this.cameraRevision : null
-        if (sourceReplaced) this.drawingReplaced = true
+        if (sourceReplaced) { this.drawingReplaced = true; this.radarHistory.clear() }
         this.pressHistory.change(idRemap, this.certainIds, this.drawingReplaced)
         this.followQueuedEdits(eventModeling || outsidePrecise || contextInsertion ? labelIds : idRemap, sourceReplaced, origin === 'external' || outsidePrecise || ((eventModeling || contextInsertion) && outside), outside && (origin !== 'history' || previousItems?.typeId === 'wardley'), previousItems?.typeId, labelIds)
         this.removingEntities = this.remapTargets(eventModeling || contextInsertion ? this.certainIds : idRemap, sourceReplaced, kept) && origin === 'canvas'
@@ -1191,6 +1196,10 @@ export class CanvasView {
         if (this.editor.result === result) this.invalidateDiagnostics()
         if (this.editor.result !== result) return
         this.scheduleRender(origin === 'canvas' || origin === 'history', origin === 'external')
+        if (origin === 'history') {
+          this.radarReturn = this.radarHistory.get(result.code)
+          this.restoreRadarReturn = !!this.radarReturn
+        }
         if (origin === 'history' && ownedFocus && id && document.activeElement === document.body) this.focusCanvas()
         if (discarded) {
           if (returnFocus) this.focusCanvas()
@@ -1472,6 +1481,17 @@ export class CanvasView {
     return this.writes.settled()
   }
 
+  canDeleteSelection(): boolean {
+    const ids = this.writes.selected
+    return !this.readOnly && !this.drawingReplaced && !!ids?.length && this.canDelete(ids) && this.radarDeleteMatchesDrawing(ids)
+  }
+
+  deleteSelection(): void {
+    if (this.readOnly || this.drawingReplaced) return
+    const ids = this.writes.selected
+    if (!ids || ids.length) this.gesture(selection => this.deleteEntities(selection), undefined, 'delete', { ids: ids && [...ids] })
+  }
+
   registerInteractionTarget(target: Element): () => void {
     let entry = interactionTargets.get(target)
     if (!entry || entry.editor !== this.editor) {
@@ -1513,6 +1533,7 @@ export class CanvasView {
     this.cancelConnect()
     this.clearLifelineUi()
     this.updatePopover()
+    if (this.editor.selection[0]) this.emit('selectionTargetChange', { entityId: this.editor.selection[0] })
     if (lost) this.announceDiscard(lost)
     if (!readOnly && this.editingUnavailable) void this.render()
   }
@@ -1558,7 +1579,20 @@ export class CanvasView {
 
   addPacketField(itemId: string, width: number) {
     if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== itemId) return
-    this.addAndType(id => ({ type: 'li.addPacketField', itemId: id, width }), true)
+    this.addAndType(id => ({ type: 'li.addPacketField', itemId: id, width }), 'packet')
+  }
+
+  addRadarSeries(itemId: string) {
+    if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== itemId) return
+    const picked = this.pickedElement(itemId)
+    const row = this.editor.result.lineItems?.items.find(item => item.entityId === itemId)
+    this.radarReturn = picked?.closest('[data-mw-value]') && row
+      ? { id: itemId, caption: (picked.textContent ?? '').replace(/\s+/g, ' ').trim(), row: row.text } : undefined
+    if (this.radarReturn) {
+      this.radarHistory.set(this.editor.code, this.radarReturn)
+      if (this.radarHistory.size > 16) this.radarHistory.delete(this.radarHistory.keys().next().value!)
+    }
+    this.addAndType(id => ({ type: 'li.addRadarSeries', itemId: id }), 'radar')
   }
 
   private addAndEdit(op: EditorOp) {
@@ -1569,10 +1603,10 @@ export class CanvasView {
     })
   }
 
-  private addAndType(make: (id: string, adding: Adding) => EditorOp | null, packet = false) {
+  private addAndType(make: (id: string, adding: Adding) => EditorOp | null, context?: 'packet' | 'radar') {
     const adding: Adding = {}
     let declined = false
-    if (!packet) this.discardDraft()
+    if (!context) this.discardDraft()
     this.gesture(([id]) => {
       if (this.readOnly) { this.writes.refused(); return }
       const op = id ? make(id, adding) : null
@@ -1582,9 +1616,9 @@ export class CanvasView {
         declined = true
         this.writes.refused()
       }
-    }, packet && this.editor.selection[0] ? { entityId: this.editor.selection[0], index: 0, packet: true } : undefined,
-    !packet && ['architecture', 'block', 'c4', 'requirement'].includes(this.editor.result.typeInfo?.id ?? '') ? 'insertion' : 'toolbar')
-    if (!declined) this.startEdit(id => packet ? this.editEntity(id, null, false, true) : this.editEntityLabel(id), undefined, false, adding)
+    }, context && this.editor.selection[0] ? { entityId: this.editor.selection[0], index: 0, packet: context === 'packet', radar: context === 'radar' } : undefined,
+    !context && ['architecture', 'block', 'c4', 'requirement'].includes(this.editor.result.typeInfo?.id ?? '') ? 'insertion' : 'toolbar')
+    if (!declined) this.startEdit(id => context === 'packet' ? this.editEntity(id, null, false, true) : this.editEntityLabel(id), undefined, false, adding)
   }
 
   private addItem(place: 'childOf' | 'after') {
@@ -2904,10 +2938,17 @@ export class CanvasView {
       if (pressed) this.pressedEntity = id
       else this.hooks.onEntityClick?.(id, e)
       const select = (ids: readonly string[]) => {
+        const previous = this.popoverAnchorPick
+        if (this.editor.result.lineItems?.typeId === 'radar' && this.radarReturn &&
+          (id !== this.radarReturn.id || (hit.el.textContent ?? '').replace(/\s+/g, ' ').trim() !== this.radarReturn.caption)) {
+          this.radarReturn = undefined
+          this.restoreRadarReturn = false
+        }
         this.popoverAnchorPick = pick
         this.editor.isolateListeners(() => this.editor.setSelection([...ids], 'canvas'))
-        if (this.editor.result.lineItems?.typeId === 'sankey') this.applySelectionStyles()
-        this.updatePopover()
+        this.emit('selectionTargetChange', { entityId: id })
+        if (this.editor.result.lineItems?.typeId === 'sankey' || this.editor.result.lineItems?.typeId === 'radar' && previous?.entityId === id && previous.index !== pick.index) this.applySelectionStyles()
+        else this.updatePopover()
       }
       if (this.writes.pending || this.removingEntities) {
         this.pendingPick = pick
@@ -3064,7 +3105,9 @@ export class CanvasView {
     if (this.hooks.onEntityDoubleClick?.(hit.id)) return
     // edit at the element the user actually double-clicked (a participant is
     // rendered twice — top and bottom box — and either should be editable)
-    this.editEntity(hit.id, hit.el, value)
+    const radarAxisRow = this.editor.result.lineItems?.typeId === 'radar' && !!hit.el.closest('[data-mw-value]') &&
+      /^axis\s/.test(this.editor.result.lineItems.items.find(item => item.entityId === hit.id)?.text ?? '')
+    this.editEntity(hit.id, hit.el, value || radarAxisRow)
   }
 
   // ----- drag to connect -----
@@ -3254,6 +3297,8 @@ export class CanvasView {
 
   private editEntity(entityId: string, anchorHint: Element | null | undefined, line: boolean, packetLive = false) {
     if (this.readOnly || this.stalePeleDiagram) return
+    if (this.editor.result.lineItems?.typeId === 'radar' && (anchorHint ?? this.pickedElement(entityId))?.closest('[data-mw-value]') &&
+      (!line || !/^axis\s/.test(this.editor.result.lineItems.items.find(item => item.entityId === entityId)?.text ?? ''))) return
     if (this.submission?.refused && entityId !== this.draftOwner()) this.discardDraft()
     if (this.inlineInput || (this.inPlaceSession && this.inPlaceSession.entityId !== entityId)) {
       const settled = this.commitEdit()
@@ -4694,6 +4739,7 @@ export class CanvasView {
 
     const intent = (value: string | null): CanvasEdit | null => {
       if (value === null || (!value && !allowEmpty && !clearable)) return null
+      if (line && entityId && !value && this.editor.result.lineItems?.typeId === 'radar' && !this.canDelete([entityId])) return null
       if (line && entityId && !value) return { ids: [entityId] }
       if (operation) return structural ? { op: operation(value) } : { op: operation(value), label: { display: shown(), original: originalShown, markdown: markdownCheck(div, mode, current), neighbors } }
       const batch = typeof edit === 'function' ? edit(value) : null
@@ -5073,6 +5119,10 @@ export class CanvasView {
   }
 
   private canDelete(ids: readonly string[]) {
+    if (this.editor.result.lineItems?.typeId === 'radar' && ids.some(id => {
+      const item = this.editor.result.lineItems?.items.find(row => row.entityId === id)
+      return !item || !isSingleRadarRow(item.text)
+    })) return false
     if (ids.some(id => this.pickedElement(id)?.hasAttribute('data-mw-shared-name'))) return false
     if (ids.length !== 1) return this.editor.canDeleteEntities(ids)
     const { result } = this.editor
@@ -5081,6 +5131,16 @@ export class CanvasView {
       this.deletionPreview = { result, id, allowed: this.editor.canDeleteEntities(ids) }
     }
     return this.deletionPreview.allowed
+  }
+
+  private radarDeleteMatchesDrawing(ids: readonly string[]) {
+    const graph = this.editor.result.lineItems
+    if (graph?.typeId !== 'radar') return true
+    return ids.every(id => {
+      const row = graph.items.find(item => item.entityId === id)
+      const el = this.svg?.querySelector(`[data-mw-entity="${CSS.escape(id)}"][data-mw-radar-row]`)
+      return !!row && el?.getAttribute('data-mw-radar-row') === row.text
+    })
   }
 
   private readonly pendingDrawing = () => {
@@ -5100,24 +5160,32 @@ export class CanvasView {
     ...request: [kind?: 'action' | 'toolbar' | 'insertion' | 'camera' | 'history' | 'reopen'] | [kind: 'pick' | 'delete', fixed: PickedSelection]) {
     const [kind, fixed] = request
     const acts = kind === 'delete' || kind === 'toolbar' || kind === 'insertion' || (kind === 'action' && this.editor.result.typeInfo?.id === 'wardley')
-    let packetItems = target?.packet && this.editor.result.lineItems?.typeId === 'packet' ? this.editor.result.lineItems.items.map(item => item.text) : undefined
-    const packetIndex = packetItems ? this.editor.result.lineItems!.items.findIndex(item => item.entityId === target?.entityId) : -1
+    const contextual = target?.packet ? 'packet' : target?.radar ? 'radar' : undefined
+    let contextItems = contextual && this.editor.result.lineItems?.typeId === contextual ? this.editor.result.lineItems.items.map(item => item.text) : undefined
+    const contextIndex = contextItems ? this.editor.result.lineItems!.items.findIndex(item => item.entityId === target?.entityId) : -1
     let selection = this.editor.selection.filter(id => !acts || !this.guessedIds.has(id))
     let valid = !acts || ![...fixed?.ids ?? [], ...target ? [target.entityId, ...target.relatedId ? [target.relatedId] : []] : []].some(id => this.guessedIds.has(id))
+    const radarDelete = kind === 'delete' && this.editor.result.lineItems?.typeId === 'radar' && fixed?.ids
+      ? fixed.ids.map(id => this.editor.result.lineItems?.items.find(item => item.entityId === id)?.text) : undefined
+    if (radarDelete && !this.radarDeleteMatchesDrawing(fixed!.ids!)) valid = false
     if (kind === 'pick' && fixed) this.writes.planPick(fixed)
     const offSelection = !fixed && this.editor.on('selectionChange', ({ entityIds, origin }) => {
       if (origin === 'canvas' || origin === 'history') selection = entityIds
     })
     const offChange = this.editor.on('change', ({ idRemap, sourceReplaced, origin, result }) => {
       if (sourceReplaced) valid = false
+      if (radarDelete && fixed?.ids && fixed.ids.some((id, index) => {
+        const next = idRemap.get(id)
+        return !next || result.lineItems?.typeId !== 'radar' || result.lineItems.items.find(item => item.entityId === next)?.text !== radarDelete[index]
+      })) valid = false
       if (!this.writes.causedBy(this) && kind === 'insertion' && ['architecture', 'block', 'c4', 'requirement'].includes(this.editor.result.typeInfo?.id ?? '')) valid = false
-      if (packetItems !== undefined) {
-        const next = result.lineItems?.typeId === 'packet' ? result.lineItems.items.map(item => item.text) : []
-        if (JSON.stringify(next) !== JSON.stringify(packetItems)) {
-          const prefix = (text: string) => /^([^:]+:\s*)"[^"\\]*"(\s*(?:%%.*)?)$/.exec(text)?.slice(1).join('\0')
-          const ownRename = this.writes.causedBy(this) && packetIndex >= 0 && next.length === packetItems.length &&
-            packetItems.every((text, index) => index === packetIndex ? !!prefix(text) && prefix(text) === prefix(next[index]) : text === next[index])
-          if (ownRename) packetItems = next
+      if (contextItems !== undefined) {
+        const next = contextual && result.lineItems?.typeId === contextual ? result.lineItems.items.map(item => item.text) : []
+        if (JSON.stringify(next) !== JSON.stringify(contextItems)) {
+          const prefix = (text: string) => (contextual === 'packet' ? /^([^:]+:\s*)"[^"\\]*"(\s*(?:%%.*)?)$/ : /^((?:axis|curve)\s+[\w-]+\s*\[)"[^"\\]*"(\][\s\S]*)$/).exec(text)?.slice(1).join('\0')
+          const ownRename = this.writes.causedBy(this) && contextIndex >= 0 && next.length === contextItems.length &&
+            contextItems.every((text, index) => index === contextIndex ? !!prefix(text) && prefix(text) === prefix(next[index]) : text === next[index])
+          if (ownRename) contextItems = next
           else valid = false
         }
       }
@@ -5143,13 +5211,13 @@ export class CanvasView {
         this.writes.finishPick(fixed)
         if (this.pendingPick === target) this.pendingPick = null
       }
-      if (!current || this.destroyed) { if (target?.packet) this.writes.refused(); return }
+      if (!current || this.destroyed) { if (contextual) this.writes.refused(); return }
       if (kind === 'pick' && target?.sankeyName) {
         const picked = this.svg?.querySelectorAll(`[data-mw-entity="${CSS.escape(target.entityId)}"]`)[target.index]
         if (picked?.getAttribute('data-mw-sankey-name') !== target.sankeyName) valid = false
       }
       if (kind === 'camera') return action(selection)
-      if ((this.inlineInput || this.inPlaceSession) && kind !== 'reopen') { if (target?.packet) this.writes.refused(); return }
+      if ((this.inlineInput || this.inPlaceSession) && kind !== 'reopen') { if (contextual) this.writes.refused(); return }
       if (!valid || fixed?.ids === null) {
         if (kind === 'history') return
         if (kind === 'pick') {
@@ -5157,11 +5225,11 @@ export class CanvasView {
           return this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
         }
         if (kind === 'delete') return this.explainRefusal('delete this selection')
-        if (target && (!target.packet || this.editor.selection.includes(target.entityId))) this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
+        if (target && (!contextual || this.editor.selection.includes(target.entityId))) this.editor.isolateListeners(() => this.editor.clearSelection('canvas'))
         return this.explainRefusal('use a replaced selection')
       }
       action(fixed ? fixed.ids : selection)
-    }, (!!target && !target.packet) || kind === 'history')
+    }, (!!target && !contextual) || kind === 'history')
   }
 
   private chooseAction(entityId: string, title: string, panel: string | null, targetId?: string, guard?: string, insertion?: boolean) {
@@ -5171,14 +5239,14 @@ export class CanvasView {
       const items = panel ? group?.sections?.flatMap(section => section.items) ?? group?.items : actions
       if (items?.find(action => action.title === title)?.guard !== guard) return this.explainRefusal('use a replaced selection')
     }
-    const pick: AnchorPick = { entityId, index: 0, relatedId: targetId, packet: guard !== undefined && this.editor.result.lineItems?.typeId === 'packet' }
+    const pick: AnchorPick = { entityId, index: 0, relatedId: targetId, packet: guard !== undefined && this.editor.result.lineItems?.typeId === 'packet', radar: guard !== undefined && this.editor.result.lineItems?.typeId === 'radar' }
     this.gesture(() => {
-      if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== pick.entityId) { if (pick.packet) this.writes.refused(); return }
+      if (this.readOnly || this.editor.selection.length !== 1 || this.editor.selection[0] !== pick.entityId) { if (pick.packet || pick.radar) this.writes.refused(); return }
       const actions = this.actionsFor(pick.entityId)
       const group = panel ? actions.find(action => action.title === panel)?.panel : null
       const items = panel ? group?.sections?.flatMap(section => section.items) ?? group?.items : actions
       const item = items?.find(action => action.title === title)
-      if (guard !== undefined && !pick.packet && item?.guard !== guard) return this.explainRefusal('use a replaced selection')
+      if (guard !== undefined && !pick.packet && !pick.radar && item?.guard !== guard) return this.explainRefusal('use a replaced selection')
       if (targetId && item?.targetId !== pick.relatedId) return this.explainRefusal('connect to a replaced item')
       if (item && 'disabledReason' in item && item.disabledReason) return this.announce(item.disabledReason)
       if (!item?.onClick) return this.explainRefusal('apply this action')
@@ -5412,8 +5480,17 @@ export class CanvasView {
     this.svg.querySelectorAll('.mw-selected').forEach((el) => el.classList.remove('mw-selected'))
     for (const id of this.editor.selection) {
       if (this.changingIds.has(id)) continue
+      const restoredRows = this.restoreRadarReturn && this.radarReturn && this.editor.result.lineItems?.typeId === 'radar'
+        ? this.editor.result.lineItems.items.filter(item => item.text === this.radarReturn?.row) : []
+      if (this.radarReturn && restoredRows.length === 1 && restoredRows[0].entityId === id) {
+        const candidates = [...this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`)]
+        const index = candidates.findIndex(el => el.hasAttribute('data-mw-value') && (el.textContent ?? '').replace(/\s+/g, ' ').trim() === this.radarReturn?.caption)
+        if (index >= 0) { this.popoverAnchorPick = { entityId: id, index }; this.radarReturn.id = id; this.restoreRadarReturn = false }
+      }
+      const radarPick = this.editor.result.lineItems?.typeId === 'radar' ? this.pickedElement(id) : null
       const sankeyName = this.editor.result.lineItems?.typeId === 'sankey' ? this.pickedElement(id)?.getAttribute('data-mw-sankey-name') : null
       this.svg.querySelectorAll(`[data-mw-entity="${CSS.escape(id)}"]`).forEach((el) => {
+        if (radarPick && el !== radarPick && !el.contains(radarPick) && !radarPick.contains(el)) return
         if (sankeyName && el.getAttribute('data-mw-sankey-name') !== sankeyName) return
         el.classList.add('mw-selected')
       })
@@ -5692,6 +5769,7 @@ export class CanvasView {
       addAndEdit: op => this.addAndEdit(op),
       isReadOnly: () => this.readOnly,
       isChanging: entityId => this.changingIds.has(entityId) || this.guessedIds.has(entityId),
+      isSecondary: entityId => !!this.pickedElement(entityId)?.closest('[data-mw-value]'),
       openPrompt: open => {
         this.closeJsonPrompt?.()
         this.popover.hide()
@@ -5700,6 +5778,7 @@ export class CanvasView {
       discardPrompt: name => this.announce(`Discarded ${name}: the diagram changed.`),
       addAndType: make => this.addAndType(make),
       addPacketField: (id, width) => this.addPacketField(id, width),
+      addRadarSeries: id => this.addRadarSeries(id),
       addItem: place => this.addItem(place),
       canRename: () => !!this.labelTarget(id),
       editLabel: () => this.editEntityLabel(id),

@@ -17,8 +17,10 @@ export interface ActionContext {
   discardPrompt(name: string): void
   isReadOnly(): boolean
   isChanging(id: string): boolean
+  isSecondary(id: string): boolean
   addAndType(make: (id: string) => EditorOp): void
   addPacketField(itemId: string, width: number): void
+  addRadarSeries(itemId: string): void
   addItem(place: 'childOf' | 'after'): void
   canRename(): boolean
   editLabel(): void

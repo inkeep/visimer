@@ -55,6 +55,8 @@ export function rebaseEdit(edit: CanvasEdit, before: ParseResult, change: Change
   const certain = keepZenUmlFormatting(before, change.result, change.idRemap, base)
   if ('ids' in edit) {
     const ids = remapSelection(edit.ids, certain)
+    if (ids && before.lineItems?.typeId === 'radar' && edit.ids.some((id, index) =>
+      before.lineItems?.items.find(item => item.entityId === id)?.text !== change.result.lineItems?.items.find(item => item.entityId === ids[index])?.text)) return null
     return ids && { ids }
   }
   if ('batch' in edit) {
@@ -78,7 +80,7 @@ function rebaseOp(op: EditorOp, before: ParseResult, change: ChangeEvent, ids: I
   if (op.type === 'li.addRequirement') {
     return null
   }
-  if (op.type === 'li.addPacketField' || op.type === 'li.addItem' && before.lineItems?.typeId === 'packet' && op.text === undefined) return null
+  if (op.type === 'li.addPacketField' || op.type === 'li.addRadarSeries' || op.type === 'li.addItem' && ['packet', 'radar'].includes(before.lineItems?.typeId ?? '') && op.text === undefined) return null
   if (before.lineItems?.typeId === 'eventmodeling' && change.origin !== 'canvas') {
     const id = 'itemId' in op ? op.itemId : op.type === 'eventmodeling.addFrame' ? op.after : op.type === 'li.addItem' ? op.after ?? op.childOf : undefined
     const next = id && ids.get(id)

@@ -204,6 +204,9 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
   const [tool, setToolState] = useState<Tool>('select')
   const [status, setStatus] = useState<string | null>(null)
   const [pane, setPane] = useState<'codemirror' | 'monaco'>('codemirror')
+  const [, setTargetVersion] = useState(0)
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const typeInfo = editor.result.typeInfo
   const { workspaceProps, panelProps, labelId, widenProps, narrowProps, autoProps, separatorProps } = useResizablePanel(
     panelWidth,
     onPanelWidthChange,
@@ -218,16 +221,19 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
   useEffect(() => {
     if (!view) return
     setStatus(view.renderError)
-    return view.on('render', () => setStatus(view.renderError))
+    return view.on('render', () => { setStatus(view.renderError); setTargetVersion(version => version + 1) })
   }, [view])
   useEffect(() => view?.on('toolChange', setToolState), [view])
+  useEffect(() => view?.on('selectionTargetChange', () => setTargetVersion(version => version + 1)), [view])
+  useEffect(() => {
+    if (typeInfo?.id === 'radar' && view && deleteButton.current) return view.registerInteractionTarget(deleteButton.current)
+  }, [view, typeInfo?.id])
 
   const setTool = (t: Tool) => {
     view?.setTool(t)
     setToolState(view?.currentTool ?? t)
   }
 
-  const typeInfo = editor.result.typeInfo
   const editable = typeInfo?.capability === 'edit' && !readOnly
   useEffect(() => {
     if (['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') && tool === 'connect') {
@@ -244,7 +250,7 @@ function Workspace({ code, theme, readOnly, panelWidth, onPanelWidthChange }: Wo
           <button disabled={['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') || (typeInfo?.id === 'wardley' && !editor.result.lineItems?.connectable)} className={tool === 'connect' && !['zenuml', 'agentflow', 'eventmodeling'].includes(typeInfo?.id ?? '') && (typeInfo?.id !== 'wardley' || !!editor.result.lineItems?.connectable) ? 'primary' : ''} onClick={() => setTool('connect')}>Connect</button>
           <TypeTools editor={editor} view={view} readOnly={readOnly} editable={editable} />
           <span className="spacer" />
-          <button disabled={!editable || !editor.canDeleteEntities(editor.selection)} className="danger" onClick={() => editor.deleteEntities(editor.selection)}>Delete</button>
+          <button ref={deleteButton} disabled={!editable || (typeInfo?.id === 'radar' ? !view?.canDeleteSelection() : !editor.canDeleteEntities(editor.selection))} className="danger" onClick={() => typeInfo?.id === 'radar' ? view?.deleteSelection() : editor.deleteEntities(editor.selection)}>Delete</button>
           <button disabled={!editor.canUndo} onClick={() => editor.undo()}>Undo</button>
           <button disabled={!editor.canRedo} onClick={() => editor.redo()}>Redo</button>
         </div>
@@ -308,10 +314,10 @@ function useEditorCode(editor: MermaidWysiwygEditor) {
 function TypeTools({ editor, view, readOnly, editable }: { editor: MermaidWysiwygEditor; view: MermaidCanvasView | null; readOnly: boolean; editable: boolean }) {
   const editableRef = useRef(editable)
   editableRef.current = editable
-  const packetButton = useRef<HTMLButtonElement>(null)
+  const contextButton = useRef<HTMLButtonElement>(null)
   const typeId = editor.result.typeInfo?.id
   useEffect(() => {
-    if (typeId === 'packet' && view && packetButton.current) return view.registerInteractionTarget(packetButton.current)
+    if ((typeId === 'packet' || typeId === 'radar') && view && contextButton.current) return view.registerInteractionTarget(contextButton.current)
   }, [typeId, view])
   const openEditorSoon = (created?: string[]) => {
     const id = created?.[0]
@@ -386,14 +392,15 @@ function TypeTools({ editor, view, readOnly, editable }: { editor: MermaidWysiwy
   if (typeId === 'gantt') {
     return <button onClick={() => openEditorSoon(editor.dispatch({ type: 'gantt.addTask' })?.created)}>+ Task</button>
   }
-  if (typeId === 'packet') {
+  if (typeId === 'packet' || typeId === 'radar') {
     const id = editor.selection.length === 1 ? editor.selection[0] : undefined
-    const op = id ? { type: 'li.addPacketField' as const, itemId: id, width: 32 } : null
+    const op = id ? typeId === 'packet' ? { type: 'li.addPacketField' as const, itemId: id, width: 32 } : { type: 'li.addRadarSeries' as const, itemId: id } : null
     const source = editor.code
-    return <button ref={packetButton} disabled={!editable || !op || !editor.preview(op)} onClick={() => {
+    return <button ref={contextButton} disabled={!editable || !op || !editor.preview(op)} onClick={() => {
       if (!editableRef.current || !view || !op || editor.code !== source || editor.selection.length !== 1 || editor.selection[0] !== id) return
-      view.addPacketField(id!, 32)
-    }}>+ Next field</button>
+      if (typeId === 'packet') view.addPacketField(id!, 32)
+      else view.addRadarSeries(id!)
+    }}>{typeId === 'packet' ? '+ Next field' : '+ Series'}</button>
   }
   if (editor.result.lineItems?.addTemplate && !['quadrant', 'sankey', 'gitgraph', 'journey', 'treemap'].includes(editor.result.lineItems.typeId)) {
     return <button disabled={readOnly || (['architecture', 'block', 'c4', 'requirement'].includes(typeId ?? '') && !editor.preview({ type: 'li.addItem' }))} onClick={() => { if (!readOnly) openEditorSoon(editor.dispatch({ type: 'li.addItem' })?.created) }}>+ Item</button>

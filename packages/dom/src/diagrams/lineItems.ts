@@ -12,6 +12,7 @@ import { correlateTreemap } from '../treemap'
 import { correlateCynefin } from '../cynefin'
 import { correlateZenUml } from '../zenuml'
 import { correlateWardley } from '../wardley'
+import { correlateRadarTargets } from '../radar-insert'
 import { requestSankeyFlow } from '../sankey-prompt'
 import { requestQuadrantPoint } from '../quadrant-prompt'
 import { correlateBareGitCommits } from '../gitgraph-insert'
@@ -129,6 +130,10 @@ const actions: DiagramActions = (view, id, rename, del) => {
         onClick: () => { if (!view.isReadOnly() && view.editor.code === source && view.editor.selection.length === 1 && view.editor.selection[0] === id) view.addPacketField(id, width) },
       })) } })
     }
+    if (typeId === 'radar' && view.editor.preview({ type: 'li.addRadarSeries', itemId: id })) {
+      const guard = item.text
+      adds.push({ icon: ICONS.listPlus, title: 'Add series', guard, onClick: () => view.addRadarSeries(id) })
+    }
     if (typeId === 'wardley') {
       const position = /\[\s*(\d+\.\d+)\s*,\s*(\d+\.\d+)\s*\]/.exec(item.text)
       if (position) {
@@ -171,6 +176,7 @@ const actions: DiagramActions = (view, id, rename, del) => {
     for (let n = 2; labels.has(probe); n++) probe = `${base}${typeId === 'wardley' ? '' : ' '}${n}`
     const canRename = item.label !== null && (!['ishikawa', 'venn', 'cynefin', 'wardley'].includes(typeId) ||
       !!view.editor.preview({ type: 'li.setLabel', itemId: id, label: probe }))
+    if (typeId === 'radar' && view.isSecondary(id)) return adds
     return [...canRename ? [rename] : [], ...adds, ...protectedHierarchy ? [] : [editLine, del]]
   }
   return []
@@ -196,6 +202,10 @@ function correlate(svg: SVGSVGElement, parsed: ParseResult, renderer: RendererAd
     return correlateTreemap(svg, lineItems, parsed.lines)
   }
   if (lineItems?.typeId === 'packet') return correlatePacket(svg, lineItems)
+  if (lineItems?.typeId === 'radar') {
+    const result = drawing ? drawing.correlate(svg, parsed) : correlateLineItems(svg, lineItems)
+    return correlateRadarTargets(svg, parsed, result)
+  }
   if (lineItems?.typeId === 'sankey') {
     const result: Correlation<Element> = drawing ? drawing.correlate(svg, parsed) : correlateLineItems(svg, lineItems)
     const layer = svg.querySelector('.node-labels, .pele-labels')

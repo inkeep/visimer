@@ -55,6 +55,8 @@ one for a label that has waited for a second.
 
 For a Packet toolbar action, call `view.addPacketField(itemId, width)` with the sole selected field's entity ID and an integer width from 1 through 1024. The new field opens for naming. To keep selection when pressing a host-owned toolbar button, register it with `const unregister = view.registerInteractionTarget(button)` and call `unregister()` when the button is removed. Check the selection and `editor.preview({ type: 'li.addPacketField', itemId, width })` before calling: `whenWritesSettle()` only observes work still pending when called, not an immediate refusal. A Packet insertion already under validation is conservatively discarded if any source change overtakes it, including a comment.
 
+For Radar, `view.addRadarSeries(itemId)` appends a curve from the sole selected axis or curve and opens its name for editing. Register an outside toolbar button the same way and preview `li.addRadarSeries` before calling. A series insertion under validation is conservatively discarded if any source change overtakes it. For host-owned Delete controls, register the button as an interaction target and use `view.canDeleteSelection()` and `view.deleteSelection()`; these refuse grouped or ambiguous rows and require a matching displayed row, so hidden or source-only rows cannot use the canvas Delete path. Refresh button state on `selectionTargetChange` and `render`; the former also fires when read-only state changes with a selection, and on selection clicks even when the source-row ID stays the same.
+
 ### Render and validation diagnostics
 
 Read `editor.diagnostics` or listen for `editor.on('diagnostics', diagnostics => …)`.

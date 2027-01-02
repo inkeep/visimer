@@ -68,6 +68,7 @@ export class Popover {
   private panelEl: HTMLDivElement | null = null
   private panelAction: string | null = null
   private panelGuard?: string
+  private actionGuards = new Map<string, string>()
   private panelResize?: ResizeObserver
   private owner?: string
   private selection?: { left: number; top: number; width: number; height?: number }
@@ -102,7 +103,12 @@ export class Popover {
   show(anchorRect: { left: number; top: number; width: number; height?: number }, actions: PopoverAction[], owner?: string,
     obstacles: readonly Obstacle[] = []) {
     if (!owner || owner !== this.owner) this.hide()
+    else if (this.el && actions.some(action => action.guard !== undefined && this.actionGuards.get(action.title) !== action.guard)) {
+      this.hide()
+      return
+    }
     this.owner = owner
+    this.actionGuards = new Map(actions.flatMap(action => action.guard === undefined ? [] : [[action.title, action.guard]]))
     this.scopeSensitive = actions.some(action => action.scopeSensitiveInsertion)
     this.selection = anchorRect
     this.obstacles = obstacles
@@ -459,6 +465,7 @@ export class Popover {
     this.el?.remove()
     this.el = null
     this.owner = undefined
+    this.actionGuards.clear()
   }
 }
 
